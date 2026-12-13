@@ -1,0 +1,223 @@
+import Foundation
+
+public enum SimulationScenario: String, CaseIterable, Identifiable, Sendable {
+    case healthyExFAT = "Healthy exFAT Scan"
+    case hardwareErrors = "Hardware Read Errors"
+    case stalledIO = "Stalled Scan"
+
+    public var id: String { rawValue }
+}
+
+public final class CheckSimulator: @unchecked Sendable {
+    public private(set) var isRunning = false
+    public private(set) var scenario: SimulationScenario = .healthyExFAT
+
+    private var tickCount = 0
+    private var startedAt = Date()
+    private var lastIOActivityAt = Date()
+    private var bytesRead: UInt64 = 12_400_000_000
+    private var bytesWritten: UInt64 = 131_072
+    private var readOps: UInt64 = 98_200
+    private var writeOps: UInt64 = 1
+    private var readErrors: UInt64 = 0
+    private var readRetries: UInt64 = 0
+    private var history: [ThroughputSample] = []
+    private var currentSession: ActiveCheckSession?
+
+    public init() {}
+
+    public func start(scenario: SimulationScenario, now: Date = Date()) -> (session: ActiveCheckSession, event: CheckEvent) {
+        self.isRunning = true
+        self.scenario = scenario
+        self.tickCount = 0
+        self.startedAt = now
+        self.lastIOActivityAt = now
+        self.bytesRead = 12_400_000_000
+        self.bytesWritten = 131_072
+        self.readOps = 98_200
+        self.writeOps = 1
+        self.readErrors = 0
+        self.readRetries = 0
+        self.history = []
+
+        let session = buildSession(now: now)
+        self.currentSession = session
+        return (session, .started(session))
+    }
+
+    public func step(now: Date = Date()) -> (session: ActiveCheckSession, events: [CheckEvent])? {
+        guard isRunning else { return nil }
+        let previousHealth = currentSession?.health ?? .healthy
+        tickCount += 1
+
+        let session = buildSession(now: now)
+        currentSession = session
+
+        var events: [CheckEvent] = []
+        if session.health.severity > previousHealth.severity {
+            events.append(.healthDegraded(session, previous: previousHealth))
+        }
+        return (session, events)
+    }
+
+    public func finish(with outcome: CheckOutcome, now: Date = Date()) -> (record: CompletedCheckRecord, event: CheckEvent)? {
+        guard let session = currentSession else { return nil }
+        isRunning = false
+        currentSession = nil
+
+        let record = CompletedCheckRecord(
+            volumeName: session.displayVolumeName,
+            bsdName: session.partitionBSDName,
+            filesystem: session.filesystemLabel,
+            startedAt: session.detectedAt,
+            finishedAt: now,
+            durationSeconds: max(session.process.elapsedSeconds, now.timeIntervalSince(session.detectedAt)),
+            outcome: outcome,
+            totalBytesRead: session.latestStats?.bytesRead ?? bytesRead,
+            totalBytesWritten: session.latestStats?.bytesWritten ?? bytesWritten,
+            readErrors: session.latestStats?.readErrors ?? readErrors,
+            writeErrors: 0,
+            readRetries: session.latestStats?.readRetries ?? readRetries,
+            isSimulated: true
+        )
+        return (record, .completed(record))
+    }
+
+    public func stop() {
+        isRunning = false
+        currentSession = nil
+    }
+
+    private func buildSession(now: Date) -> ActiveCheckSession {
+        var readBps = 0.0
+        var writeBps = 0.0
+        var iops = 0.0
+        var cpu = 4.2
+        let health: DriveHealthStatus
+
+        switch scenario {
+        case .healthyExFAT:
+            let wave = sin(Double(tickCount) * 0.55) * 2_400_000.0
+            readBps = 18_200_000.0 + wave
+            iops = readBps / 131_072.0
+            bytesRead += UInt64(max(0, readBps))
+            readOps += UInt64(max(1, iops.rounded()))
+            lastIOActivityAt = now
+            health = .healthy
+
+        case .hardwareErrors:
+            if tickCount < 2 {
+                readBps = 14_500_000.0
+                iops = 110
+                bytesRead += UInt64(readBps)
+                readOps += 110
+                lastIOActivityAt = now
+                health = .healthy
+            } else if tickCount < 4 {
+                readBps = 2_800_000.0
+                iops = 24
+                readRetries += 2
+                bytesRead += UInt64(readBps)
+                readOps += 24
+                lastIOActivityAt = now
+                health = .retrying(readRetries: readRetries, writeRetries: 0)
+            } else {
+                readBps = 420_000.0
+                iops = 4
+                readRetries += 1
+                readErrors += 2
+                bytesRead += UInt64(readBps)
+                readOps += 4
+                lastIOActivityAt = now
+                health = .hardwareErrors(readErrors: readErrors, writeErrors: 0)
+            }
+
+        case .stalledIO:
+            if tickCount < 2 {
+                readBps = 15_000_000.0
+                iops = 115
+                bytesRead += UInt64(readBps)
+                readOps += 115
+                lastIOActivityAt = now
+                health = .healthy
+            } else {
+                readBps = 0
+                writeBps = 0
+                iops = 0
+                cpu = 0.4
+                let stalledFor = max(48, tickCount * 15)
+                health = .stalled(seconds: stalledFor)
+            }
+        }
+
+        history.append(
+            ThroughputSample(
+                timestamp: now,
+                readBytesPerSecond: readBps,
+                writeBytesPerSecond: writeBps
+            )
+        )
+        if history.count > 60 {
+            history.removeFirst(history.count - 60)
+        }
+
+        let volume = DiskVolumeInfo(
+            bsdName: "disk4s1",
+            wholeDiskBSDName: "disk4",
+            volumeName: "LaCie",
+            deviceVendor: "LaCie",
+            deviceModel: "Rugged USB-C",
+            mediaSizeBytes: 2_000_397_795_328,
+            filesystemKind: "exfat",
+            volumePath: nil,
+            volumeUUID: "1D82CE02-3E17-34F0-8FA3-48549D6A6E10",
+            isInternal: false,
+            isMountable: true,
+            isWholeDisk: false,
+            isWritable: true
+        )
+
+        let elapsed = 420.0 + TimeInterval(tickCount)
+        let process = FsckProcessInfo(
+            pid: 99_410,
+            ppid: 125,
+            executableName: "fsck_exfat",
+            filesystemDisplayName: "exFAT",
+            mode: .autoRepair,
+            targetPartitionBSDName: "disk4s1",
+            wholeDiskBSDName: "disk4",
+            cpuPercent: cpu,
+            elapsedSeconds: elapsed,
+            processState: "U",
+            rawCommand: "/System/Library/Filesystems/exfat.fs/Contents/Resources/./fsck_exfat -y /dev/rdisk4s1",
+            isSystemTriggered: true
+        )
+
+        let stats = IOBlockStorageStats(
+            wholeDiskBSDName: "disk4",
+            bytesRead: bytesRead,
+            bytesWritten: bytesWritten,
+            readOperations: readOps,
+            writeOperations: writeOps,
+            readErrors: readErrors,
+            writeErrors: 0,
+            readRetries: readRetries,
+            writeRetries: 0,
+            sampledAt: now
+        )
+
+        return ActiveCheckSession(
+            process: process,
+            volume: volume,
+            detectedAt: startedAt,
+            latestStats: stats,
+            readBytesPerSecond: readBps,
+            writeBytesPerSecond: writeBps,
+            iops: iops,
+            throughputHistory: history,
+            health: health,
+            lastIOActivityAt: lastIOActivityAt,
+            isSimulated: true
+        )
+    }
+}

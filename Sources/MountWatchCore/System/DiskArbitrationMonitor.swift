@@ -1,0 +1,159 @@
+import DiskArbitration
+import Foundation
+
+public protocol DiskCatalogProviding: Sendable {
+    func currentVolumes() -> [DiskVolumeInfo]
+    func volume(forBSDName bsdName: String) -> DiskVolumeInfo?
+    func start(onChange: @escaping @Sendable () -> Void)
+    func stop()
+}
+
+public final class DiskArbitrationMonitor: DiskCatalogProviding, @unchecked Sendable {
+    private let lock = NSLock()
+    private var volumesByBSDName: [String: DiskVolumeInfo] = [:]
+    private var session: DASession?
+    private var queue: DispatchQueue?
+    private var onChange: (@Sendable () -> Void)?
+
+    public init() {}
+
+    deinit {
+        stop()
+    }
+
+    public func currentVolumes() -> [DiskVolumeInfo] {
+        lock.withLock {
+            volumesByBSDName.values.sorted { $0.bsdName < $1.bsdName }
+        }
+    }
+
+    public func volume(forBSDName bsdName: String) -> DiskVolumeInfo? {
+        let normalized = bsdName
+            .replacingOccurrences(of: "/dev/r", with: "")
+            .replacingOccurrences(of: "/dev/", with: "")
+        return lock.withLock {
+            volumesByBSDName[normalized]
+        }
+    }
+
+    public func start(onChange: @escaping @Sendable () -> Void) {
+        lock.withLock {
+            guard session == nil else { return }
+            self.onChange = onChange
+
+            let dispatchQueue = DispatchQueue(label: "com.davidcutura.MountWatch.diskarbitration", qos: .utility)
+            guard let daSession = DASessionCreate(kCFAllocatorDefault) else { return }
+
+            let context = Unmanaged.passUnretained(self).toOpaque()
+
+            DARegisterDiskAppearedCallback(daSession, nil, { disk, context in
+                guard let context else { return }
+                let monitor = Unmanaged<DiskArbitrationMonitor>.fromOpaque(context).takeUnretainedValue()
+                monitor.handleDiskUpdate(disk)
+            }, context)
+
+            DARegisterDiskDescriptionChangedCallback(daSession, nil, nil, { disk, _, context in
+                guard let context else { return }
+                let monitor = Unmanaged<DiskArbitrationMonitor>.fromOpaque(context).takeUnretainedValue()
+                monitor.handleDiskUpdate(disk)
+            }, context)
+
+            DARegisterDiskDisappearedCallback(daSession, nil, { disk, context in
+                guard let context else { return }
+                let monitor = Unmanaged<DiskArbitrationMonitor>.fromOpaque(context).takeUnretainedValue()
+                monitor.handleDiskDisappeared(disk)
+            }, context)
+
+            DASessionSetDispatchQueue(daSession, dispatchQueue)
+            self.queue = dispatchQueue
+            self.session = daSession
+        }
+    }
+
+    public func stop() {
+        let activeSession: DASession? = lock.withLock {
+            let existing = session
+            session = nil
+            queue = nil
+            onChange = nil
+            return existing
+        }
+
+        guard let activeSession else { return }
+        let context = Unmanaged.passUnretained(self).toOpaque()
+        DAUnregisterCallback(activeSession, unsafeBitCast(Self.appearedCallbackMarker, to: UnsafeMutableRawPointer.self), context)
+        DASessionSetDispatchQueue(activeSession, nil)
+    }
+
+    // No-op marker only used if needed; clearing dispatch queue tears down the session safely.
+    private static let appearedCallbackMarker: @convention(c) (DADisk, UnsafeMutableRawPointer?) -> Void = { _, _ in }
+
+    private func handleDiskUpdate(_ disk: DADisk) {
+        guard let description = DADiskCopyDescription(disk) as? [String: Any] else { return }
+        guard let bsdName = description[kDADiskDescriptionMediaBSDNameKey as String] as? String,
+              !bsdName.isEmpty
+        else {
+            return
+        }
+
+        let volumeName = description[kDADiskDescriptionVolumeNameKey as String] as? String
+        let deviceVendor = description[kDADiskDescriptionDeviceVendorKey as String] as? String
+        let deviceModel = description[kDADiskDescriptionDeviceModelKey as String] as? String
+        let mediaSize = (description[kDADiskDescriptionMediaSizeKey as String] as? NSNumber)?.uint64Value ?? 0
+        let filesystemKind = description[kDADiskDescriptionVolumeKindKey as String] as? String
+        let volumePath = description[kDADiskDescriptionVolumePathKey as String] as? URL
+        let isInternal = (description[kDADiskDescriptionDeviceInternalKey as String] as? NSNumber)?.boolValue ?? false
+        let isMountable = (description[kDADiskDescriptionVolumeMountableKey as String] as? NSNumber)?.boolValue ?? false
+        let isWholeDisk = (description[kDADiskDescriptionMediaWholeKey as String] as? NSNumber)?.boolValue ?? false
+        let isWritable = (description[kDADiskDescriptionMediaWritableKey as String] as? NSNumber)?.boolValue ?? false
+
+        var volumeUUID: String?
+        if let rawUUID = description[kDADiskDescriptionVolumeUUIDKey as String] {
+            let cfUUID = rawUUID as CFTypeRef
+            if CFGetTypeID(cfUUID) == CFUUIDGetTypeID() {
+                volumeUUID = CFUUIDCreateString(kCFAllocatorDefault, unsafeBitCast(cfUUID, to: CFUUID.self)) as String?
+            }
+        }
+
+        let info = DiskVolumeInfo(
+            bsdName: bsdName,
+            wholeDiskBSDName: MountWatchFormatters.extractWholeDiskBSDName(from: bsdName),
+            volumeName: volumeName,
+            deviceVendor: deviceVendor,
+            deviceModel: deviceModel,
+            mediaSizeBytes: mediaSize,
+            filesystemKind: filesystemKind,
+            volumePath: volumePath,
+            volumeUUID: volumeUUID,
+            isInternal: isInternal,
+            isMountable: isMountable,
+            isWholeDisk: isWholeDisk,
+            isWritable: isWritable
+        )
+
+        let callback: (@Sendable () -> Void)? = lock.withLock {
+            volumesByBSDName[bsdName] = info
+            return onChange
+        }
+        callback?()
+    }
+
+    private func handleDiskDisappeared(_ disk: DADisk) {
+        let bsdName: String?
+        if let rawName = DADiskGetBSDName(disk) {
+            bsdName = String(cString: rawName)
+        } else if let description = DADiskCopyDescription(disk) as? [String: Any] {
+            bsdName = description[kDADiskDescriptionMediaBSDNameKey as String] as? String
+        } else {
+            bsdName = nil
+        }
+
+        guard let bsdName else { return }
+
+        let callback: (@Sendable () -> Void)? = lock.withLock {
+            volumesByBSDName.removeValue(forKey: bsdName)
+            return onChange
+        }
+        callback?()
+    }
+}
