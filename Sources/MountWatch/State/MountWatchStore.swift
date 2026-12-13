@@ -143,8 +143,8 @@ final class MountWatchStore {
             guard let self else { return }
             while !Task.isCancelled {
                 let interval = self.performTick()
-                let sleeper = Task {
-                    try? await Task.sleep(for: .seconds(interval))
+                let sleeper = Task<Void, Never> {
+                    _ = try? await Task.sleep(for: .seconds(interval))
                 }
                 self.sleepTask = sleeper
                 await sleeper.value

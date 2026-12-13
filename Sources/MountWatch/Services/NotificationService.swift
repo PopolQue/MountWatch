@@ -5,8 +5,8 @@ import MountWatchCore
 
 @MainActor
 final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
-    private static let mountedCategoryID = "MOUNTWATCH_MOUNTED"
-    private static let openActionID = "OPEN_IN_FINDER"
+    nonisolated private static let mountedCategoryID = "MOUNTWATCH_MOUNTED"
+    nonisolated private static let openActionID = "OPEN_IN_FINDER"
 
     private let isBundledApp: Bool
     private var center: UNUserNotificationCenter? {

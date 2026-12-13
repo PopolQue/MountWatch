@@ -1,4 +1,5 @@
-import XCTest
+import Foundation
+import Testing
 @testable import MountWatchCore
 
 private final class MockProcessScanner: ProcessScanning, @unchecked Sendable {
@@ -34,7 +35,8 @@ private final class MockSleepPreventer: SleepPreventing, @unchecked Sendable {
     }
 }
 
-final class CheckCoordinatorTests: XCTestCase {
+@Suite("CheckCoordinator")
+struct CheckCoordinatorTests {
     private func makeUnmountedLaCie() -> DiskVolumeInfo {
         DiskVolumeInfo(
             bsdName: "disk4s1",
@@ -70,7 +72,8 @@ final class CheckCoordinatorTests: XCTestCase {
         )
     }
 
-    func testActiveCheckLifecycleThroughputHealthAndMountCompletion() {
+    @Test("Active check lifecycle, throughput, health degradation, and mount completion")
+    func activeCheckLifecycleThroughputHealthAndMountCompletion() {
         let scanner = MockProcessScanner()
         let catalog = MockDiskCatalog()
         let statsReader = MockStatsReader()
@@ -102,15 +105,15 @@ final class CheckCoordinatorTests: XCTestCase {
         )
 
         let tick1 = coordinator.tick(now: t0)
-        XCTAssertEqual(tick1.activeSessions.count, 1)
-        XCTAssertTrue(tick1.isSleepPrevented)
-        XCTAssertEqual(tick1.recommendedPollInterval, 1.0)
-        XCTAssertEqual(tick1.events.count, 1)
+        #expect(tick1.activeSessions.count == 1)
+        #expect(tick1.isSleepPrevented)
+        #expect(tick1.recommendedPollInterval == 1.0)
+        #expect(tick1.events.count == 1)
         if case .started(let session) = tick1.events[0] {
-            XCTAssertEqual(session.displayVolumeName, "LaCie")
-            XCTAssertEqual(session.health, .healthy)
+            #expect(session.displayVolumeName == "LaCie")
+            #expect(session.health == .healthy)
         } else {
-            XCTFail("Expected .started event")
+            Issue.record("Expected .started event")
         }
 
         // Tick 2: +2s, +36 MB read -> 18 MB/s
@@ -128,9 +131,9 @@ final class CheckCoordinatorTests: XCTestCase {
             sampledAt: t1
         )
         let tick2 = coordinator.tick(now: t1)
-        XCTAssertEqual(tick2.activeSessions[0].readBytesPerSecond, 18_000_000, accuracy: 1.0)
-        XCTAssertEqual(tick2.activeSessions[0].iops, 140, accuracy: 0.1)
-        XCTAssertEqual(tick2.activeSessions[0].throughputHistory.count, 2)
+        #expect(abs(tick2.activeSessions[0].readBytesPerSecond - 18_000_000) < 1.0)
+        #expect(abs(tick2.activeSessions[0].iops - 140) < 0.1)
+        #expect(tick2.activeSessions[0].throughputHistory.count == 2)
 
         // Tick 3: Hardware read errors appear -> healthDegraded event
         let t2 = t1.addingTimeInterval(1)
@@ -147,13 +150,13 @@ final class CheckCoordinatorTests: XCTestCase {
             sampledAt: t2
         )
         let tick3 = coordinator.tick(now: t2)
-        XCTAssertEqual(tick3.activeSessions[0].health, .hardwareErrors(readErrors: 2, writeErrors: 0))
-        XCTAssertEqual(tick3.events.count, 1)
+        #expect(tick3.activeSessions[0].health == .hardwareErrors(readErrors: 2, writeErrors: 0))
+        #expect(tick3.events.count == 1)
         if case .healthDegraded(let session, let previous) = tick3.events[0] {
-            XCTAssertEqual(previous, .healthy)
-            XCTAssertEqual(session.health.severity, .critical)
+            #expect(previous == .healthy)
+            #expect(session.health.severity == .critical)
         } else {
-            XCTFail("Expected .healthDegraded event")
+            Issue.record("Expected .healthDegraded event")
         }
 
         // Tick 4: fsck exits and volume mounts at /Volumes/LaCie
@@ -179,14 +182,15 @@ final class CheckCoordinatorTests: XCTestCase {
         ]
 
         let tick4 = coordinator.tick(now: t3)
-        XCTAssertTrue(tick4.activeSessions.isEmpty)
-        XCTAssertFalse(tick4.isSleepPrevented)
-        XCTAssertEqual(tick4.recentHistory.count, 1)
-        XCTAssertEqual(tick4.recentHistory[0].outcome, .mounted(mountedURL))
-        XCTAssertEqual(sleepPreventer.transitions, [true, false])
+        #expect(tick4.activeSessions.isEmpty)
+        #expect(!tick4.isSleepPrevented)
+        #expect(tick4.recentHistory.count == 1)
+        #expect(tick4.recentHistory[0].outcome == .mounted(mountedURL))
+        #expect(sleepPreventer.transitions == [true, false])
     }
 
-    func testStalledVsVerifyingMetadataAndDisconnectOutcomes() {
+    @Test("Stalled detection and failed-to-mount outcome after grace period")
+    func stalledVsVerifyingMetadataAndDisconnectOutcomes() {
         let scanner = MockProcessScanner()
         let catalog = MockDiskCatalog()
         let statsReader = MockStatsReader()
@@ -234,16 +238,16 @@ final class CheckCoordinatorTests: XCTestCase {
             sampledAt: t1
         )
         let stalledTick = coordinator.tick(now: t1)
-        XCTAssertEqual(stalledTick.activeSessions[0].health, .stalled(seconds: 50))
+        #expect(stalledTick.activeSessions[0].health == .stalled(seconds: 50))
 
         // If fsck exits and disk remains unmounted past grace period -> .failedToMount
         let t2 = t1.addingTimeInterval(1)
         scanner.processes = []
         let pendingTick = coordinator.tick(now: t2)
-        XCTAssertTrue(pendingTick.recentHistory.isEmpty)
+        #expect(pendingTick.recentHistory.isEmpty)
 
         let t3 = t2.addingTimeInterval(6)
         let failedTick = coordinator.tick(now: t3)
-        XCTAssertEqual(failedTick.recentHistory.first?.outcome, .failedToMount)
+        #expect(failedTick.recentHistory.first?.outcome == .failedToMount)
     }
 }

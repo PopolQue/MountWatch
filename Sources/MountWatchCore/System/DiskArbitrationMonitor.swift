@@ -114,7 +114,7 @@ public final class DiskArbitrationMonitor: DiskCatalogProviding, @unchecked Send
         if let rawUUID = description[kDADiskDescriptionVolumeUUIDKey as String] {
             let cfUUID = rawUUID as CFTypeRef
             if CFGetTypeID(cfUUID) == CFUUIDGetTypeID() {
-                volumeUUID = CFUUIDCreateString(kCFAllocatorDefault, unsafeBitCast(cfUUID, to: CFUUID.self)) as String?
+                volumeUUID = CFUUIDCreateString(kCFAllocatorDefault, unsafeDowncast(cfUUID, to: CFUUID.self)) as String?
             }
         }
 

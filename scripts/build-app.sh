@@ -12,9 +12,9 @@ MACOS_DIR="${CONTENTS_DIR}/MacOS"
 RESOURCES_DIR="${CONTENTS_DIR}/Resources"
 
 echo "Building ${APP_NAME} (${BUILD_CONFIG})..."
-swift build -c "$BUILD_CONFIG"
+swift build ${SWIFT_BUILD_FLAGS:-} -c "$BUILD_CONFIG"
 
-BIN_PATH="$(swift build -c "$BUILD_CONFIG" --show-bin-path)/${APP_NAME}"
+BIN_PATH="$(swift build ${SWIFT_BUILD_FLAGS:-} -c "$BUILD_CONFIG" --show-bin-path)/${APP_NAME}"
 if [[ ! -x "$BIN_PATH" ]]; then
     echo "error: built binary not found at $BIN_PATH" >&2
     exit 1
