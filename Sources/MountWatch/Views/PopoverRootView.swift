@@ -4,61 +4,100 @@ import SwiftUI
 struct PopoverRootView: View {
     @Bindable var store: MountWatchStore
     @State private var showSettings = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             headerView
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    if !store.activeSessions.isEmpty {
-                        ForEach(store.activeSessions) { session in
-                            ActiveCheckCardView(
-                                session: session,
-                                isSleepPrevented: store.isSleepPrevented,
-                                copiedFeedbackID: store.copiedFeedbackID,
-                                onCopyDiagnostics: {
-                                    store.copyToClipboard(
-                                        session.diagnosticSummary,
-                                        feedbackID: "diag-\(session.id)"
-                                    )
-                                },
-                                onFinishSimulated: session.isSimulated
-                                    ? { outcome in store.completeSimulation(with: outcome) }
-                                    : nil
+            if !store.activeSessions.isEmpty {
+                ForEach(store.activeSessions) { session in
+                    ActiveCheckCardView(
+                        session: session,
+                        isSleepPrevented: store.isSleepPrevented,
+                        copiedFeedbackID: store.copiedFeedbackID,
+                        onCopyDiagnostics: {
+                            store.copyToClipboard(
+                                session.diagnosticSummary,
+                                feedbackID: "diag-\(session.id)"
                             )
-                        }
-                    } else {
-                        idleBannerView
-                    }
-
-                    if !store.unmountedExternalVolumes.isEmpty {
-                        unmountedVolumesSection
-                    }
-
-                    if !store.mountedExternalVolumes.isEmpty {
-                        mountedVolumesSection
-                    }
-
-                    if !store.recentHistory.isEmpty {
-                        historySection
-                    }
-
-                    DisclosureGroup("Settings & Simulation", isExpanded: $showSettings) {
-                        SettingsSectionView(store: store)
-                            .padding(.top, 6)
-                    }
-                    .font(.caption.weight(.semibold))
+                        },
+                        onFinishSimulated: session.isSimulated
+                            ? { outcome in store.completeSimulation(with: outcome) }
+                            : nil
+                    )
                 }
-                .padding(.vertical, 2)
+            } else {
+                idleBannerView
             }
-            .frame(maxHeight: 480)
+
+            if !store.unmountedExternalVolumes.isEmpty {
+                unmountedVolumesSection
+            }
+
+            if !store.mountedExternalVolumes.isEmpty {
+                mountedVolumesSection
+            }
+
+            if !store.recentHistory.isEmpty {
+                historySection
+            }
+
+            settingsAccordionSection
 
             Divider()
             footerView
         }
         .padding(14)
         .frame(width: 368)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func toggleSettings() {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
+            showSettings.toggle()
+        }
+    }
+
+    private var settingsAccordionSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button(action: toggleSettings) {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(showSettings ? 90 : 0))
+                        .frame(width: 12)
+
+                    Text("Settings & Simulation")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.primary)
+
+                    Spacer()
+
+                    if store.isSimulationActive {
+                        Text("Demo Active")
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(.purple)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(.purple.opacity(0.14)))
+                    } else {
+                        Text("Demo")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+                .padding(.vertical, 4)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if showSettings {
+                SettingsSectionView(store: store)
+                    .transition(.opacity)
+            }
+        }
     }
 
     private var headerView: some View {
@@ -76,14 +115,23 @@ struct PopoverRootView: View {
                 }
             }
             Spacer()
-            Button {
-                store.refreshNow()
-            } label: {
-                Image(systemName: "arrow.clockwise")
-                    .font(.caption)
+            HStack(spacing: 10) {
+                Button(action: toggleSettings) {
+                    Image(systemName: showSettings ? "gearshape.fill" : "gearshape")
+                        .font(.caption)
+                }
+                .buttonStyle(.borderless)
+                .help("Toggle Settings & Simulation")
+
+                Button {
+                    store.refreshNow()
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.caption)
+                }
+                .buttonStyle(.borderless)
+                .help("Refresh disk and fsck state")
             }
-            .buttonStyle(.borderless)
-            .help("Refresh disk and fsck state")
         }
     }
 
@@ -238,7 +286,7 @@ struct PopoverRootView: View {
                 .font(.caption2)
             }
 
-            ForEach(store.recentHistory.prefix(5)) { record in
+            ForEach(store.recentHistory.prefix(3)) { record in
                 HStack(spacing: 8) {
                     outcomeIcon(for: record.outcome)
                     VStack(alignment: .leading, spacing: 1) {

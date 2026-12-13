@@ -6,29 +6,34 @@ struct SettingsSectionView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Toggle("Prevent idle sleep during checks", isOn: $store.preventSleepWhileChecking)
-                .font(.caption)
-            Toggle("Send macOS notifications", isOn: $store.notificationsEnabled)
-                .font(.caption)
-            Toggle("Show live MB/s in menu bar", isOn: $store.showSpeedInMenuBar)
-                .font(.caption)
+            VStack(alignment: .leading, spacing: 8) {
+                Toggle("Prevent idle sleep during checks", isOn: $store.preventSleepWhileChecking)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Toggle("Send macOS notifications", isOn: $store.notificationsEnabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Toggle("Show live MB/s in menu bar", isOn: $store.showSpeedInMenuBar)
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
-            VStack(alignment: .leading, spacing: 2) {
-                Toggle(
-                    "Launch at Login",
-                    isOn: Binding(
-                        get: { store.launchAtLogin },
-                        set: { store.toggleLaunchAtLogin($0) }
+                VStack(alignment: .leading, spacing: 2) {
+                    Toggle(
+                        "Launch at Login",
+                        isOn: Binding(
+                            get: { store.launchAtLogin },
+                            set: { store.toggleLaunchAtLogin($0) }
+                        )
                     )
-                )
-                .font(.caption)
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
-                if let note = store.loginItemNote {
-                    Text(note)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                    if let note = store.loginItemNote {
+                        Text(note)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
+            .font(.caption)
+            .toggleStyle(.switch)
+            .controlSize(.small)
 
             Divider()
 
@@ -52,8 +57,11 @@ struct SettingsSectionView: View {
 
                 HStack(spacing: 6) {
                     ForEach(SimulationScenario.allCases) { scenario in
-                        Button(shortLabel(for: scenario)) {
+                        Button {
                             store.startSimulation(scenario)
+                        } label: {
+                            Text(shortLabel(for: scenario))
+                                .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.mini)
@@ -71,7 +79,7 @@ struct SettingsSectionView: View {
     private func shortLabel(for scenario: SimulationScenario) -> String {
         switch scenario {
         case .healthyExFAT:
-            return "Healthy Scan"
+            return "Healthy"
         case .hardwareErrors:
             return "Read Errors"
         case .stalledIO:
