@@ -42,7 +42,9 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         )
         center.setNotificationCategories([mountedCategory])
 
-        center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        Task {
+            _ = try? await center.requestAuthorization(options: [.alert, .sound])
+        }
     }
 
     func handle(_ event: CheckEvent, enabled: Bool) {
