@@ -6,6 +6,8 @@ import Observation
 @MainActor
 @Observable
 final class MountWatchStore {
+    static let shared = MountWatchStore()
+
     private enum DefaultsKey {
         static let preventSleep = "MountWatch.preventSleepWhileChecking"
         static let notifications = "MountWatch.notificationsEnabled"
@@ -23,7 +25,7 @@ final class MountWatchStore {
     var preventSleepWhileChecking: Bool {
         didSet {
             UserDefaults.standard.set(preventSleepWhileChecking, forKey: DefaultsKey.preventSleep)
-            coordinator.preventSleepEnabled = preventSleepWhileChecking || isSimulationActive
+            coordinator.preventSleepEnabled = preventSleepWhileChecking
             refreshNow()
         }
     }
@@ -52,7 +54,7 @@ final class MountWatchStore {
     private let loginItemService = LoginItemService()
 
     private var loopTask: Task<Void, Never>?
-    private var wakeContinuation: AsyncStream<Void>.Continuation?
+    private var sleepTask: Task<Void, Never>?
     private var copiedClearTask: Task<Void, Never>?
 
     init() {
@@ -131,32 +133,22 @@ final class MountWatchStore {
         guard loopTask == nil else { return }
         notificationService.configure()
 
-        let (stream, continuation) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
-        self.wakeContinuation = continuation
-
         diskMonitor.start {
-            continuation.yield(())
+            Task { @MainActor [weak self] in
+                self?.sleepTask?.cancel()
+            }
         }
 
         loopTask = Task { [weak self] in
             guard let self else { return }
-            var wakeIterator = stream.makeAsyncIterator()
-
             while !Task.isCancelled {
                 let interval = self.performTick()
-                let sleepTask = Task {
+                let sleeper = Task {
                     try? await Task.sleep(for: .seconds(interval))
                 }
-                let wakeTask = Task {
-                    _ = await wakeIterator.next()
-                }
-
-                await withTaskGroup(of: Void.self) { group in
-                    group.addTask { await sleepTask.value }
-                    group.addTask { await wakeTask.value }
-                    await group.next()
-                    group.cancelAll()
-                }
+                self.sleepTask = sleeper
+                await sleeper.value
+                self.sleepTask = nil
             }
         }
     }
@@ -164,8 +156,8 @@ final class MountWatchStore {
     func stop() {
         loopTask?.cancel()
         loopTask = nil
-        wakeContinuation?.finish()
-        wakeContinuation = nil
+        sleepTask?.cancel()
+        sleepTask = nil
         diskMonitor.stop()
         sleepPreventer.setActive(false, reason: "MountWatch stopped")
     }
@@ -265,9 +257,7 @@ final class MountWatchStore {
                 notificationService.handle(event, enabled: notificationsEnabled)
             }
             activeSessions = [simStep.session] + realTick.activeSessions
-            if preventSleepWhileChecking {
-                sleepPreventer.setActive(true, reason: "MountWatch: simulated check in progress")
-            }
+            sleepPreventer.setActive(preventSleepWhileChecking, reason: "MountWatch: simulated check in progress")
             isSleepPrevented = sleepPreventer.isAssertionActive
             return 1.0
         }

@@ -46,23 +46,9 @@ public final class DiskArbitrationMonitor: DiskCatalogProviding, @unchecked Send
 
             let context = Unmanaged.passUnretained(self).toOpaque()
 
-            DARegisterDiskAppearedCallback(daSession, nil, { disk, context in
-                guard let context else { return }
-                let monitor = Unmanaged<DiskArbitrationMonitor>.fromOpaque(context).takeUnretainedValue()
-                monitor.handleDiskUpdate(disk)
-            }, context)
-
-            DARegisterDiskDescriptionChangedCallback(daSession, nil, nil, { disk, _, context in
-                guard let context else { return }
-                let monitor = Unmanaged<DiskArbitrationMonitor>.fromOpaque(context).takeUnretainedValue()
-                monitor.handleDiskUpdate(disk)
-            }, context)
-
-            DARegisterDiskDisappearedCallback(daSession, nil, { disk, context in
-                guard let context else { return }
-                let monitor = Unmanaged<DiskArbitrationMonitor>.fromOpaque(context).takeUnretainedValue()
-                monitor.handleDiskDisappeared(disk)
-            }, context)
+            DARegisterDiskAppearedCallback(daSession, nil, Self.appearedCallback, context)
+            DARegisterDiskDescriptionChangedCallback(daSession, nil, nil, Self.descriptionChangedCallback, context)
+            DARegisterDiskDisappearedCallback(daSession, nil, Self.disappearedCallback, context)
 
             DASessionSetDispatchQueue(daSession, dispatchQueue)
             self.queue = dispatchQueue
@@ -81,12 +67,29 @@ public final class DiskArbitrationMonitor: DiskCatalogProviding, @unchecked Send
 
         guard let activeSession else { return }
         let context = Unmanaged.passUnretained(self).toOpaque()
-        DAUnregisterCallback(activeSession, unsafeBitCast(Self.appearedCallbackMarker, to: UnsafeMutableRawPointer.self), context)
+        DAUnregisterCallback(activeSession, unsafeBitCast(Self.appearedCallback, to: UnsafeMutableRawPointer.self), context)
+        DAUnregisterCallback(activeSession, unsafeBitCast(Self.descriptionChangedCallback, to: UnsafeMutableRawPointer.self), context)
+        DAUnregisterCallback(activeSession, unsafeBitCast(Self.disappearedCallback, to: UnsafeMutableRawPointer.self), context)
         DASessionSetDispatchQueue(activeSession, nil)
     }
 
-    // No-op marker only used if needed; clearing dispatch queue tears down the session safely.
-    private static let appearedCallbackMarker: @convention(c) (DADisk, UnsafeMutableRawPointer?) -> Void = { _, _ in }
+    private static let appearedCallback: @convention(c) (DADisk, UnsafeMutableRawPointer?) -> Void = { disk, context in
+        guard let context else { return }
+        let monitor = Unmanaged<DiskArbitrationMonitor>.fromOpaque(context).takeUnretainedValue()
+        monitor.handleDiskUpdate(disk)
+    }
+
+    private static let descriptionChangedCallback: @convention(c) (DADisk, CFArray, UnsafeMutableRawPointer?) -> Void = { disk, _, context in
+        guard let context else { return }
+        let monitor = Unmanaged<DiskArbitrationMonitor>.fromOpaque(context).takeUnretainedValue()
+        monitor.handleDiskUpdate(disk)
+    }
+
+    private static let disappearedCallback: @convention(c) (DADisk, UnsafeMutableRawPointer?) -> Void = { disk, context in
+        guard let context else { return }
+        let monitor = Unmanaged<DiskArbitrationMonitor>.fromOpaque(context).takeUnretainedValue()
+        monitor.handleDiskDisappeared(disk)
+    }
 
     private func handleDiskUpdate(_ disk: DADisk) {
         guard let description = DADiskCopyDescription(disk) as? [String: Any] else { return }

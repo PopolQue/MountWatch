@@ -3,27 +3,19 @@ import SwiftUI
 
 @MainActor
 final class MountWatchAppDelegate: NSObject, NSApplicationDelegate {
-    var store: MountWatchStore?
-
     func applicationDidFinishLaunching(_ notification: Notification) {
-        store?.start()
+        MountWatchStore.shared.start()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        store?.stop()
+        MountWatchStore.shared.stop()
     }
 }
 
 @main
 struct MountWatchApp: App {
     @NSApplicationDelegateAdaptor(MountWatchAppDelegate.self) private var appDelegate
-    @State private var store: MountWatchStore
-
-    init() {
-        let initializedStore = MountWatchStore()
-        _store = State(initialValue: initializedStore)
-        appDelegate.store = initializedStore
-    }
+    @State private var store = MountWatchStore.shared
 
     var body: some Scene {
         MenuBarExtra {
