@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-14
+
+### Added
+- Added `PrivacyInfo.xcprivacy` (declaring `UserDefaults` API usage), `MountWatch.entitlements`, and optional `NOTARY_PROFILE` notarization/stapling hooks in `scripts/package-release.sh`.
+- Added structured `os.Logger` (`io.github.popolque.MountWatch`) diagnostics across persistence, disk actions, notifications, and app lifecycle.
+- Added live macOS notification permission status, one-click **Allow Notifications**, and a **System Settings** deep-link in **Settings → Notifications**.
+- Added `NSWorkspace.didWakeNotification` refresh so drives plugged/unplugged across sleep update immediately.
+- Enforced single-instance launch (`LSMultipleInstancesProhibited` + runtime duplicate guard), added a standard AppKit `NSApp.mainMenu` (`⌘,`, `⌘Q`, Edit `⌘C/V/A`, Window `⌘W/M`), and added VoiceOver accessibility labels for the status bar item and icon-only buttons.
+
+### Changed
+- Redesigned Advanced Settings (`⌘,`) into a macOS Sequoia two-pane sidebar (`General`, `Monitoring`, `Notifications`, `Drives & Tools`).
+- Deferred notification permission prompts until in-context use and grouped check alerts by partition ID so start → finish banners replace cleanly.
+- Bumped default idle poll interval from `3s` to `5s`, dropped `--deep` from `codesign`, derived `CFBundleVersion` dynamically, and set `LSApplicationCategoryType`.
+
+### Fixed
+- Replaced `MenuBarExtra(.window)` with a native AppKit `NSStatusItem` + `NSPopover` controller and `CappedScrollHeightLayout`, eliminating the macOS 15 collapse flicker while keeping compact height.
+
 ## [0.2.1] - 2026-12-14
 
 ### Changed
