@@ -407,6 +407,21 @@ final class MountWatchStore {
         SmartCtlReader.detectExecutablePath(customPath: settings.customSmartCtlPath)
     }
 
+    func shouldShowInlineSmartButton(
+        forWholeDisk wholeDiskBSDName: String,
+        protocolName: String?,
+        link: DiskLinkInfo?
+    ) -> Bool {
+        guard resolvedSmartCtlPath() != nil else { return false }
+        if case .report = smartResultsByDisk[wholeDiskBSDName] {
+            return true
+        }
+        return SmartCtlReader.supportsNativeSmart(
+            protocolName: link?.protocolName ?? protocolName,
+            isUSB4Tunnel: link?.isUSB4Tunnel ?? false
+        )
+    }
+
     func copyLogs(for partitionBSDName: String) {
         let entries = logsByDisk[partitionBSDName] ?? []
         guard !entries.isEmpty else { return }

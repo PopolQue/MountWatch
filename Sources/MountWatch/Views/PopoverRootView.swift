@@ -458,6 +458,12 @@ struct PopoverRootView: View {
                             store.removeCustomDriveName(forVolumeKey: volKey)
                         }
                     }
+                    if store.resolvedSmartCtlPath() != nil {
+                        Divider()
+                        Button("Check S.M.A.R.T.") {
+                            store.inspectSmart(forWholeDisk: volume.wholeDiskBSDName)
+                        }
+                    }
                 }
             }
         }
@@ -547,19 +553,25 @@ struct PopoverRootView: View {
                                 .controlSize(.mini)
                             }
 
-                            Button {
-                                store.inspectSmart(forWholeDisk: volume.wholeDiskBSDName)
-                            } label: {
-                                if isLoadingSmart {
-                                    ProgressView().controlSize(.mini)
-                                } else {
-                                    Text("SMART")
+                            if store.shouldShowInlineSmartButton(
+                                forWholeDisk: volume.wholeDiskBSDName,
+                                protocolName: volume.protocolName,
+                                link: link
+                            ) {
+                                Button {
+                                    store.inspectSmart(forWholeDisk: volume.wholeDiskBSDName)
+                                } label: {
+                                    if isLoadingSmart {
+                                        ProgressView().controlSize(.mini)
+                                    } else {
+                                        Text("SMART")
+                                    }
                                 }
+                                .buttonStyle(.bordered)
+                                .controlSize(.mini)
+                                .disabled(isLoadingSmart)
+                                .help("Inspect S.M.A.R.T. health")
                             }
-                            .buttonStyle(.bordered)
-                            .controlSize(.mini)
-                            .disabled(isLoadingSmart)
-                            .help("Inspect S.M.A.R.T. health")
 
                             Button {
                                 store.eject(volume)
@@ -617,6 +629,12 @@ struct PopoverRootView: View {
                     if alias != nil {
                         Button("Reset Name") {
                             store.removeCustomDriveName(forVolumeKey: volKey)
+                        }
+                    }
+                    if store.resolvedSmartCtlPath() != nil {
+                        Divider()
+                        Button("Check S.M.A.R.T.") {
+                            store.inspectSmart(forWholeDisk: volume.wholeDiskBSDName)
                         }
                     }
                 }

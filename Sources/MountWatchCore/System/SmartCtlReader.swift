@@ -105,6 +105,17 @@ public final class SmartCtlReader: SmartHealthReading {
 
     public init() {}
 
+    public static func supportsNativeSmart(protocolName: String?, isUSB4Tunnel: Bool) -> Bool {
+        if isUSB4Tunnel {
+            return true
+        }
+        let proto = (protocolName ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        let supportedMarkers = ["thunderbolt", "usb4", "nvme", "pci", "sata", "sas", "apple fabric", "fibre"]
+        return supportedMarkers.contains { proto.contains($0) }
+    }
+
     public static func detectExecutablePath(customPath: String? = nil) -> String? {
         if let customPath {
             let trimmed = customPath.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -141,7 +152,7 @@ public final class SmartCtlReader: SmartHealthReading {
                     return
                 }
 
-                continuation.resume(returning: .unsupported("USB enclosure did not expose S.M.A.R.T. attributes"))
+                continuation.resume(returning: .unsupported("USB enclosure did not expose S.M.A.R.T. attributes (macOS blocks SAT pass-through on most USB drives)"))
             }
         }
     }

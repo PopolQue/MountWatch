@@ -188,6 +188,23 @@ struct V02FeatureTests {
         #expect(nvmeReport?.reallocatedSectors == 0)
     }
 
+    @Test("SmartCtlReader.supportsNativeSmart gates inline SMART to native SMART transports")
+    func smartCtlSupportsNativeSmartGating() {
+        #expect(SmartCtlReader.supportsNativeSmart(protocolName: "Thunderbolt", isUSB4Tunnel: false) == true)
+        #expect(SmartCtlReader.supportsNativeSmart(protocolName: "NVMe", isUSB4Tunnel: false) == true)
+        #expect(SmartCtlReader.supportsNativeSmart(protocolName: "PCI-Express", isUSB4Tunnel: false) == true)
+        #expect(SmartCtlReader.supportsNativeSmart(protocolName: "SATA", isUSB4Tunnel: false) == true)
+        #expect(SmartCtlReader.supportsNativeSmart(protocolName: "SAS", isUSB4Tunnel: false) == true)
+        #expect(SmartCtlReader.supportsNativeSmart(protocolName: "Apple Fabric", isUSB4Tunnel: false) == true)
+        #expect(SmartCtlReader.supportsNativeSmart(protocolName: "USB", isUSB4Tunnel: true) == true)
+
+        #expect(SmartCtlReader.supportsNativeSmart(protocolName: "USB", isUSB4Tunnel: false) == false)
+        #expect(SmartCtlReader.supportsNativeSmart(protocolName: "Secure Digital", isUSB4Tunnel: false) == false)
+        #expect(SmartCtlReader.supportsNativeSmart(protocolName: "Disk Image", isUSB4Tunnel: false) == false)
+        #expect(SmartCtlReader.supportsNativeSmart(protocolName: nil, isUSB4Tunnel: false) == false)
+        #expect(SmartCtlReader.supportsNativeSmart(protocolName: "", isUSB4Tunnel: false) == false)
+    }
+
     @Test("USBLinkParser maps XHCI and legacy USB speed codes")
     func usbLinkParser() {
         #expect(USBLinkParser.parseXHCISpeed(3)?.label == "480 Mbps")

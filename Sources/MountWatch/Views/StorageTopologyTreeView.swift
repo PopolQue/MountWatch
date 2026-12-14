@@ -337,7 +337,7 @@ struct StorageTopologyTreeView: View {
             let isSuperSpeedSlot,
             let mediaSizeBytes,
             let stats,
-            _,
+            let link,
             let volumes,
             let activeSession
         ):
@@ -353,6 +353,7 @@ struct StorageTopologyTreeView: View {
                 isSuperSpeedSlot: isSuperSpeedSlot,
                 mediaSizeBytes: mediaSizeBytes,
                 stats: stats,
+                link: link,
                 volumes: volumes,
                 activeSession: activeSession
             )
@@ -397,6 +398,7 @@ struct StorageTopologyTreeView: View {
         isSuperSpeedSlot: Bool,
         mediaSizeBytes: UInt64?,
         stats: IOBlockStorageStats?,
+        link: DiskLinkInfo?,
         volumes: [DiskVolumeInfo],
         activeSession: ActiveCheckSession?
     ) -> some View {
@@ -470,6 +472,7 @@ struct StorageTopologyTreeView: View {
                     isDegradedUSB2: isDegradedUSB2,
                     mediaSizeBytes: mediaSizeBytes,
                     stats: stats,
+                    link: link,
                     activeSession: activeSession,
                     isLoadingSmart: isLoadingSmart
                 )
@@ -494,18 +497,24 @@ struct StorageTopologyTreeView: View {
 
                     Spacer(minLength: 4)
 
-                    Button {
-                        store.inspectSmart(forWholeDisk: wholeDiskBSDName)
-                    } label: {
-                        if isLoadingSmart {
-                            ProgressView().controlSize(.mini)
-                        } else {
-                            Text("SMART")
+                    if store.shouldShowInlineSmartButton(
+                        forWholeDisk: wholeDiskBSDName,
+                        protocolName: volumes.first?.protocolName,
+                        link: link
+                    ) {
+                        Button {
+                            store.inspectSmart(forWholeDisk: wholeDiskBSDName)
+                        } label: {
+                            if isLoadingSmart {
+                                ProgressView().controlSize(.mini)
+                            } else {
+                                Text("SMART")
+                            }
                         }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                        .disabled(isLoadingSmart)
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.mini)
-                    .disabled(isLoadingSmart)
                 }
             }
 
@@ -562,6 +571,14 @@ struct StorageTopologyTreeView: View {
                     }
                 }
             }
+            if store.resolvedSmartCtlPath() != nil {
+                if singleVolume != nil {
+                    Divider()
+                }
+                Button("Check S.M.A.R.T.") {
+                    store.inspectSmart(forWholeDisk: wholeDiskBSDName)
+                }
+            }
         }
     }
 
@@ -574,6 +591,7 @@ struct StorageTopologyTreeView: View {
         isDegradedUSB2: Bool,
         mediaSizeBytes: UInt64?,
         stats: IOBlockStorageStats?,
+        link: DiskLinkInfo?,
         activeSession: ActiveCheckSession?,
         isLoadingSmart: Bool
     ) -> some View {
@@ -616,19 +634,25 @@ struct StorageTopologyTreeView: View {
                         .controlSize(.mini)
                     }
 
-                    Button {
-                        store.inspectSmart(forWholeDisk: wholeDiskBSDName)
-                    } label: {
-                        if isLoadingSmart {
-                            ProgressView().controlSize(.mini)
-                        } else {
-                            Text("SMART")
+                    if store.shouldShowInlineSmartButton(
+                        forWholeDisk: wholeDiskBSDName,
+                        protocolName: volume.protocolName,
+                        link: link
+                    ) {
+                        Button {
+                            store.inspectSmart(forWholeDisk: wholeDiskBSDName)
+                        } label: {
+                            if isLoadingSmart {
+                                ProgressView().controlSize(.mini)
+                            } else {
+                                Text("SMART")
+                            }
                         }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                        .disabled(isLoadingSmart)
+                        .help("Inspect S.M.A.R.T. health")
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.mini)
-                    .disabled(isLoadingSmart)
-                    .help("Inspect S.M.A.R.T. health")
 
                     Button {
                         store.eject(volume)
