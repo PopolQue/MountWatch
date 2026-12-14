@@ -250,4 +250,183 @@ struct CheckCoordinatorTests {
         let failedTick = coordinator.tick(now: t3)
         #expect(failedTick.recentHistory.first?.outcome == .failedToMount)
     }
+
+    @Test("Ignores fsck on virtual disk images and internal disks")
+    func ignoresFsckOnVirtualDiskImagesAndInternalDisks() {
+        let scanner = MockProcessScanner()
+        let catalog = MockDiskCatalog()
+        let statsReader = MockStatsReader()
+        let sleepPreventer = MockSleepPreventer()
+
+        let coordinator = CheckCoordinator(
+            processScanner: scanner,
+            diskCatalog: catalog,
+            statsReader: statsReader,
+            sleepPreventer: sleepPreventer
+        )
+
+        let dmgVolume = DiskVolumeInfo(
+            bsdName: "disk11s1",
+            wholeDiskBSDName: "disk11",
+            volumeName: "MountWatch-0.2.0",
+            deviceVendor: "Apple",
+            deviceModel: "Disk Image",
+            mediaSizeBytes: 50_000_000,
+            filesystemKind: "apfs",
+            volumePath: nil,
+            volumeUUID: nil,
+            isInternal: false,
+            isMountable: true,
+            isWholeDisk: false,
+            isWritable: true,
+            protocolName: "Disk Image"
+        )
+        let internalVolume = DiskVolumeInfo(
+            bsdName: "disk3s1",
+            wholeDiskBSDName: "disk3",
+            volumeName: "Data",
+            deviceVendor: "Apple",
+            deviceModel: "APPLE SSD",
+            mediaSizeBytes: 500_000_000_000,
+            filesystemKind: "apfs",
+            volumePath: nil,
+            volumeUUID: nil,
+            isInternal: true,
+            isMountable: true,
+            isWholeDisk: false,
+            isWritable: true
+        )
+
+        catalog.volumes = [dmgVolume, internalVolume]
+        scanner.processes = [
+            FsckProcessInfo(
+                pid: 31001,
+                ppid: 1,
+                executableName: "fsck_apfs",
+                filesystemDisplayName: "APFS",
+                mode: .autoRepair,
+                targetPartitionBSDName: "disk11s1",
+                wholeDiskBSDName: "disk11",
+                cpuPercent: 1.0,
+                elapsedSeconds: 0,
+                processState: "R",
+                rawCommand: "fsck_apfs -y /dev/rdisk11s1",
+                isSystemTriggered: true
+            ),
+            FsckProcessInfo(
+                pid: 31002,
+                ppid: 1,
+                executableName: "fsck_apfs",
+                filesystemDisplayName: "APFS",
+                mode: .verifyOnly,
+                targetPartitionBSDName: "disk3s1",
+                wholeDiskBSDName: "disk3",
+                cpuPercent: 1.0,
+                elapsedSeconds: 0,
+                processState: "R",
+                rawCommand: "fsck_apfs -n /dev/rdisk3s1",
+                isSystemTriggered: true
+            ),
+        ]
+
+        let tick1 = coordinator.tick(now: Date(timeIntervalSince1970: 10_000))
+        #expect(tick1.activeSessions.isEmpty)
+
+        scanner.processes = []
+        let tick2 = coordinator.tick(now: Date(timeIntervalSince1970: 10_010))
+        #expect(tick2.recentHistory.isEmpty)
+    }
+
+    @Test("Drops transient unnamed zero-byte interrupted fsck from recent history")
+    func dropsTransientUnnamedZeroByteInterruptedFsck() {
+        let scanner = MockProcessScanner()
+        let catalog = MockDiskCatalog()
+        let statsReader = MockStatsReader()
+        let sleepPreventer = MockSleepPreventer()
+
+        let coordinator = CheckCoordinator(
+            processScanner: scanner,
+            diskCatalog: catalog,
+            statsReader: statsReader,
+            sleepPreventer: sleepPreventer,
+            completionGracePeriod: 1.0
+        )
+
+        scanner.processes = [
+            FsckProcessInfo(
+                pid: 32001,
+                ppid: 1,
+                executableName: "fsck_apfs",
+                filesystemDisplayName: "APFS",
+                mode: .autoRepair,
+                targetPartitionBSDName: "disk11s1",
+                wholeDiskBSDName: "disk11",
+                cpuPercent: 0.2,
+                elapsedSeconds: 0,
+                processState: "R",
+                rawCommand: "fsck_apfs -y /dev/rdisk11s1",
+                isSystemTriggered: true
+            )
+        ]
+
+        let t0 = Date(timeIntervalSince1970: 20_000)
+        _ = coordinator.tick(now: t0)
+        scanner.processes = []
+        _ = coordinator.tick(now: t0.addingTimeInterval(0.3))
+        let tick3 = coordinator.tick(now: t0.addingTimeInterval(1.5))
+        #expect(tick3.recentHistory.isEmpty)
+    }
+
+    @Test("Coalesces repeated clean mounts of the same external volume within 10 minutes")
+    func coalescesRepeatedCleanMountsWithinTenMinutes() {
+        let scanner = MockProcessScanner()
+        let catalog = MockDiskCatalog()
+        let statsReader = MockStatsReader()
+        let sleepPreventer = MockSleepPreventer()
+
+        let coordinator = CheckCoordinator(
+            processScanner: scanner,
+            diskCatalog: catalog,
+            statsReader: statsReader,
+            sleepPreventer: sleepPreventer
+        )
+
+        let mountedURL = URL(fileURLWithPath: "/Volumes/LaCie")
+        let mountedLaCie = DiskVolumeInfo(
+            bsdName: "disk4s1",
+            wholeDiskBSDName: "disk4",
+            volumeName: "LaCie",
+            deviceVendor: "LaCie",
+            deviceModel: "Rugged USB-C",
+            mediaSizeBytes: 2_000_397_795_328,
+            filesystemKind: "exfat",
+            volumePath: mountedURL,
+            volumeUUID: "00000000-1111-2222-3333-444444444444",
+            isInternal: false,
+            isMountable: true,
+            isWholeDisk: false,
+            isWritable: true
+        )
+
+        // Mount cycle 1
+        let t0 = Date(timeIntervalSince1970: 30_000)
+        catalog.volumes = [makeUnmountedLaCie()]
+        scanner.processes = [makeFsckProcess()]
+        _ = coordinator.tick(now: t0)
+        scanner.processes = []
+        catalog.volumes = [mountedLaCie]
+        let tick1 = coordinator.tick(now: t0.addingTimeInterval(10))
+        #expect(tick1.recentHistory.count == 1)
+
+        // Mount cycle 2 (2 minutes later)
+        let t1 = t0.addingTimeInterval(120)
+        catalog.volumes = [makeUnmountedLaCie()]
+        scanner.processes = [makeFsckProcess()]
+        _ = coordinator.tick(now: t1)
+        scanner.processes = []
+        catalog.volumes = [mountedLaCie]
+        let tick2 = coordinator.tick(now: t1.addingTimeInterval(10))
+        #expect(tick2.recentHistory.count == 1)
+        #expect(tick2.recentHistory[0].finishedAt == t1.addingTimeInterval(10))
+    }
 }

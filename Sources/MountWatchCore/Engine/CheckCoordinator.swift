@@ -192,6 +192,9 @@ public final class CheckCoordinator: @unchecked Sendable {
             let wholeDisk = process.wholeDiskBSDName
                 ?? matchedVolume?.wholeDiskBSDName
                 ?? process.targetPartitionBSDName.map { MountWatchFormatters.extractWholeDiskBSDName(from: $0) }
+            guard shouldTrackFsck(for: matchedVolume, wholeDisk: wholeDisk, in: volumes) else {
+                continue
+            }
             let currentStats = wholeDisk.flatMap { cachedStats(forWholeDisk: $0) }
             let linkInfo = wholeDisk.flatMap { cachedLink(forWholeDisk: $0, protocolHint: matchedVolume?.protocolName) }
 
@@ -268,19 +271,39 @@ public final class CheckCoordinator: @unchecked Sendable {
             }
 
             if let outcome = resolveOutcome(for: pending, volumes: volumes, now: now) {
+                let resolvedVolume = resolveVolume(for: pending.session.process, in: volumes) ?? pending.session.volume
+                guard shouldTrackFsck(for: resolvedVolume, wholeDisk: pending.session.wholeDiskBSDName, in: volumes) else {
+                    continue
+                }
+                if case .mounted(let url) = outcome {
+                    let path = url.standardizedFileURL.path
+                    if path == "/"
+                        || path.hasPrefix("/System/")
+                        || path.hasPrefix("/Library/Developer/")
+                        || path.hasPrefix("/private/")
+                        || path.hasPrefix("/dev/") {
+                        continue
+                    }
+                }
+                let durationSeconds = max(pending.session.process.elapsedSeconds, now.timeIntervalSince(pending.session.detectedAt))
+                let bytesRead = pending.session.latestStats?.bytesRead ?? 0
+                if resolvedVolume == nil && durationSeconds < 2.0 && bytesRead == 0 && (outcome == .interrupted || outcome == .failedToMount) {
+                    continue
+                }
+
                 let volumeKey = CheckHistoryKeys.volumeKey(
-                    for: pending.session.volume,
+                    for: resolvedVolume,
                     fallbackBSDName: pending.session.partitionBSDName
                 )
                 let record = CompletedCheckRecord(
-                    volumeName: pending.session.displayVolumeName,
+                    volumeName: resolvedVolume?.displayName ?? pending.session.displayVolumeName,
                     bsdName: pending.session.partitionBSDName,
                     filesystem: pending.session.filesystemLabel,
                     startedAt: pending.session.detectedAt,
                     finishedAt: now,
-                    durationSeconds: max(pending.session.process.elapsedSeconds, now.timeIntervalSince(pending.session.detectedAt)),
+                    durationSeconds: durationSeconds,
                     outcome: outcome,
-                    totalBytesRead: pending.session.latestStats?.bytesRead ?? 0,
+                    totalBytesRead: bytesRead,
                     totalBytesWritten: pending.session.latestStats?.bytesWritten ?? 0,
                     readErrors: pending.session.latestStats?.readErrors ?? 0,
                     writeErrors: pending.session.latestStats?.writeErrors ?? 0,
@@ -425,6 +448,36 @@ public final class CheckCoordinator: @unchecked Sendable {
         }
     }
 
+    private func shouldTrackFsck(
+        for matchedVolume: DiskVolumeInfo?,
+        wholeDisk: String?,
+        in volumes: [DiskVolumeInfo]
+    ) -> Bool {
+        if let matchedVolume {
+            if matchedVolume.isInternal || matchedVolume.isSystemHiddenMount || isIgnored(matchedVolume) {
+                return false
+            }
+            if matchedVolume.isVirtualDiskImage && !includeMountedDiskImages {
+                return false
+            }
+        }
+
+        if let wholeDisk {
+            let normalizedWhole = MountWatchFormatters.extractWholeDiskBSDName(from: wholeDisk)
+            let related = volumes.filter {
+                $0.wholeDiskBSDName == normalizedWhole || $0.bsdName == normalizedWhole
+            }
+            if related.contains(where: \.isInternal) {
+                return false
+            }
+            if !includeMountedDiskImages && related.contains(where: \.isVirtualDiskImage) {
+                return false
+            }
+        }
+
+        return true
+    }
+
     private func isIgnored(_ volume: DiskVolumeInfo) -> Bool {
         guard !ignoredVolumeIdentifiers.isEmpty else { return false }
         let needles = Set(ignoredVolumeIdentifiers.map { $0.lowercased() })
@@ -441,6 +494,9 @@ public final class CheckCoordinator: @unchecked Sendable {
     }
 
     private func appendRecord(_ record: CompletedCheckRecord) {
+        if let existingIdx = recentHistory.firstIndex(where: { CheckHistoryKeys.canCoalesce(existing: $0, incoming: record) }) {
+            recentHistory.remove(at: existingIdx)
+        }
         recentHistory.insert(record, at: 0)
         if recentHistory.count > maxCompletedHistory {
             recentHistory.removeLast(recentHistory.count - maxCompletedHistory)

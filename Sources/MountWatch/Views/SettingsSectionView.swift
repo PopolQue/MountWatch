@@ -1,10 +1,8 @@
-import AppKit
 import MountWatchCore
 import SwiftUI
 
 struct SettingsSectionView: View {
     @Bindable var store: MountWatchStore
-    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -25,27 +23,6 @@ struct SettingsSectionView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-
-            Divider()
-
-            Button {
-                if NSEvent.modifierFlags.contains(.option) {
-                    store.revealDemoSectionInSettings = true
-                }
-                openWindow(id: "settings")
-                NSApplication.shared.activate()
-            } label: {
-                HStack {
-                    Label("Advanced Settings…", systemImage: "gearshape")
-                    Spacer()
-                    Text("⌘,")
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.tertiary)
-                }
-                .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
         }
         .padding(.top, 2)
     }

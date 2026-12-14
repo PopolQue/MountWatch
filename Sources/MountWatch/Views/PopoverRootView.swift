@@ -210,7 +210,7 @@ struct PopoverRootView: View {
                 }
                 .buttonStyle(HoverIconButtonStyle())
                 .keyboardShortcut(",", modifiers: .command)
-                .help("Open Settings (⌘,) — Option-click for Demo Mode")
+                .help("Advanced Settings (⌘,)")
 
                 Button {
                     if !reduceMotion {

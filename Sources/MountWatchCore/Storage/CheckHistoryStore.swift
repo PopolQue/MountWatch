@@ -23,6 +23,36 @@ public enum CheckHistoryKeys {
         return fallbackBSDName
     }
 
+    public static func isEphemeralSystemArtifact(_ record: CompletedCheckRecord) -> Bool {
+        !record.isSimulated
+            && record.volumeName == record.bsdName
+            && record.durationSeconds < 1.0
+            && record.totalBytesRead == 0
+            && record.readErrors == 0
+            && record.writeErrors == 0
+    }
+
+    public static func canCoalesce(existing: CompletedCheckRecord, incoming: CompletedCheckRecord) -> Bool {
+        guard existing.volumeName == incoming.volumeName,
+              (existing.volumeKey ?? existing.bsdName) == (incoming.volumeKey ?? incoming.bsdName),
+              existing.readErrors == 0,
+              existing.writeErrors == 0,
+              incoming.readErrors == 0,
+              incoming.writeErrors == 0,
+              abs(incoming.finishedAt.timeIntervalSince(existing.finishedAt)) <= 600 else {
+            return false
+        }
+        switch (existing.outcome, incoming.outcome) {
+        case (.mounted, .mounted),
+             (.interrupted, .interrupted),
+             (.failedToMount, .failedToMount),
+             (.unexpectedDisconnect, .unexpectedDisconnect):
+            return true
+        default:
+            return false
+        }
+    }
+
     public static func estimateProgress(
         bytesScanned: UInt64,
         elapsedSeconds: TimeInterval,
@@ -83,7 +113,7 @@ public final class FileCheckHistoryStore: CheckHistoryStoring, @unchecked Sendab
 
     public func loadRecords() -> [CompletedCheckRecord] {
         lock.withLock {
-            readSnapshot().records
+            readSnapshot().records.filter { !CheckHistoryKeys.isEphemeralSystemArtifact($0) }
         }
     }
 
@@ -104,6 +134,10 @@ public final class FileCheckHistoryStore: CheckHistoryStoring, @unchecked Sendab
 
         lock.withLock {
             var snapshot = readSnapshot()
+            snapshot.records.removeAll { CheckHistoryKeys.isEphemeralSystemArtifact($0) }
+            if let existingIdx = snapshot.records.firstIndex(where: { CheckHistoryKeys.canCoalesce(existing: $0, incoming: record) }) {
+                snapshot.records.remove(at: existingIdx)
+            }
             snapshot.records.insert(record, at: 0)
             if snapshot.records.count > maxRecords {
                 snapshot.records.removeLast(snapshot.records.count - maxRecords)
