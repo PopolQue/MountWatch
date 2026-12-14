@@ -164,13 +164,13 @@ public final class CheckSimulator: @unchecked Sendable {
         let volume = DiskVolumeInfo(
             bsdName: "disk4s1",
             wholeDiskBSDName: "disk4",
-            volumeName: "LaCie",
-            deviceVendor: "LaCie",
-            deviceModel: "Rugged USB-C",
+            volumeName: "Portable 2TB",
+            deviceVendor: "Generic",
+            deviceModel: "USB-C Drive",
             mediaSizeBytes: 2_000_397_795_328,
             filesystemKind: "exfat",
             volumePath: nil,
-            volumeUUID: "1D82CE02-3E17-34F0-8FA3-48549D6A6E10",
+            volumeUUID: "00000000-1111-2222-3333-444444444444",
             isInternal: false,
             isMountable: true,
             isWholeDisk: false,
@@ -188,8 +188,8 @@ public final class CheckSimulator: @unchecked Sendable {
         )
 
         let simulatedBaseline = VolumeCheckBaseline(
-            volumeKey: "1D82CE02-3E17-34F0-8FA3-48549D6A6E10",
-            volumeName: "LaCie",
+            volumeKey: "00000000-1111-2222-3333-444444444444",
+            volumeName: "Portable 2TB",
             lastBytesScanned: 25_900_000_000,
             lastDurationSeconds: 960,
             checkCount: 3,
@@ -256,7 +256,7 @@ public final class CheckSimulator: @unchecked Sendable {
                 timestamp: "09:31:52.779",
                 level: "Df",
                 process: "kernel",
-                message: "enumerated 0x059f/10ff/0001 (Rugged USB-C) at \(scenario == .hardwareErrors ? "480 Mbps" : "5 Gbps")"
+                message: "enumerated 0x0000/0001/0001 (USB-C Drive) at \(scenario == .hardwareErrors ? "480 Mbps" : "5 Gbps")"
             ),
             SystemLogEntry(
                 timestamp: "09:31:58.849",
@@ -293,7 +293,7 @@ public final class CheckSimulator: @unchecked Sendable {
                     timestamp: "09:32:44.008",
                     level: "E",
                     process: "kernel",
-                    message: "AppleUSBXHCIStream: abortGated device 1 (Rugged USB-C) endpoint 0x81"
+                    message: "AppleUSBXHCIStream: abortGated device 1 (USB-C Drive) endpoint 0x81"
                 )
             )
         }

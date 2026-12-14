@@ -41,7 +41,7 @@ public final class DiskArbitrationMonitor: DiskCatalogProviding, @unchecked Send
             guard session == nil else { return }
             self.onChange = onChange
 
-            let dispatchQueue = DispatchQueue(label: "com.davidcutura.MountWatch.diskarbitration", qos: .utility)
+            let dispatchQueue = DispatchQueue(label: "io.github.popolque.MountWatch.diskarbitration", qos: .utility)
             guard let daSession = DASessionCreate(kCFAllocatorDefault) else { return }
 
             let context = Unmanaged.passUnretained(self).toOpaque()

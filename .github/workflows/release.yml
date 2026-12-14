@@ -1,0 +1,59 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (defaults to VERSION file)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run unit tests
+        run: swift test
+
+      - name: Resolve version
+        id: meta
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" && -n "${{ inputs.version }}" ]]; then
+            VER="${{ inputs.version }}"
+          elif [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VER="${GITHUB_REF#refs/tags/v}"
+          else
+            VER="$(tr -d '[:space:]' < VERSION)"
+          fi
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+
+      - name: Build Universal app and package DMG/ZIP
+        run: APP_VERSION="${{ steps.meta.outputs.version }}" ./scripts/package-release.sh
+
+      - name: Verify SHA256 checksums
+        run: |
+          cd dist
+          shasum -a 256 -c SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VER="${{ steps.meta.outputs.version }}"
+          gh release create "${GITHUB_REF_NAME}" \
+            "dist/MountWatch-${VER}-universal.dmg" \
+            "dist/MountWatch-${VER}-universal.zip" \
+            "dist/SHA256SUMS.txt" \
+            --title "MountWatch v${VER}" \
+            --generate-notes

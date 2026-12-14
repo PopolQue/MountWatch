@@ -1,52 +1,111 @@
 # MountWatch
 
-A lightweight macOS menu bar utility that surfaces live visibility into silent background `fsck_*` filesystem checks (especially on exFAT/FAT32 external drives) before macOS mounts them.
+[![CI](https://github.com/PopolQue/MountWatch/actions/workflows/ci.yml/badge.svg)](https://github.com/PopolQue/MountWatch/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/PopolQue/MountWatch)](https://github.com/PopolQue/MountWatch/releases/latest)
+[![macOS 15+](https://img.shields.io/badge/macOS-15.0%2B-blue)](https://www.apple.com/macos/)
+[![Swift 6](https://img.shields.io/badge/Swift-6.0-orange)](https://swift.org)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+
+**MountWatch** is a lightweight, zero-sudo macOS menu bar utility that surfaces live visibility into silent background `fsck_*` filesystem checks before macOS mounts your external drives.
+
+---
 
 ## Why MountWatch Exists
 
-When an external drive (such as a large exFAT HDD) is disconnected uncleanly, macOS `diskarbitrationd` automatically launches `fsck_exfat -y /dev/rdiskXsY` in the background before mounting the volume. Until that check completes—which can take 15–60+ minutes on a full spinning drive—Finder shows nothing, Disk Utility can hang on "Loading disks...", and third-party drive tools report unreadable volumes. Users frequently unplug the drive mid-repair thinking it is dead.
+When an external drive—especially a large **exFAT** or **FAT32** disk—is unplugged without ejecting cleanly, macOS `diskarbitrationd` automatically launches `fsck_exfat -y /dev/rdiskXsY` in the background before mounting the volume.
 
-MountWatch makes that invisible process transparent, without requiring `sudo`.
+On a full spinning hard drive, that pre-mount repair can take **15–60+ minutes** while macOS shows **zero UI feedback**:
+- **Finder** shows nothing.
+- **Disk Utility** can hang on *"Loading disks…"* or show the volume greyed out.
+- **Third-party drive apps** often report *"Unreadable Volumes"*.
 
-## Architecture (Zero-Sudo)
+Users frequently assume the drive is dead and unplug it mid-repair—restarting the scan from scratch or risking real filesystem corruption. **MountWatch** watches macOS's background checks in real time so you know the drive is actively being checked, whether it's healthy, and when it mounts.
 
-- **Tier 1 Process Discovery (`sysctl KERN_PROC_ALL`)**: In-memory kernel process table scan (`< 0.3 ms`, zero child processes when idle) detects any running `fsck` or `fsck_*` (`fsck_exfat`, `fsck_apfs`, `fsck_hfs`, `fsck_msdos`, `fsck_udf`, `fsck_fskit`, `fsck_cs`).
-- **Tier 2 Command Inspection (`/bin/ps`)**: Invoked *only* when an `fsck` PID is active, using macOS's setuid `/bin/ps` with `LC_ALL=C` to extract the target `/dev/rdiskXsY` partition, flags (`-y`, `-n`, `-p`), CPU%, and elapsed time.
-- **`DiskArbitration` (`DASession`)**: Tracks attached external volumes (including unmounted partitions) in real time and wakes the monitor immediately on device attach/change/remove.
-- **`IOKit` (`IOBlockStorageDriver`)**: Reads live `Bytes (Read/Write)`, `Operations (Read/Write)`, `Errors (Read/Write)`, and `Retries (Read/Write)` for the physical drive to compute MB/s throughput, IOPS, and hardware health.
-- **`IOPMAssertion`**: Automatically prevents idle system sleep while a background filesystem check is active.
+---
+
+## Features
+
+- **Zero-Sudo `fsck_*` Detection:** Monitors `fsck_exfat`, `fsck_msdos`, `fsck_apfs`, `fsck_hfs`, `fsck_udf`, `fsck_fskit`, and `fsck_cs` with near-zero idle CPU (`sysctl KERN_PROC_ALL`).
+- **Live Throughput & Health:** Shows read/write MB/s, a 60-second sparkline, bytes scanned, elapsed time, and `IOKit` read/write error & retry counters.
+- **Learned ETA & Persistent History:** Saves per-volume check baselines locally (`~/Library/Application Support/MountWatch/history.json`) to show progress and estimated time remaining on repeat checks.
+- **USB Link & Power Diagnostics:** Displays negotiated USB speed (`5 Gbps`, `10 Gbps`, `USB4 Tunnel`) and bus current (`mA`), flagging degraded `480 Mbps` USB 2.0 links in amber.
+- **On-Demand System Log Tail:** Inspect `diskarbitrationd` and kernel storage/USB events for any active or unmounted volume without opening Console.app.
+- **Safe Eject + Blocker Detection:** One-click Eject for mounted external drives; if macOS refuses, runs `lsof` to show which app/file is holding the drive open with **Reveal** and **Retry**.
+- **One-Click Safe Read-Only Mount:** Runs `diskutil mount readOnly` directly if a volume finishes checking without mounting.
+- **Sleep Protection & Unexpected Disconnect Alerts:** Automatically prevents idle sleep while `fsck` is running (`IOPMAssertion`) and warns if a mounted external drive vanishes unexpectedly.
+- **Optional Deep S.M.A.R.T.:** Reads drive temperature, power-on hours, and reallocated/pending sectors via `smartctl` when `smartmontools` is installed (`brew install smartmontools`).
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    K["sysctl KERN_PROC_ALL<br/>(zero-cost idle scan)"] -->|"fsck* PID found"| PS["/bin/ps (LC_ALL=C)<br/>target /dev/rdiskXsY"]
+    DA["DiskArbitration<br/>(DASession callbacks)"] --> COORD["CheckCoordinator<br/>(MountWatchCore)"]
+    IO["IOKit<br/>(IOBlockStorageDriver + USB Link)"] --> COORD
+    PS --> COORD
+    HIST["Local History JSON<br/>(Learned ETA)"] <--> COORD
+    COORD --> SLEEP["IOPMAssertion<br/>(Prevent Idle Sleep)"]
+    COORD --> UI["SwiftUI MenuBarExtra<br/>& macOS Notifications"]
+```
+
+---
 
 ## Requirements
 
-- macOS 15.0+ (Sequoia)
-- Swift 6.0+ (Xcode or Apple Command Line Tools)
+- **macOS 15.0 (Sequoia)** or later
+- **Apple Silicon** (`arm64`) or **Intel** (`x86_64`) — Universal binary
 
-## Build, Test & Run
+---
+
+## Installation
+
+### Option A: Download Release (`.dmg` / `.zip`)
+
+1. Download the latest `MountWatch-<version>-universal.dmg` from [GitHub Releases](https://github.com/PopolQue/MountWatch/releases/latest).
+2. Open the `.dmg` and drag **MountWatch.app** into **Applications**.
+3. **First-launch Gatekeeper note:** MountWatch is currently ad-hoc signed (no paid Apple Developer ID certificate yet). If macOS warns that it cannot verify the developer, either:
+   - Right-click `MountWatch.app` → **Open** (or allow it in **System Settings → Privacy & Security**), **or**
+   - Clear the quarantine attribute in Terminal:
+     ```bash
+     xattr -dr com.apple.quarantine /Applications/MountWatch.app
+     ```
+
+### Option B: Build from Source
+
+Requires Swift 6.0+ (Xcode or Apple Command Line Tools):
 
 ```bash
-# Run unit tests
-make test
-
-# Build and bundle dist/MountWatch.app (ad-hoc signed menu bar app)
-make app
-
-# Build and launch MountWatch.app
-make run
-
-# Install into /Applications/MountWatch.app (recommended for Launch at Login)
+git clone https://github.com/PopolQue/MountWatch.git
+cd MountWatch
 make install
+open /Applications/MountWatch.app
 ```
 
-## Features (v0.2)
-
-- **Live `fsck_*` Visibility**: Throughput (MB/s), 60-second sparkline, bytes scanned, CPU/elapsed time, and `IOKit` read/write error & retry counters.
-- **Learned ETA & Persistent History**: Saves per-volume check baselines in `~/Library/Application Support/MountWatch/history.json` to estimate progress and time remaining on future checks.
-- **USB Link & Power Diagnostics**: Shows negotiated USB speed (`5 Gbps`, `480 Mbps` degraded cable warning, `USB4 Tunnel`) and bus current (`mA`).
-- **On-Demand System Log Tail**: Inspects `diskarbitrationd` and kernel storage/USB logs for any active or unmounted volume.
-- **Safe Eject + Blocker Detection**: Ejects mounted external drives and uses `lsof` to reveal which app/file is blocking an eject.
-- **One-Click Read-Only Mount**: Runs `diskutil mount readOnly` directly for volumes that fail to mount.
-- **Unexpected Disconnect Alerts & Optional S.M.A.R.T.**: Warns when a mounted external volume drops unexpectedly, and reads `smartctl` metrics if `smartmontools` is installed (`brew install smartmontools`).
+---
 
 ## Demo / Simulation Mode
 
-Open the MountWatch menu bar popover and expand **Settings & Simulation** to test **Healthy exFAT Scan**, **Hardware Read Errors**, **Stalled Scan**, and completion outcomes (**Mounted**, **Interrupted**, **Failed to Mount**) without needing a dirty drive.
+You can preview every UI state and macOS notification without a dirty drive:
+
+1. Click the **MountWatch** menu bar icon.
+2. Expand **Settings & Simulation** (or click the gear icon).
+3. Trigger **Healthy**, **Read Errors**, or **Stalled** scenarios, inspect the simulated **System Log**, and test **Mount**, **Unplug**, or **Fail Mount** outcomes.
+
+---
+
+## Privacy & Security
+
+- **Zero network access, zero analytics, zero telemetry.**
+- **Zero `sudo` required:** Idle detection reads the kernel process table in memory; `/bin/ps` is only invoked while an `fsck*` process is active.
+- **Non-destructive by design:** MountWatch never runs write/repair commands on your disks—only read-only inspection (`IOKit`, `DiskArbitration`, `log show`, `lsof`, optional `smartctl`) and safe `diskutil mount readOnly` / `unmountAndEjectDevice`.
+
+See [SECURITY.md](SECURITY.md) for the full privilege and safety model.
+
+---
+
+## Contributing & License
+
+- Contributions welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) and [CHANGELOG.md](CHANGELOG.md).
+- Released under the [MIT License](LICENSE).

@@ -4,33 +4,68 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
+DEFAULT_VERSION="0.2.0"
+if [[ -f "VERSION" ]]; then
+    DEFAULT_VERSION="$(tr -d '[:space:]' < VERSION)"
+fi
+
 BUILD_CONFIG="${BUILD_CONFIG:-release}"
+APP_VERSION="${APP_VERSION:-$DEFAULT_VERSION}"
+APP_BUILD="${APP_BUILD:-2}"
+UNIVERSAL="${UNIVERSAL:-0}"
+CODESIGN_IDENTITY="${CODESIGN_IDENTITY:--}"
+
 APP_NAME="MountWatch"
 APP_BUNDLE="dist/${APP_NAME}.app"
 CONTENTS_DIR="${APP_BUNDLE}/Contents"
 MACOS_DIR="${CONTENTS_DIR}/MacOS"
 RESOURCES_DIR="${CONTENTS_DIR}/Resources"
 
-echo "Building ${APP_NAME} (${BUILD_CONFIG})..."
-swift build ${SWIFT_BUILD_FLAGS:-} -c "$BUILD_CONFIG"
-
-BIN_PATH="$(swift build ${SWIFT_BUILD_FLAGS:-} -c "$BUILD_CONFIG" --show-bin-path)/${APP_NAME}"
-if [[ ! -x "$BIN_PATH" ]]; then
-    echo "error: built binary not found at $BIN_PATH" >&2
-    exit 1
-fi
-
 rm -rf "$APP_BUNDLE"
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
-cp "$BIN_PATH" "${MACOS_DIR}/${APP_NAME}"
-chmod +x "${MACOS_DIR}/${APP_NAME}"
+
+if [[ "$UNIVERSAL" == "1" ]]; then
+    echo "Building ${APP_NAME} ${APP_VERSION} (${BUILD_CONFIG}, universal arm64+x86_64)..."
+    swift build ${SWIFT_BUILD_FLAGS:-} --arch arm64 -c "$BUILD_CONFIG"
+    swift build ${SWIFT_BUILD_FLAGS:-} --arch x86_64 -c "$BUILD_CONFIG"
+
+    ARM_BIN="$(swift build ${SWIFT_BUILD_FLAGS:-} --arch arm64 -c "$BUILD_CONFIG" --show-bin-path)/${APP_NAME}"
+    X86_BIN="$(swift build ${SWIFT_BUILD_FLAGS:-} --arch x86_64 -c "$BUILD_CONFIG" --show-bin-path)/${APP_NAME}"
+
+    if [[ ! -x "$ARM_BIN" || ! -x "$X86_BIN" ]]; then
+        echo "error: expected arm64 ($ARM_BIN) and x86_64 ($X86_BIN) binaries" >&2
+        exit 1
+    fi
+
+    lipo -create -output "${MACOS_DIR}/${APP_NAME}" "$ARM_BIN" "$X86_BIN"
+    chmod +x "${MACOS_DIR}/${APP_NAME}"
+
+    ARCH_INFO="$(lipo -info "${MACOS_DIR}/${APP_NAME}")"
+    echo "$ARCH_INFO"
+    if [[ "$ARCH_INFO" != *"arm64"* || "$ARCH_INFO" != *"x86_64"* ]]; then
+        echo "error: expected universal binary with arm64 and x86_64" >&2
+        exit 1
+    fi
+else
+    echo "Building ${APP_NAME} ${APP_VERSION} (${BUILD_CONFIG})..."
+    swift build ${SWIFT_BUILD_FLAGS:-} -c "$BUILD_CONFIG"
+
+    BIN_PATH="$(swift build ${SWIFT_BUILD_FLAGS:-} -c "$BUILD_CONFIG" --show-bin-path)/${APP_NAME}"
+    if [[ ! -x "$BIN_PATH" ]]; then
+        echo "error: built binary not found at $BIN_PATH" >&2
+        exit 1
+    fi
+
+    cp "$BIN_PATH" "${MACOS_DIR}/${APP_NAME}"
+    chmod +x "${MACOS_DIR}/${APP_NAME}"
+fi
 
 if [[ ! -f "Resources/AppIcon.icns" ]]; then
     swift scripts/generate-icon.swift
 fi
 cp "Resources/AppIcon.icns" "${RESOURCES_DIR}/AppIcon.icns"
 
-cat > "${CONTENTS_DIR}/Info.plist" <<'PLIST'
+cat > "${CONTENTS_DIR}/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -44,7 +79,7 @@ cat > "${CONTENTS_DIR}/Info.plist" <<'PLIST'
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
-    <string>com.davidcutura.MountWatch</string>
+    <string>io.github.popolque.MountWatch</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
@@ -52,21 +87,23 @@ cat > "${CONTENTS_DIR}/Info.plist" <<'PLIST'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.2.0</string>
+    <string>${APP_VERSION}</string>
     <key>CFBundleVersion</key>
-    <string>2</string>
+    <string>${APP_BUILD}</string>
     <key>LSMinimumSystemVersion</key>
     <string>15.0</string>
     <key>LSUIElement</key>
     <true/>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSHumanReadableCopyright</key>
+    <string>Copyright © 2026 PopolQue. MIT License.</string>
 </dict>
 </plist>
 PLIST
 
-echo "Ad-hoc signing ${APP_BUNDLE}..."
-codesign --force --deep --sign - "$APP_BUNDLE"
+echo "Signing ${APP_BUNDLE}..."
+codesign --force --deep --sign "$CODESIGN_IDENTITY" "$APP_BUNDLE"
 codesign --verify --verbose "$APP_BUNDLE"
 
 echo "Built ${APP_BUNDLE}"

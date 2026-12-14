@@ -1,0 +1,20 @@
+name: Feature Request
+description: Suggest an improvement or new capability for MountWatch
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Use Case
+      description: What external drive or fsck pain point are you trying to solve?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: How should MountWatch behave?
+    validations:
+      required: true

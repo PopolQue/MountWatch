@@ -231,7 +231,7 @@ struct ActiveCheckCardView: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                     Button("Mount") {
-                        onFinishSimulated(.mounted(URL(fileURLWithPath: "/Volumes/LaCie")))
+                        onFinishSimulated(.mounted(URL(fileURLWithPath: "/Volumes/Portable 2TB")))
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.mini)

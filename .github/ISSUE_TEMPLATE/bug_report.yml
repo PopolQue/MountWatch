@@ -1,0 +1,49 @@
+name: Bug Report
+description: Report a bug or unexpected behavior in MountWatch
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: input
+    id: macos_version
+    attributes:
+      label: macOS Version
+      description: e.g. macOS 15.7.7
+      placeholder: "macOS 15.x"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: chip
+    attributes:
+      label: Mac Architecture
+      options:
+        - Apple Silicon (M1/M2/M3/M4)
+        - Intel (x86_64)
+    validations:
+      required: true
+
+  - type: input
+    id: drive_fs
+    attributes:
+      label: Drive & Filesystem
+      description: e.g. 2 TB external USB-C HDD formatted as exFAT
+      placeholder: "USB-C HDD / exFAT"
+    validations:
+      required: false
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the issue and what you expected to happen.
+    validations:
+      required: true
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: MountWatch Diagnostics (optional)
+      description: Paste output from the "Diagnostics" button if an fsck check was active.
+      render: text
+    validations:
+      required: false

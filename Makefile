@@ -1,4 +1,4 @@
-.PHONY: test build icon app install run clean
+.PHONY: test build icon app universal dmg release install run clean
 
 test:
 	swift test
@@ -11,6 +11,14 @@ icon:
 
 app:
 	./scripts/build-app.sh
+
+universal:
+	UNIVERSAL=1 ./scripts/build-app.sh
+
+dmg: release
+
+release:
+	./scripts/package-release.sh
 
 install: app
 	rm -rf /Applications/MountWatch.app
