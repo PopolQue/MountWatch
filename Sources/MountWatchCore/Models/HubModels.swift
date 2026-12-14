@@ -112,6 +112,9 @@ public struct USBHubDeviceNode: Identifiable, Sendable, Equatable {
     public let speedLabel: String?
     public let isDegradedUSB2: Bool
     public let bcdUSB: Int?
+    public let usbSerialNumber: String?
+    public let isUSB3Capable: Bool
+    public let isSuperSpeedSlot: Bool
     public let portNumber: Int?
     public let allocatedMilliAmps: Int?
     public let portLimitMilliAmps: Int?
@@ -134,6 +137,9 @@ public struct USBHubDeviceNode: Identifiable, Sendable, Equatable {
         speedLabel: String? = nil,
         isDegradedUSB2: Bool = false,
         bcdUSB: Int? = nil,
+        usbSerialNumber: String? = nil,
+        isUSB3Capable: Bool = false,
+        isSuperSpeedSlot: Bool = false,
         portNumber: Int? = nil,
         allocatedMilliAmps: Int? = nil,
         portLimitMilliAmps: Int? = nil,
@@ -155,6 +161,9 @@ public struct USBHubDeviceNode: Identifiable, Sendable, Equatable {
         self.speedLabel = speedLabel
         self.isDegradedUSB2 = isDegradedUSB2
         self.bcdUSB = bcdUSB
+        self.usbSerialNumber = usbSerialNumber
+        self.isUSB3Capable = isUSB3Capable
+        self.isSuperSpeedSlot = isSuperSpeedSlot
         self.portNumber = portNumber
         self.allocatedMilliAmps = allocatedMilliAmps
         self.portLimitMilliAmps = portLimitMilliAmps
@@ -172,8 +181,45 @@ public struct USBHubDeviceNode: Identifiable, Sendable, Equatable {
     /// True when the USB device descriptor reports USB 2.x or older (`bcdUSB < 0x0300`),
     /// meaning 480 Mbps is the drive's native hardware ceiling rather than a hub bottleneck.
     public var isNativeUSB2Only: Bool {
+        if isUSB3Capable { return false }
         guard let bcdUSB else { return false }
         return bcdUSB < 0x0300
+    }
+
+    /// True when a USB 3.x-capable drive is currently capped at a USB 2.0 or slower link.
+    public var isThrottledUSB3: Bool {
+        if isUSB3Capable || bcdUSB == nil || (bcdUSB ?? 0) >= 0x0300 {
+            return isDegradedUSB2
+        }
+        return false
+    }
+
+    public func withSuperSpeedSlot(_ inSlot: Bool, children updatedChildren: [USBHubDeviceNode]) -> USBHubDeviceNode {
+        USBHubDeviceNode(
+            id: id,
+            name: name,
+            vendorName: vendorName,
+            vendorID: vendorID,
+            productID: productID,
+            speedLabel: speedLabel,
+            isDegradedUSB2: isDegradedUSB2,
+            bcdUSB: bcdUSB,
+            usbSerialNumber: usbSerialNumber,
+            isUSB3Capable: isUSB3Capable,
+            isSuperSpeedSlot: inSlot,
+            portNumber: portNumber,
+            allocatedMilliAmps: allocatedMilliAmps,
+            portLimitMilliAmps: portLimitMilliAmps,
+            isHub: isHub,
+            isBillboard: isBillboard,
+            isStorageDrive: isStorageDrive,
+            wholeDiskBSDName: wholeDiskBSDName,
+            volumeDisplayName: volumeDisplayName,
+            hubPortCount: hubPortCount,
+            occupiedPortCount: occupiedPortCount,
+            portFaults: portFaults,
+            children: updatedChildren
+        )
     }
 }
 
@@ -181,17 +227,20 @@ public struct USBHubFinding: Identifiable, Sendable, Equatable {
     public var id: String { code }
     public let code: String
     public let severity: DriveHealthStatus.Severity
+    public let isOptimization: Bool
     public let title: String
     public let detail: String
 
     public init(
         code: String,
         severity: DriveHealthStatus.Severity,
+        isOptimization: Bool = false,
         title: String,
         detail: String
     ) {
         self.code = code
         self.severity = severity
+        self.isOptimization = isOptimization
         self.title = title
         self.detail = detail
     }
@@ -213,6 +262,9 @@ public struct USBHubReport: Identifiable, Sendable, Equatable {
     public let totalFaults: USBPortFaultStats
     public let attachedWholeDiskBSDNames: [String]
     public let hasActiveFsckOnHub: Bool
+    public let superSpeedPortIndices: [Int]
+    public let idleSuperSpeedPortCount: Int
+    public let superSpeedRootSpeedLabel: String?
     public let rootNodes: [USBHubDeviceNode]
     public let findings: [USBHubFinding]
     public let overallSeverity: DriveHealthStatus.Severity
@@ -233,6 +285,9 @@ public struct USBHubReport: Identifiable, Sendable, Equatable {
         totalFaults: USBPortFaultStats = .zero,
         attachedWholeDiskBSDNames: [String] = [],
         hasActiveFsckOnHub: Bool = false,
+        superSpeedPortIndices: [Int] = [],
+        idleSuperSpeedPortCount: Int = 0,
+        superSpeedRootSpeedLabel: String? = nil,
         rootNodes: [USBHubDeviceNode] = [],
         findings: [USBHubFinding] = [],
         overallSeverity: DriveHealthStatus.Severity = .ok
@@ -252,9 +307,16 @@ public struct USBHubReport: Identifiable, Sendable, Equatable {
         self.totalFaults = totalFaults
         self.attachedWholeDiskBSDNames = attachedWholeDiskBSDNames
         self.hasActiveFsckOnHub = hasActiveFsckOnHub
+        self.superSpeedPortIndices = superSpeedPortIndices
+        self.idleSuperSpeedPortCount = idleSuperSpeedPortCount
+        self.superSpeedRootSpeedLabel = superSpeedRootSpeedLabel
         self.rootNodes = rootNodes
         self.findings = findings
         self.overallSeverity = overallSeverity
+    }
+
+    public var hasOptimizationHint: Bool {
+        findings.contains(where: \.isOptimization)
     }
 
     public var effectiveHardwareKey: String {

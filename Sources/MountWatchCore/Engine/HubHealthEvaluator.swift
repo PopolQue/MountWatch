@@ -40,6 +40,9 @@ public struct USBHubSnapshot: Sendable, Equatable {
     public let displayPortActive: Bool
     public let plugEventCount: Int?
     public let controllerOvercurrentCount: Int
+    public let superSpeedPortIndices: [Int]
+    public let idleSuperSpeedPortCount: Int
+    public let superSpeedRootSpeedLabel: String?
     public let rootNodes: [USBHubDeviceNode]
     public let hasActiveFsckOnHub: Bool
 
@@ -55,6 +58,9 @@ public struct USBHubSnapshot: Sendable, Equatable {
         displayPortActive: Bool = false,
         plugEventCount: Int? = nil,
         controllerOvercurrentCount: Int = 0,
+        superSpeedPortIndices: [Int] = [],
+        idleSuperSpeedPortCount: Int = 0,
+        superSpeedRootSpeedLabel: String? = nil,
         rootNodes: [USBHubDeviceNode],
         hasActiveFsckOnHub: Bool = false
     ) {
@@ -69,27 +75,60 @@ public struct USBHubSnapshot: Sendable, Equatable {
         self.displayPortActive = displayPortActive
         self.plugEventCount = plugEventCount
         self.controllerOvercurrentCount = controllerOvercurrentCount
+        self.superSpeedPortIndices = superSpeedPortIndices
+        self.idleSuperSpeedPortCount = idleSuperSpeedPortCount
+        self.superSpeedRootSpeedLabel = superSpeedRootSpeedLabel
         self.rootNodes = rootNodes
         self.hasActiveFsckOnHub = hasActiveFsckOnHub
     }
 }
 
 public enum HubHealthEvaluator: Sendable {
+    private struct ThrottledUSB3Drive {
+        let name: String
+        let portNumber: Int?
+        let inSuperSpeedSlot: Bool
+        let hubName: String?
+    }
+
+    private struct CompanionUSB2Occupant {
+        let name: String
+        let portNumber: Int
+        let isStorageDrive: Bool
+    }
+
     private struct WalkAccumulator {
         var totalAllocatedMilliAmps = 0
         var portFaultsSum = USBPortFaultStats.zero
         var maxHubDepth = 0
         var attachedDisks: [String] = []
         var seenDisks: Set<String> = []
-        var usb2HubStorageDrives: [(driveName: String, hubName: String)] = []
+        var throttledUSB3Drives: [ThrottledUSB3Drive] = []
         var hasSuperSpeedPortOnSameHub = false
+        var activeSuperSpeedPortNumbers: Set<Int> = []
+        var companionUSB2Occupants: [CompanionUSB2Occupant] = []
+        var allOccupiedUSB2HubPortNumbers: Set<Int> = []
         var portLimitStrainedDrives: [(driveName: String, alloc: Int, limit: Int)] = []
     }
 
     public static func evaluate(_ snapshot: USBHubSnapshot) -> USBHubReport {
+        let superSpeedPortSet = Set(snapshot.superSpeedPortIndices)
+        let annotatedRoots = snapshot.rootNodes.map {
+            annotateSuperSpeedSlots($0, underUSB2Hub: false, superSpeedPortSet: superSpeedPortSet)
+        }
+
         var acc = WalkAccumulator()
-        for node in snapshot.rootNodes {
-            walk(node, hubDepth: 0, usb2HubAncestorName: nil, acc: &acc)
+        if !superSpeedPortSet.isEmpty || snapshot.idleSuperSpeedPortCount > 0 {
+            acc.hasSuperSpeedPortOnSameHub = true
+        }
+        for node in annotatedRoots {
+            walk(
+                node,
+                hubDepth: 0,
+                usb2HubAncestorName: nil,
+                superSpeedPortSet: superSpeedPortSet,
+                acc: &acc
+            )
         }
 
         let mergedOvercurrent = max(acc.portFaultsSum.overcurrentCount, snapshot.controllerOvercurrentCount)
@@ -190,19 +229,79 @@ public enum HubHealthEvaluator: Sendable {
             )
         }
 
-        if let firstUSB2Drive = acc.usb2HubStorageDrives.first {
-            let driveList = acc.usb2HubStorageDrives.map(\.driveName).joined(separator: ", ")
-            let ssHint = acc.hasSuperSpeedPortOnSameHub
-                ? " This same physical hub also provides a 5+ Gbps USB 3 port — move high-speed drives there or directly to your Mac for faster scans."
-                : " Connect directly to a Mac USB-C/USB 3 port for full speed."
-            findings.append(
-                USBHubFinding(
-                    code: "usb2_hub_bottleneck",
-                    severity: .caution,
-                    title: "USB 2.0 Hub Bottleneck (480 Mbps)",
-                    detail: "\(driveList) \(acc.usb2HubStorageDrives.count == 1 ? "is" : "are") running behind \(firstUSB2Drive.hubName) at 480 Mbps.\(ssHint)"
+        var emittedSpecificOptimization = false
+        let ssSpeed = snapshot.superSpeedRootSpeedLabel ?? "5 Gbps"
+
+        if !acc.throttledUSB3Drives.isEmpty && !superSpeedPortSet.isEmpty {
+            if let cabledDrive = acc.throttledUSB3Drives.first(where: \.inSuperSpeedSlot) {
+                let portText = cabledDrive.portNumber.map { " (Port \($0))" } ?? ""
+                findings.append(
+                    USBHubFinding(
+                        code: "cable_bottleneck",
+                        severity: .caution,
+                        isOptimization: false,
+                        title: "USB 3 Cable Bottleneck",
+                        detail: "\(cabledDrive.name) is in a \(ssSpeed) port\(portText) but negotiated 480 Mbps — check or replace the USB cable."
+                    )
                 )
-            )
+                emittedSpecificOptimization = true
+            } else if let throttled = acc.throttledUSB3Drives.first {
+                let idleSSOccupants = acc.companionUSB2Occupants
+                    .filter { !acc.activeSuperSpeedPortNumbers.contains($0.portNumber) }
+                    .sorted { lhs, rhs in
+                        if lhs.isStorageDrive != rhs.isStorageDrive {
+                            return lhs.isStorageDrive && !rhs.isStorageDrive
+                        }
+                        return lhs.portNumber < rhs.portNumber
+                    }
+
+                let openSSPort = snapshot.superSpeedPortIndices.first {
+                    !acc.activeSuperSpeedPortNumbers.contains($0) && !acc.allOccupiedUSB2HubPortNumbers.contains($0)
+                }
+
+                if let occupant = idleSSOccupants.first {
+                    let drivePortText = throttled.portNumber.map { " (Port \($0))" } ?? ""
+                    findings.append(
+                        USBHubFinding(
+                            code: "port_swap_available",
+                            severity: .ok,
+                            isOptimization: true,
+                            title: "Port Swap Available",
+                            detail: "Swap \(throttled.name) and \(occupant.name). \(occupant.name) (USB 2.0 max) is occupying the hub's \(ssSpeed) port (Port \(occupant.portNumber)) while \(throttled.name) (USB 3) is capped at 480 Mbps\(drivePortText)."
+                        )
+                    )
+                    emittedSpecificOptimization = true
+                } else if let openSSPort {
+                    findings.append(
+                        USBHubFinding(
+                            code: "open_superspeed_port",
+                            severity: .ok,
+                            isOptimization: true,
+                            title: "Open High-Speed Port",
+                            detail: "Move \(throttled.name) to the open \(ssSpeed) port (Port \(openSSPort)) on \(snapshot.displayName) (currently capped at 480 Mbps)."
+                        )
+                    )
+                    emittedSpecificOptimization = true
+                }
+            }
+        }
+
+        if !emittedSpecificOptimization, !acc.throttledUSB3Drives.isEmpty {
+            let hubDrives = acc.throttledUSB3Drives.filter { $0.hubName != nil }
+            if let firstUSB2Drive = hubDrives.first {
+                let driveList = hubDrives.map(\.name).joined(separator: ", ")
+                let ssHint = acc.hasSuperSpeedPortOnSameHub
+                    ? " This same physical hub also provides a 5+ Gbps USB 3 port — move high-speed drives there or directly to your Mac for faster scans."
+                    : " Connect directly to a Mac USB-C/USB 3 port for full speed."
+                findings.append(
+                    USBHubFinding(
+                        code: "usb2_hub_bottleneck",
+                        severity: .caution,
+                        title: "USB 2.0 Hub Bottleneck (480 Mbps)",
+                        detail: "\(driveList) \(hubDrives.count == 1 ? "is" : "are") running behind \(firstUSB2Drive.hubName ?? "USB 2.0 Hub") at 480 Mbps.\(ssHint)"
+                    )
+                )
+            }
         }
 
         if snapshot.displayPortActive {
@@ -234,16 +333,38 @@ public enum HubHealthEvaluator: Sendable {
             totalFaults: totalFaults,
             attachedWholeDiskBSDNames: acc.attachedDisks,
             hasActiveFsckOnHub: snapshot.hasActiveFsckOnHub,
-            rootNodes: snapshot.rootNodes,
+            superSpeedPortIndices: snapshot.superSpeedPortIndices,
+            idleSuperSpeedPortCount: snapshot.idleSuperSpeedPortCount,
+            superSpeedRootSpeedLabel: snapshot.superSpeedRootSpeedLabel,
+            rootNodes: annotatedRoots,
             findings: findings,
             overallSeverity: overallSeverity
         )
+    }
+
+    private static func annotateSuperSpeedSlots(
+        _ node: USBHubDeviceNode,
+        underUSB2Hub: Bool,
+        superSpeedPortSet: Set<Int>
+    ) -> USBHubDeviceNode {
+        let childUnderUSB2Hub = underUSB2Hub || (node.isHub && node.isDegradedUSB2)
+        let updatedChildren = node.children.map {
+            annotateSuperSpeedSlots($0, underUSB2Hub: childUnderUSB2Hub, superSpeedPortSet: superSpeedPortSet)
+        }
+        let inSSSlot: Bool
+        if let port = node.portNumber, superSpeedPortSet.contains(port) {
+            inSSSlot = underUSB2Hub || (!node.isHub && !node.isDegradedUSB2)
+        } else {
+            inSSSlot = node.isSuperSpeedSlot
+        }
+        return node.withSuperSpeedSlot(inSSSlot, children: updatedChildren)
     }
 
     private static func walk(
         _ node: USBHubDeviceNode,
         hubDepth: Int,
         usb2HubAncestorName: String?,
+        superSpeedPortSet: Set<Int>,
         acc: inout WalkAccumulator
     ) {
         acc.totalAllocatedMilliAmps += max(0, node.allocatedMilliAmps ?? 0)
@@ -253,6 +374,25 @@ public enum HubHealthEvaluator: Sendable {
            !node.isDegradedUSB2,
            speed.contains("Gbps") {
             acc.hasSuperSpeedPortOnSameHub = true
+            if !node.isHub, let port = node.portNumber {
+                acc.activeSuperSpeedPortNumbers.insert(port)
+            }
+        }
+
+        if usb2HubAncestorName != nil, let port = node.portNumber {
+            acc.allOccupiedUSB2HubPortNumbers.insert(port)
+            if superSpeedPortSet.contains(port),
+               !node.isBillboard,
+               !node.isHub,
+               !node.isThrottledUSB3 {
+                acc.companionUSB2Occupants.append(
+                    CompanionUSB2Occupant(
+                        name: node.volumeDisplayName ?? node.name,
+                        portNumber: port,
+                        isStorageDrive: node.isStorageDrive
+                    )
+                )
+            }
         }
 
         if node.isStorageDrive {
@@ -261,8 +401,16 @@ public enum HubHealthEvaluator: Sendable {
                 acc.attachedDisks.append(bsd)
             }
             let driveLabel = node.volumeDisplayName ?? node.name
-            if let usb2HubAncestorName, !node.isNativeUSB2Only {
-                acc.usb2HubStorageDrives.append((driveLabel, usb2HubAncestorName))
+            if node.isThrottledUSB3 {
+                let inSS = node.portNumber.map { superSpeedPortSet.contains($0) } ?? false
+                acc.throttledUSB3Drives.append(
+                    ThrottledUSB3Drive(
+                        name: driveLabel,
+                        portNumber: node.portNumber,
+                        inSuperSpeedSlot: inSS,
+                        hubName: usb2HubAncestorName
+                    )
+                )
             }
             if let alloc = node.allocatedMilliAmps,
                let limit = node.portLimitMilliAmps,
@@ -276,7 +424,13 @@ public enum HubHealthEvaluator: Sendable {
         let nextDepth = node.isHub ? hubDepth + 1 : hubDepth
         let nextUSB2HubName = (node.isHub && node.isDegradedUSB2) ? node.name : usb2HubAncestorName
         for child in node.children {
-            walk(child, hubDepth: nextDepth, usb2HubAncestorName: nextUSB2HubName, acc: &acc)
+            walk(
+                child,
+                hubDepth: nextDepth,
+                usb2HubAncestorName: nextUSB2HubName,
+                superSpeedPortSet: superSpeedPortSet,
+                acc: &acc
+            )
         }
     }
 }

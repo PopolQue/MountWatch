@@ -70,6 +70,7 @@ public struct MountWatchSettings: Codable, Sendable, Equatable {
     public var customSmartCtlPath: String
     public var customHubNames: [String: String]
     public var customDriveNames: [String: String]
+    public var knownUSB3DriveKeys: [String]
 
     public static let defaultValue = MountWatchSettings()
 
@@ -89,7 +90,8 @@ public struct MountWatchSettings: Codable, Sendable, Equatable {
         ignoredVolumeIdentifiers: [String] = [],
         customSmartCtlPath: String = "",
         customHubNames: [String: String] = [:],
-        customDriveNames: [String: String] = [:]
+        customDriveNames: [String: String] = [:],
+        knownUSB3DriveKeys: [String] = []
     ) {
         self.preventSleepWhileChecking = preventSleepWhileChecking
         self.autoOpenFinderOnMount = autoOpenFinderOnMount
@@ -107,6 +109,7 @@ public struct MountWatchSettings: Codable, Sendable, Equatable {
         self.customSmartCtlPath = customSmartCtlPath
         self.customHubNames = customHubNames
         self.customDriveNames = customDriveNames
+        self.knownUSB3DriveKeys = knownUSB3DriveKeys
     }
 
     public init(from decoder: Decoder) throws {
@@ -128,6 +131,7 @@ public struct MountWatchSettings: Codable, Sendable, Equatable {
         self.customSmartCtlPath = try c.decodeIfPresent(String.self, forKey: .customSmartCtlPath) ?? d.customSmartCtlPath
         self.customHubNames = try c.decodeIfPresent([String: String].self, forKey: .customHubNames) ?? [:]
         self.customDriveNames = try c.decodeIfPresent([String: String].self, forKey: .customDriveNames) ?? [:]
+        self.knownUSB3DriveKeys = try c.decodeIfPresent([String].self, forKey: .knownUSB3DriveKeys) ?? []
     }
 
     public func sanitized() -> MountWatchSettings {
@@ -153,6 +157,10 @@ public struct MountWatchSettings: Codable, Sendable, Equatable {
         copy.ignoredVolumeIdentifiers = cleanedIgnored
         copy.customHubNames = Self.sanitizeAliasMap(customHubNames)
         copy.customDriveNames = Self.sanitizeAliasMap(customDriveNames)
+        var seenUSB3 = Set<String>()
+        copy.knownUSB3DriveKeys = knownUSB3DriveKeys
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && seenUSB3.insert($0).inserted }
         return copy
     }
 

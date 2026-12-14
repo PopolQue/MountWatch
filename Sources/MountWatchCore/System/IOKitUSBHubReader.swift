@@ -6,6 +6,22 @@ public protocol USBHubReading: Sendable {
         forExternalVolumes volumes: [DiskVolumeInfo],
         activeFsckWholeDisks: Set<String>
     ) -> [USBHubReport]
+
+    func analyzeHubs(
+        forExternalVolumes volumes: [DiskVolumeInfo],
+        activeFsckWholeDisks: Set<String>,
+        knownUSB3DriveKeys: Set<String>
+    ) -> [USBHubReport]
+}
+
+public extension USBHubReading {
+    func analyzeHubs(
+        forExternalVolumes volumes: [DiskVolumeInfo],
+        activeFsckWholeDisks: Set<String>,
+        knownUSB3DriveKeys: Set<String>
+    ) -> [USBHubReport] {
+        analyzeHubs(forExternalVolumes: volumes, activeFsckWholeDisks: activeFsckWholeDisks)
+    }
 }
 
 public final class IOKitUSBHubReader: USBHubReading {
@@ -45,11 +61,23 @@ public final class IOKitUSBHubReader: USBHubReading {
         forExternalVolumes volumes: [DiskVolumeInfo],
         activeFsckWholeDisks: Set<String>
     ) -> [USBHubReport] {
+        analyzeHubs(
+            forExternalVolumes: volumes,
+            activeFsckWholeDisks: activeFsckWholeDisks,
+            knownUSB3DriveKeys: []
+        )
+    }
+
+    public func analyzeHubs(
+        forExternalVolumes volumes: [DiskVolumeInfo],
+        activeFsckWholeDisks: Set<String>,
+        knownUSB3DriveKeys: Set<String>
+    ) -> [USBHubReport] {
         let preferredVolumeByWholeDisk = buildPreferredVolumeMap(from: volumes)
         guard !preferredVolumeByWholeDisk.isEmpty else { return [] }
 
         var attachmentsByDisk: [String: ExternalDiskAttachment] = [:]
-        var diskByLocationID: [UInt64: (wholeDiskBSDName: String, displayName: String?)] = [:]
+        var diskByLocationID: [UInt64: (wholeDiskBSDName: String, displayName: String?, volumeKey: String?)] = [:]
         var groups: [String: GroupBucket] = [:]
         var retainedEntriesToRelease: [io_registry_entry_t] = []
         defer {
@@ -68,7 +96,8 @@ public final class IOKitUSBHubReader: USBHubReading {
             }
 
             attachmentsByDisk[wholeDisk] = trace.attachment
-            diskByLocationID[trace.attachment.usbDeviceLocationID] = (wholeDisk, volume.volumeName)
+            let volKey = CheckHistoryKeys.volumeKey(for: volume, fallbackBSDName: wholeDisk)
+            diskByLocationID[trace.attachment.usbDeviceLocationID] = (wholeDisk, volume.volumeName, volKey)
 
             let groupID = makeGroupID(for: trace.attachment)
             if groups[groupID] == nil {
@@ -110,6 +139,9 @@ public final class IOKitUSBHubReader: USBHubReading {
             var visitedLocations: Set<UInt64> = []
             var rootNodes: [USBHubDeviceNode] = []
             var rootLimitMilliAmps: Int?
+            var idleSuperSpeedPortCount = 0
+            var activeSuperSpeedPortIndices: Set<Int> = []
+            var superSpeedRootSpeedLabel: String?
 
             for portEntry in sortedRootPorts {
                 if let limit = readIntProperty("kUSBWakePortCurrentLimit", from: portEntry), limit > 0 {
@@ -118,8 +150,35 @@ public final class IOKitUSBHubReader: USBHubReading {
                 let built = buildDeviceNodes(
                     fromPort: portEntry,
                     diskByLocationID: diskByLocationID,
+                    knownUSB3DriveKeys: knownUSB3DriveKeys,
                     visitedLocations: &visitedLocations
                 )
+                if built.isEmpty && isSuperSpeedRootPort(portEntry) {
+                    idleSuperSpeedPortCount += 1
+                    if superSpeedRootSpeedLabel == nil {
+                        superSpeedRootSpeedLabel = "5 Gbps"
+                    }
+                } else {
+                    for node in built {
+                        if node.isHub && !node.isDegradedUSB2 {
+                            // SuperSpeed hub: every port 1...hubPortCount is a SuperSpeed slot.
+                            if let count = node.hubPortCount, count > 0 {
+                                for idx in 1...count {
+                                    activeSuperSpeedPortIndices.insert(idx)
+                                }
+                            }
+                            if let s = node.speedLabel {
+                                superSpeedRootSpeedLabel = s
+                            }
+                        } else if !node.isHub && !node.isDegradedUSB2 && (node.speedLabel?.contains("Gbps") == true) {
+                            // Direct SuperSpeed passthrough on a USB-C multiport hub.
+                            if let s = node.speedLabel {
+                                superSpeedRootSpeedLabel = s
+                            }
+                            activeSuperSpeedPortIndices.insert(1)
+                        }
+                    }
+                }
                 rootNodes.append(contentsOf: built)
             }
 
@@ -134,6 +193,13 @@ public final class IOKitUSBHubReader: USBHubReading {
             // Only emit a hub report when there is an actual hub/dongle or multiple drives sharing a port.
             guard containsHub || containsBillboard || storageCount >= 2 || dpCapable else {
                 continue
+            }
+
+            if idleSuperSpeedPortCount > 0 && activeSuperSpeedPortIndices.isEmpty {
+                // Idle SuperSpeed companion port on a USB-C multiport hub maps to physical Port 1.
+                for idx in 1...idleSuperSpeedPortCount {
+                    activeSuperSpeedPortIndices.insert(idx)
+                }
             }
 
             let macPortLabel = usbcMeta?.portDescription
@@ -166,6 +232,9 @@ public final class IOKitUSBHubReader: USBHubReading {
                 displayPortActive: usbcMeta?.displayPortActive ?? false,
                 plugEventCount: usbcMeta?.plugEventCount,
                 controllerOvercurrentCount: usbcMeta?.overcurrentCount ?? 0,
+                superSpeedPortIndices: activeSuperSpeedPortIndices.sorted(),
+                idleSuperSpeedPortCount: idleSuperSpeedPortCount,
+                superSpeedRootSpeedLabel: superSpeedRootSpeedLabel,
                 rootNodes: rootNodes,
                 hasActiveFsckOnHub: hasActiveFsckOnHub
             )
@@ -316,7 +385,8 @@ public final class IOKitUSBHubReader: USBHubReading {
 
     private func buildDeviceNodes(
         fromPort portEntry: io_registry_entry_t,
-        diskByLocationID: [UInt64: (wholeDiskBSDName: String, displayName: String?)],
+        diskByLocationID: [UInt64: (wholeDiskBSDName: String, displayName: String?, volumeKey: String?)],
+        knownUSB3DriveKeys: Set<String>,
         visitedLocations: inout Set<UInt64>
     ) -> [USBHubDeviceNode] {
         let portNumber = readPortIndex(from: portEntry)
@@ -357,6 +427,10 @@ public final class IOKitUSBHubReader: USBHubReading {
             let xhciSpeed = readIntProperty("USBSpeed", from: device)
             let legacySpeed = readIntProperty("Device Speed", from: device)
             let bcdUSB = readIntProperty("bcdUSB", from: device)
+            let usbSerial = (readStringProperty("kUSBSerialNumberString", from: device)
+                ?? readStringProperty("USB Serial Number", from: device))?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let signature = readDataProperty("UsbDeviceSignature", from: device)
             let speedTuple = xhciSpeed.flatMap(USBLinkParser.parseXHCISpeed)
                 ?? legacySpeed.flatMap(USBLinkParser.parseLegacySpeed)
 
@@ -366,6 +440,16 @@ public final class IOKitUSBHubReader: USBHubReading {
 
             let diskMatch = locationID != 0 ? diskByLocationID[locationID] : nil
             let isStorageDrive = diskMatch != nil
+            let negotiatedIsSS = speedTuple.map { !$0.isDegradedUSB2 } ?? false
+            let candidateKeys = [usbSerial, diskMatch?.volumeKey].compactMap { $0 }
+            let isUSB3Capable = USBLinkParser.detectUSB3Capability(
+                bcdUSB: bcdUSB,
+                negotiatedIsSuperSpeed: negotiatedIsSS,
+                usbDeviceSignature: signature,
+                productName: name,
+                knownUSB3Keys: knownUSB3DriveKeys,
+                candidateKeys: candidateKeys
+            )
 
             var children: [USBHubDeviceNode] = []
             var hubPortCount: Int?
@@ -385,6 +469,7 @@ public final class IOKitUSBHubReader: USBHubReading {
                     let childNodes = buildDeviceNodes(
                         fromPort: childPort,
                         diskByLocationID: diskByLocationID,
+                        knownUSB3DriveKeys: knownUSB3DriveKeys,
                         visitedLocations: &visitedLocations
                     )
                     if !childNodes.isEmpty {
@@ -410,6 +495,8 @@ public final class IOKitUSBHubReader: USBHubReading {
                 speedLabel: speedTuple?.label,
                 isDegradedUSB2: speedTuple?.isDegradedUSB2 ?? false,
                 bcdUSB: bcdUSB,
+                usbSerialNumber: (usbSerial?.isEmpty == false) ? usbSerial : nil,
+                isUSB3Capable: isUSB3Capable,
                 portNumber: portNumber,
                 allocatedMilliAmps: allocatedMilliAmps,
                 portLimitMilliAmps: portLimitMilliAmps,
@@ -477,6 +564,24 @@ public final class IOKitUSBHubReader: USBHubReading {
             }
         }
         return ports
+    }
+
+    private func isSuperSpeedRootPort(_ entry: io_registry_entry_t) -> Bool {
+        if IOObjectConformsTo(entry, "AppleUSB30XHCIPort") != 0
+            || IOObjectConformsTo(entry, "AppleT8103USB40XHCITypeCPort") != 0 {
+            return true
+        }
+        if let deviceTypeData = readDataProperty("device_type", from: entry),
+           let typeStr = String(data: deviceTypeData, encoding: .utf8),
+           typeStr.localizedCaseInsensitiveContains("port-ss") {
+            return true
+        }
+        if let nameData = readDataProperty("name", from: entry),
+           let nameStr = String(data: nameData, encoding: .utf8),
+           nameStr.localizedCaseInsensitiveContains("port-ss") {
+            return true
+        }
+        return false
     }
 
     private func isUSBPort(_ entry: io_registry_entry_t) -> Bool {
@@ -772,6 +877,15 @@ public final class IOKitUSBHubReader: USBHubReading {
             kCFAllocatorDefault,
             0
         )?.takeRetainedValue() as? String
+    }
+
+    private func readDataProperty(_ key: String, from entry: io_registry_entry_t) -> Data? {
+        IORegistryEntryCreateCFProperty(
+            entry,
+            key as CFString,
+            kCFAllocatorDefault,
+            0
+        )?.takeRetainedValue() as? Data
     }
 
     private func readStringArrayProperty(_ key: String, from entry: io_registry_entry_t) -> [String] {

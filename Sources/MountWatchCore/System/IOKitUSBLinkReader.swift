@@ -39,6 +39,57 @@ public enum USBLinkParser {
             return nil
         }
     }
+
+    private static let usb3ProductMarkers = [
+        "3.0", "3.1", "3.2", "usb3", "usb 3", "gen1", "gen2", "gen 1", "gen 2", "usb4", "superspeed"
+    ]
+
+    public static func detectUSB3Capability(
+        bcdUSB: Int?,
+        negotiatedIsSuperSpeed: Bool,
+        usbDeviceSignature: Data?,
+        productName: String?,
+        hasUASInterface: Bool = false,
+        knownUSB3Keys: Set<String> = [],
+        candidateKeys: [String] = []
+    ) -> Bool {
+        if negotiatedIsSuperSpeed {
+            return true
+        }
+        if let bcdUSB, bcdUSB >= 0x0300 {
+            return true
+        }
+        if candidateKeys.contains(where: { !$0.isEmpty && knownUSB3Keys.contains($0) }) {
+            return true
+        }
+        if let bcdUSB, bcdUSB >= 0x0210 {
+            if hasUASInterface {
+                return true
+            }
+            if let sig = usbDeviceSignature, containsUASMassStorageSignature(sig) {
+                return true
+            }
+            if let productName {
+                let lower = productName.lowercased()
+                if usb3ProductMarkers.contains(where: { lower.contains($0) }) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    private static func containsUASMassStorageSignature(_ data: Data) -> Bool {
+        let bytes = [UInt8](data)
+        guard bytes.count >= 3 else { return false }
+        for i in 0...(bytes.count - 3) {
+            // bInterfaceClass = 0x08 (Mass Storage), bInterfaceSubClass = 0x06 (SCSI), bInterfaceProtocol = 0x62 (98 = UAS)
+            if bytes[i] == 0x08 && bytes[i + 1] == 0x06 && bytes[i + 2] == 0x62 {
+                return true
+            }
+        }
+        return false
+    }
 }
 
 public protocol USBLinkReading: Sendable {
@@ -72,7 +123,26 @@ public final class IOKitUSBLinkReader: USBLinkReading {
         let bcdUSB = readIntProperty("bcdUSB", from: usbDevice)
         let speedTuple = xhciSpeed.flatMap(USBLinkParser.parseXHCISpeed)
             ?? legacySpeed.flatMap(USBLinkParser.parseLegacySpeed)
-        let isDegradedUSB2 = (speedTuple?.isDegradedUSB2 ?? false) && (bcdUSB == nil || bcdUSB! >= 0x0300)
+        let signature = IORegistryEntryCreateCFProperty(
+            usbDevice,
+            "UsbDeviceSignature" as CFString,
+            kCFAllocatorDefault,
+            0
+        )?.takeRetainedValue() as? Data
+        let productName = IORegistryEntryCreateCFProperty(
+            usbDevice,
+            "USB Product Name" as CFString,
+            kCFAllocatorDefault,
+            0
+        )?.takeRetainedValue() as? String
+        let negotiatedIsSS = speedTuple.map { !$0.isDegradedUSB2 } ?? false
+        let isUSB3Capable = USBLinkParser.detectUSB3Capability(
+            bcdUSB: bcdUSB,
+            negotiatedIsSuperSpeed: negotiatedIsSS,
+            usbDeviceSignature: signature,
+            productName: productName
+        )
+        let isDegradedUSB2 = (speedTuple?.isDegradedUSB2 ?? false) && isUSB3Capable
 
         let isUSB4Tunnel = readBoolProperty("UsbTunnel", from: usbDevice)
         var busCurrent = readIntProperty("kUSBWakePowerSupply", from: usbDevice)

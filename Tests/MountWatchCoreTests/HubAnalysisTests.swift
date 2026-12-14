@@ -786,7 +786,7 @@ struct HubAnalysisTests {
         #expect(tree.count == 1)
         #expect(tree[0].pipeStyle == .highSpeed)
         #expect(tree[0].children.count == 1)
-        if case .physicalDisk(let bsd, let name, _, _, _, _, _, _, _, _, _, _) = tree[0].children[0].kind {
+        if case .physicalDisk(let bsd, let name, _, _, _, _, _, _, _, _, _, _, _, _) = tree[0].children[0].kind {
             #expect(bsd == "disk7")
             #expect(name == "FastSSD")
         } else {
@@ -1126,5 +1126,221 @@ struct HubAnalysisTests {
         let aliasedText = report.diagnosticText(alias: "Hama USB-C Hub")
         #expect(aliasedText.contains("Hub: Hama USB-C Hub [OEM: GsCooLink USB-C Hub] (Port-USB-C@3)"))
         #expect(report.diagnosticText.contains("Hub: GsCooLink USB-C Hub (Port-USB-C@3)"))
+    }
+
+    @Test("USBLinkParser.detectUSB3Capability distinguishes swapped SanDisk 3.2Gen1 from Cruzer Blade")
+    func usb3CapabilityDetectionDistinguishesSwappedSanDiskFromCruzerBlade() {
+        // Exact live UsbDeviceSignature from SanDisk 3.2Gen1 running on USB 2.0 port (bcdUSB = 0x0210 = 528)
+        let sanDiskUAS = Data([0x81, 0x07, 0xA9, 0x55, 0x00, 0x01, 0x08, 0x06, 0x50, 0x08, 0x06, 0x62])
+        #expect(
+            USBLinkParser.detectUSB3Capability(
+                bcdUSB: 0x0210,
+                negotiatedIsSuperSpeed: false,
+                usbDeviceSignature: sanDiskUAS,
+                productName: "SanDisk 3.2Gen1"
+            ) == true
+        )
+
+        // Exact live UsbDeviceSignature from Cruzer Blade (bcdUSB = 0x0210 = 528, BOT protocol 08 06 50)
+        let cruzerBOT = Data([0x81, 0x07, 0x67, 0x55, 0x00, 0x01, 0x08, 0x06, 0x50])
+        #expect(
+            USBLinkParser.detectUSB3Capability(
+                bcdUSB: 0x0210,
+                negotiatedIsSuperSpeed: false,
+                usbDeviceSignature: cruzerBOT,
+                productName: "Cruzer Blade"
+            ) == false
+        )
+
+        // Learned drive key overrides even without UAS signature
+        #expect(
+            USBLinkParser.detectUSB3Capability(
+                bcdUSB: 0x0210,
+                negotiatedIsSuperSpeed: false,
+                usbDeviceSignature: cruzerBOT,
+                productName: "Portable Drive",
+                knownUSB3Keys: ["SERIAL-999"],
+                candidateKeys: ["SERIAL-999"]
+            ) == true
+        )
+    }
+
+    @Test("Port Swap optimization detected when USB 2.0 stick occupies 5 Gbps companion slot")
+    func portSwapOptimizationDetectedWhenUSB2StickOccupiesSSPort() {
+        let cruzerInSSSlot = USBHubDeviceNode(
+            id: "0x02110000",
+            name: "Cruzer Blade",
+            speedLabel: "480 Mbps",
+            isDegradedUSB2: true,
+            bcdUSB: 0x0210,
+            isUSB3Capable: false,
+            portNumber: 1,
+            allocatedMilliAmps: 224,
+            portLimitMilliAmps: 500,
+            isStorageDrive: true,
+            wholeDiskBSDName: "disk9",
+            volumeDisplayName: "USB128"
+        )
+        let sanDiskInUSB2Port = USBHubDeviceNode(
+            id: "0x02130000",
+            name: "SanDisk 3.2Gen1",
+            speedLabel: "480 Mbps",
+            isDegradedUSB2: true,
+            bcdUSB: 0x0210,
+            isUSB3Capable: true,
+            portNumber: 3,
+            allocatedMilliAmps: 224,
+            portLimitMilliAmps: 500,
+            isStorageDrive: true,
+            wholeDiskBSDName: "disk4",
+            volumeDisplayName: "USBDRIVE"
+        )
+        let usb2Hub = USBHubDeviceNode(
+            id: "0x02100000",
+            name: "USB2.0 HUB",
+            speedLabel: "480 Mbps",
+            isDegradedUSB2: true,
+            bcdUSB: 0x0200,
+            portNumber: 1,
+            allocatedMilliAmps: 100,
+            portLimitMilliAmps: 3000,
+            isHub: true,
+            hubPortCount: 4,
+            occupiedPortCount: 2,
+            children: [cruzerInSSSlot, sanDiskInUSB2Port]
+        )
+
+        let report = HubHealthEvaluator.evaluate(
+            USBHubSnapshot(
+                id: "usbc-port-3",
+                displayName: "GsCooLink USB-C Hub",
+                macPortLabel: "Port-USB-C@3",
+                usbCPortNumber: 3,
+                powerMode: .busPoweredNoPD,
+                portCurrentLimitMilliAmps: 3000,
+                superSpeedPortIndices: [1],
+                idleSuperSpeedPortCount: 1,
+                superSpeedRootSpeedLabel: "5 Gbps",
+                rootNodes: [usb2Hub]
+            )
+        )
+
+        let codes = Set(report.findings.map(\.code))
+        #expect(codes.contains("port_swap_available"))
+        #expect(!codes.contains("usb2_hub_bottleneck"))
+        #expect(report.hasOptimizationHint == true)
+
+        let swapFinding = report.findings.first { $0.code == "port_swap_available" }
+        #expect(swapFinding?.isOptimization == true)
+        #expect(swapFinding?.detail.contains("Swap USBDRIVE and USB128") == true)
+
+        let tree = StorageTopologyTreeBuilder.buildTree(
+            hubReports: [report],
+            externalVolumes: [],
+            diskStats: [:],
+            diskLinks: [:],
+            activeSessions: []
+        )
+        let enclosure = tree[0].children[0]
+        #expect(enclosure.children.count == 2) // Idle USB 3 Root lane + USB2.0 HUB
+        if case .usbRootLane(let laneLabel, _) = enclosure.children[0].kind {
+            #expect(laneLabel.contains("0/1 ports"))
+        } else {
+            Issue.record("Expected idle USB 3 Root lane")
+        }
+
+        let subHub = enclosure.children[1]
+        #expect(subHub.children[0].pipeStyle == .highSpeed) // USB128 (native USB 2.0 at max)
+        #expect(subHub.children[1].pipeStyle == .bottleneck) // USBDRIVE (throttled USB 3)
+    }
+
+    @Test("Open High-Speed Port optimization detected when 5 Gbps slot is empty")
+    func openSuperSpeedPortOptimizationDetectedWhenSSPortIsEmpty() {
+        let sanDiskInUSB2Port = USBHubDeviceNode(
+            id: "0x02130000",
+            name: "SanDisk 3.2Gen1",
+            speedLabel: "480 Mbps",
+            isDegradedUSB2: true,
+            bcdUSB: 0x0210,
+            isUSB3Capable: true,
+            portNumber: 3,
+            allocatedMilliAmps: 224,
+            portLimitMilliAmps: 500,
+            isStorageDrive: true,
+            wholeDiskBSDName: "disk4",
+            volumeDisplayName: "USBDRIVE"
+        )
+        let usb2Hub = USBHubDeviceNode(
+            id: "0x02100000",
+            name: "USB2.0 HUB",
+            speedLabel: "480 Mbps",
+            isDegradedUSB2: true,
+            bcdUSB: 0x0200,
+            isHub: true,
+            hubPortCount: 4,
+            occupiedPortCount: 1,
+            children: [sanDiskInUSB2Port]
+        )
+
+        let report = HubHealthEvaluator.evaluate(
+            USBHubSnapshot(
+                id: "usbc-port-3",
+                displayName: "GsCooLink USB-C Hub",
+                macPortLabel: "Port-USB-C@3",
+                powerMode: .usbCPDActive,
+                superSpeedPortIndices: [1],
+                idleSuperSpeedPortCount: 1,
+                superSpeedRootSpeedLabel: "5 Gbps",
+                rootNodes: [usb2Hub]
+            )
+        )
+
+        let codes = Set(report.findings.map(\.code))
+        #expect(codes.contains("open_superspeed_port"))
+        #expect(report.hasOptimizationHint == true)
+    }
+
+    @Test("Cable bottleneck detected when USB 3 drive negotiates 480 Mbps in a 5 Gbps slot")
+    func cableBottleneckDetectedWhenUSB3DriveNegotiates480InSSPort() {
+        let cabledUSB3 = USBHubDeviceNode(
+            id: "0x02110000",
+            name: "Portable SSD",
+            speedLabel: "480 Mbps",
+            isDegradedUSB2: true,
+            bcdUSB: 0x0210,
+            isUSB3Capable: true,
+            portNumber: 1,
+            allocatedMilliAmps: 450,
+            portLimitMilliAmps: 500,
+            isStorageDrive: true,
+            wholeDiskBSDName: "disk4",
+            volumeDisplayName: "FastSSD"
+        )
+        let usb2Hub = USBHubDeviceNode(
+            id: "0x02100000",
+            name: "USB2.0 HUB",
+            speedLabel: "480 Mbps",
+            isDegradedUSB2: true,
+            bcdUSB: 0x0200,
+            isHub: true,
+            children: [cabledUSB3]
+        )
+
+        let report = HubHealthEvaluator.evaluate(
+            USBHubSnapshot(
+                id: "usbc-port-3",
+                displayName: "GsCooLink USB-C Hub",
+                macPortLabel: "Port-USB-C@3",
+                powerMode: .usbCPDActive,
+                superSpeedPortIndices: [1],
+                idleSuperSpeedPortCount: 1,
+                superSpeedRootSpeedLabel: "5 Gbps",
+                rootNodes: [usb2Hub]
+            )
+        )
+
+        let codes = Set(report.findings.map(\.code))
+        #expect(codes.contains("cable_bottleneck"))
+        #expect(report.overallSeverity == .caution)
     }
 }

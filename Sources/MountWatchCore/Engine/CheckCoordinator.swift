@@ -7,6 +7,7 @@ public struct TickResult: Sendable {
     public let externalDiskLinks: [String: DiskLinkInfo]
     public let volumeBaselines: [String: VolumeCheckBaseline]
     public let hubReports: [USBHubReport]
+    public let discoveredUSB3DriveKeys: Set<String>
     public let recentHistory: [CompletedCheckRecord]
     public let events: [CheckEvent]
     public let isSleepPrevented: Bool
@@ -19,6 +20,7 @@ public struct TickResult: Sendable {
         externalDiskLinks: [String: DiskLinkInfo] = [:],
         volumeBaselines: [String: VolumeCheckBaseline] = [:],
         hubReports: [USBHubReport] = [],
+        discoveredUSB3DriveKeys: Set<String> = [],
         recentHistory: [CompletedCheckRecord],
         events: [CheckEvent],
         isSleepPrevented: Bool,
@@ -30,6 +32,7 @@ public struct TickResult: Sendable {
         self.externalDiskLinks = externalDiskLinks
         self.volumeBaselines = volumeBaselines
         self.hubReports = hubReports
+        self.discoveredUSB3DriveKeys = discoveredUSB3DriveKeys
         self.recentHistory = recentHistory
         self.events = events
         self.isSleepPrevented = isSleepPrevented
@@ -53,6 +56,7 @@ public final class CheckCoordinator: @unchecked Sendable {
     private var idlePollInterval: TimeInterval = 3.0
     private var includeMountedDiskImages: Bool = false
     private var ignoredVolumeIdentifiers: [String] = []
+    private var knownUSB3DriveKeys: Set<String> = []
     private let maxHistorySamples: Int
     private let maxCompletedHistory: Int
 
@@ -120,6 +124,7 @@ public final class CheckCoordinator: @unchecked Sendable {
         completionGracePeriod = clean.completionGracePeriodSeconds
         includeMountedDiskImages = clean.includeMountedDiskImages
         ignoredVolumeIdentifiers = clean.ignoredVolumeIdentifiers
+        knownUSB3DriveKeys = Set(clean.knownUSB3DriveKeys)
     }
 
     public func tick(now: Date = Date()) -> TickResult {
@@ -179,12 +184,20 @@ public final class CheckCoordinator: @unchecked Sendable {
         if !externalVolumes.isEmpty, let hubReader {
             hubReports = hubReader.analyzeHubs(
                 forExternalVolumes: externalVolumes,
-                activeFsckWholeDisks: activeFsckWholeDisks
+                activeFsckWholeDisks: activeFsckWholeDisks,
+                knownUSB3DriveKeys: knownUSB3DriveKeys
             )
             enrichDiskLinks(&diskLinksCache, with: hubReports)
         } else {
             hubReports = []
         }
+
+        let discoveredUSB3Keys = collectDiscoveredUSB3Keys(
+            hubReports: hubReports,
+            externalVolumes: externalVolumes,
+            diskLinks: diskLinksCache
+        )
+        knownUSB3DriveKeys.formUnion(discoveredUSB3Keys)
 
         for process in processes {
             let key = sessionKey(for: process)
@@ -399,6 +412,7 @@ public final class CheckCoordinator: @unchecked Sendable {
             externalDiskLinks: diskLinksCache,
             volumeBaselines: historyStore?.loadBaselines() ?? [:],
             hubReports: hubReports,
+            discoveredUSB3DriveKeys: discoveredUSB3Keys,
             recentHistory: recentHistory,
             events: events,
             isSleepPrevented: sleepPreventer.isAssertionActive,
@@ -408,14 +422,15 @@ public final class CheckCoordinator: @unchecked Sendable {
 
     private func enrichDiskLinks(_ links: inout [String: DiskLinkInfo], with hubReports: [USBHubReport]) {
         for report in hubReports {
-            var pathByDisk: [String: (hubName: String?, depth: Int, portLimit: Int?, faultCount: Int)] = [:]
+            var pathByDisk: [String: (hubName: String?, depth: Int, portLimit: Int?, faultCount: Int, isThrottled: Bool)] = [:]
             func walk(_ node: USBHubDeviceNode, depth: Int, nearestHubName: String?) {
                 if node.isStorageDrive, let bsd = node.wholeDiskBSDName {
                     pathByDisk[bsd] = (
                         hubName: nearestHubName ?? (report.attachedWholeDiskBSDNames.count >= 2 ? report.displayName : nil),
                         depth: depth,
                         portLimit: node.portLimitMilliAmps,
-                        faultCount: report.totalFaults.totalFaults
+                        faultCount: report.totalFaults.totalFaults,
+                        isThrottled: node.isThrottledUSB3
                     )
                 }
                 let nextDepth = node.isHub ? depth + 1 : depth
@@ -434,7 +449,7 @@ public final class CheckCoordinator: @unchecked Sendable {
                         wholeDiskBSDName: existing.wholeDiskBSDName,
                         protocolName: existing.protocolName,
                         usbSpeedLabel: existing.usbSpeedLabel,
-                        isDegradedUSB2: existing.isDegradedUSB2,
+                        isDegradedUSB2: existing.isDegradedUSB2 || info.isThrottled,
                         isUSB4Tunnel: existing.isUSB4Tunnel,
                         busCurrentMilliAmps: existing.busCurrentMilliAmps,
                         hubName: info.hubName,
@@ -446,6 +461,44 @@ public final class CheckCoordinator: @unchecked Sendable {
                 }
             }
         }
+    }
+
+    private func collectDiscoveredUSB3Keys(
+        hubReports: [USBHubReport],
+        externalVolumes: [DiskVolumeInfo],
+        diskLinks: [String: DiskLinkInfo]
+    ) -> Set<String> {
+        var keys: Set<String> = []
+        let volumeByWholeDisk: [String: DiskVolumeInfo] = Dictionary(
+            externalVolumes.map { (MountWatchFormatters.extractWholeDiskBSDName(from: $0.wholeDiskBSDName), $0) },
+            uniquingKeysWith: { first, second in
+                (!first.isWholeDisk) ? first : second
+            }
+        )
+
+        for (wholeDisk, link) in diskLinks where !link.isDegradedUSB2 && (link.usbSpeedLabel?.contains("Gbps") == true) {
+            if let vol = volumeByWholeDisk[wholeDisk] {
+                keys.insert(CheckHistoryKeys.volumeKey(for: vol, fallbackBSDName: wholeDisk))
+            }
+        }
+
+        func walkNodes(_ nodes: [USBHubDeviceNode]) {
+            for node in nodes {
+                if node.isStorageDrive && (node.isUSB3Capable || (!node.isDegradedUSB2 && (node.speedLabel?.contains("Gbps") == true))) {
+                    if let serial = node.usbSerialNumber, !serial.isEmpty {
+                        keys.insert(serial)
+                    }
+                    if let bsd = node.wholeDiskBSDName, let vol = volumeByWholeDisk[bsd] {
+                        keys.insert(CheckHistoryKeys.volumeKey(for: vol, fallbackBSDName: bsd))
+                    }
+                }
+                walkNodes(node.children)
+            }
+        }
+        for report in hubReports {
+            walkNodes(report.rootNodes)
+        }
+        return keys
     }
 
     private func shouldTrackFsck(

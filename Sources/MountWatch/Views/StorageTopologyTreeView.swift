@@ -157,6 +157,17 @@ struct StorageTopologyTreeView: View {
                             .foregroundStyle(.red)
                             .lineLimit(1)
                             .padding(.top, 4)
+                    } else if let optFinding = report.findings.first(where: \.isOptimization) {
+                        HStack(alignment: .top, spacing: 5) {
+                            Text("Optimize")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(Color.cyan)
+                            Text(optFinding.detail)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                        }
+                        .padding(.top, 5)
                     }
                 }
             }
@@ -221,6 +232,15 @@ struct StorageTopologyTreeView: View {
                         .lineLimit(1)
 
                     Spacer(minLength: 4)
+
+                    if report.hasOptimizationHint {
+                        Text("Optimize")
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(Color.cyan)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(Capsule().fill(Color.cyan.opacity(0.15)))
+                    }
 
                     Text(report.statusBadgeLabel)
                         .font(.caption2.weight(.medium))
@@ -311,6 +331,8 @@ struct StorageTopologyTreeView: View {
             let isDegradedUSB2,
             let allocatedMilliAmps,
             let portLimitMilliAmps,
+            let portNumber,
+            let isSuperSpeedSlot,
             let mediaSizeBytes,
             let stats,
             _,
@@ -325,6 +347,8 @@ struct StorageTopologyTreeView: View {
                 isDegradedUSB2: isDegradedUSB2,
                 allocatedMilliAmps: allocatedMilliAmps,
                 portLimitMilliAmps: portLimitMilliAmps,
+                portNumber: portNumber,
+                isSuperSpeedSlot: isSuperSpeedSlot,
                 mediaSizeBytes: mediaSizeBytes,
                 stats: stats,
                 volumes: volumes,
@@ -367,6 +391,8 @@ struct StorageTopologyTreeView: View {
         isDegradedUSB2: Bool,
         allocatedMilliAmps: Int?,
         portLimitMilliAmps: Int?,
+        portNumber: Int?,
+        isSuperSpeedSlot: Bool,
         mediaSizeBytes: UInt64?,
         stats: IOBlockStorageStats?,
         volumes: [DiskVolumeInfo],
@@ -437,6 +463,9 @@ struct StorageTopologyTreeView: View {
                 singleVolumeMetadataAndActions(
                     volume: vol,
                     wholeDiskBSDName: wholeDiskBSDName,
+                    portNumber: portNumber,
+                    isSuperSpeedSlot: isSuperSpeedSlot,
+                    isDegradedUSB2: isDegradedUSB2,
                     mediaSizeBytes: mediaSizeBytes,
                     stats: stats,
                     activeSession: activeSession,
@@ -538,6 +567,9 @@ struct StorageTopologyTreeView: View {
     private func singleVolumeMetadataAndActions(
         volume: DiskVolumeInfo,
         wholeDiskBSDName: String,
+        portNumber: Int?,
+        isSuperSpeedSlot: Bool,
+        isDegradedUSB2: Bool,
         mediaSizeBytes: UInt64?,
         stats: IOBlockStorageStats?,
         activeSession: ActiveCheckSession?,
@@ -560,6 +592,10 @@ struct StorageTopologyTreeView: View {
                 } else if let stats {
                     Text("· \(stats.totalErrors) \(stats.totalErrors == 1 ? "error" : "errors")")
                         .foregroundStyle(stats.totalErrors > 0 ? .red : .green)
+                }
+                if let portNumber, (isSuperSpeedSlot && isDegradedUSB2) || (isSuperSpeedSlot && volume.filesystemKind != nil && store.hubReport(forWholeDisk: wholeDiskBSDName)?.hasOptimizationHint == true) || (isDegradedUSB2 && store.hubReport(forWholeDisk: wholeDiskBSDName)?.hasOptimizationHint == true) {
+                    Text(isSuperSpeedSlot ? "· P\(portNumber) (5G slot)" : "· P\(portNumber) (2.0 slot)")
+                        .foregroundStyle(isSuperSpeedSlot ? Color.cyan : Color.orange)
                 }
             }
             .font(.caption2.monospacedDigit())
@@ -776,11 +812,11 @@ struct StorageTopologyTreeView: View {
             .font(.caption2.monospacedDigit())
 
             ForEach(report.findings) { finding in
-                let color = severityColor(for: finding.severity)
+                let color = finding.isOptimization ? Color.cyan : severityColor(for: finding.severity)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(finding.title)
                         .font(.caption2.weight(.semibold))
-                        .foregroundStyle(finding.severity == .ok ? .primary : color)
+                        .foregroundStyle((finding.severity == .ok && !finding.isOptimization) ? .primary : color)
                     Text(finding.detail)
                         .font(.caption2)
                         .foregroundStyle(.secondary)

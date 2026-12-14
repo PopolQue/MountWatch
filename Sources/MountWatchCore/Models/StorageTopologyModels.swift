@@ -32,6 +32,8 @@ public enum StorageTreeNodeKind: Sendable, Equatable {
         isDegradedUSB2: Bool,
         allocatedMilliAmps: Int?,
         portLimitMilliAmps: Int?,
+        portNumber: Int? = nil,
+        isSuperSpeedSlot: Bool = false,
         mediaSizeBytes: UInt64?,
         stats: IOBlockStorageStats?,
         link: DiskLinkInfo?,
@@ -145,6 +147,27 @@ public enum StorageTopologyTreeBuilder: Sendable {
                 } else {
                     enclosureChildren.append(contentsOf: builtDirect)
                 }
+            } else if report.idleSuperSpeedPortCount > 0 && !hubDeviceNodes.isEmpty {
+                let ssSpeed = report.superSpeedRootSpeedLabel ?? "5 Gbps"
+                let openCount = report.idleSuperSpeedPortCount
+                let laneLabel = "USB 3 Root (\(ssSpeed) · 0/\(openCount) ports)"
+                enclosureChildren.append(
+                    StorageTreeNode(
+                        id: "\(report.id)-idle-ss-lane",
+                        kind: .usbRootLane(label: laneLabel, speedLabel: ssSpeed),
+                        pipeStyle: .muted,
+                        isAutoExpanded: true,
+                        children: [
+                            StorageTreeNode(
+                                id: "\(report.id)-idle-ss-open",
+                                kind: .openPorts(openCount: openCount, speedLabel: ssSpeed, isSuperSpeed: true),
+                                pipeStyle: .muted,
+                                isAutoExpanded: true,
+                                children: []
+                            )
+                        ]
+                    )
+                )
             }
 
             for hubNode in hubDeviceNodes {
@@ -363,6 +386,8 @@ public enum StorageTopologyTreeBuilder: Sendable {
                 isDegradedUSB2: isThrottledUSB2,
                 allocatedMilliAmps: deviceNode.allocatedMilliAmps ?? link?.busCurrentMilliAmps,
                 portLimitMilliAmps: deviceNode.portLimitMilliAmps ?? link?.portCurrentLimitMilliAmps,
+                portNumber: deviceNode.portNumber,
+                isSuperSpeedSlot: deviceNode.isSuperSpeedSlot,
                 portFaultCount: deviceNode.portFaults.totalFaults,
                 mediaSizeBytes: volumes.first?.mediaSizeBytes ?? session?.volume?.mediaSizeBytes,
                 stats: stats,
@@ -396,6 +421,8 @@ public enum StorageTopologyTreeBuilder: Sendable {
         isDegradedUSB2: Bool,
         allocatedMilliAmps: Int?,
         portLimitMilliAmps: Int?,
+        portNumber: Int? = nil,
+        isSuperSpeedSlot: Bool = false,
         portFaultCount: Int,
         mediaSizeBytes: UInt64?,
         stats: IOBlockStorageStats?,
@@ -454,6 +481,8 @@ public enum StorageTopologyTreeBuilder: Sendable {
                 isDegradedUSB2: isDegradedUSB2,
                 allocatedMilliAmps: allocatedMilliAmps,
                 portLimitMilliAmps: portLimitMilliAmps,
+                portNumber: portNumber,
+                isSuperSpeedSlot: isSuperSpeedSlot,
                 mediaSizeBytes: mediaSizeBytes,
                 stats: stats,
                 link: link,
@@ -485,7 +514,7 @@ public enum StorageTopologyTreeBuilder: Sendable {
 
     private static func containsBottleneckedStorage(_ node: StorageTreeNode) -> Bool {
         switch node.kind {
-        case .physicalDisk(_, _, _, _, let isDegradedUSB2, _, _, _, _, _, _, _):
+        case .physicalDisk(_, _, _, _, let isDegradedUSB2, _, _, _, _, _, _, _, _, _):
             return isDegradedUSB2
         default:
             return node.children.contains { containsBottleneckedStorage($0) }

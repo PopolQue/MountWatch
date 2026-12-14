@@ -57,6 +57,15 @@ struct HubAnalysisSectionView: View {
 
                             Spacer(minLength: 4)
 
+                            if report.hasOptimizationHint {
+                                Text("Optimize")
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundStyle(Color.cyan)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Capsule().fill(Color.cyan.opacity(0.15)))
+                            }
+
                             Text(report.statusBadgeLabel)
                                 .font(.caption2.weight(.medium))
                                 .foregroundStyle(accent)
@@ -188,9 +197,9 @@ struct HubAnalysisSectionView: View {
             if !report.findings.isEmpty {
                 VStack(alignment: .leading, spacing: 5) {
                     ForEach(report.findings) { finding in
-                        let color = severityColor(for: finding.severity)
+                        let color = finding.isOptimization ? Color.cyan : severityColor(for: finding.severity)
                         HStack(alignment: .top, spacing: 6) {
-                            Image(systemName: finding.severity == .ok ? "info.circle.fill" : "exclamationmark.triangle.fill")
+                            Image(systemName: finding.isOptimization ? "arrow.left.arrow.right.circle.fill" : (finding.severity == .ok ? "info.circle.fill" : "exclamationmark.triangle.fill"))
                                 .font(.caption2)
                                 .foregroundStyle(color)
                                 .padding(.top, 1)
@@ -198,7 +207,7 @@ struct HubAnalysisSectionView: View {
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(finding.title)
                                     .font(.caption2.weight(.semibold))
-                                    .foregroundStyle(finding.severity == .ok ? .primary : color)
+                                    .foregroundStyle((finding.severity == .ok && !finding.isOptimization) ? .primary : color)
                                 Text(finding.detail)
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)

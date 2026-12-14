@@ -573,6 +573,14 @@ final class MountWatchStore {
             ? simulator.simulatedHubReports() + realTick.hubReports
             : realTick.hubReports
 
+        if !realTick.discoveredUSB3DriveKeys.isEmpty {
+            let existing = Set(settings.knownUSB3DriveKeys)
+            let newKeys = realTick.discoveredUSB3DriveKeys.subtracting(existing)
+            if !newKeys.isEmpty {
+                settings.knownUSB3DriveKeys.append(contentsOf: newKeys.sorted())
+            }
+        }
+
         if !realTick.recentHistory.isEmpty {
             let realIDs = Set(recentHistory.map(\.id))
             let newReal = realTick.recentHistory.filter { !realIDs.contains($0.id) }
