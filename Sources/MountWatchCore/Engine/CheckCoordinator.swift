@@ -6,6 +6,7 @@ public struct TickResult: Sendable {
     public let externalDiskStats: [String: IOBlockStorageStats]
     public let externalDiskLinks: [String: DiskLinkInfo]
     public let volumeBaselines: [String: VolumeCheckBaseline]
+    public let hubReports: [USBHubReport]
     public let recentHistory: [CompletedCheckRecord]
     public let events: [CheckEvent]
     public let isSleepPrevented: Bool
@@ -17,6 +18,7 @@ public struct TickResult: Sendable {
         externalDiskStats: [String: IOBlockStorageStats],
         externalDiskLinks: [String: DiskLinkInfo] = [:],
         volumeBaselines: [String: VolumeCheckBaseline] = [:],
+        hubReports: [USBHubReport] = [],
         recentHistory: [CompletedCheckRecord],
         events: [CheckEvent],
         isSleepPrevented: Bool,
@@ -27,6 +29,7 @@ public struct TickResult: Sendable {
         self.externalDiskStats = externalDiskStats
         self.externalDiskLinks = externalDiskLinks
         self.volumeBaselines = volumeBaselines
+        self.hubReports = hubReports
         self.recentHistory = recentHistory
         self.events = events
         self.isSleepPrevented = isSleepPrevented
@@ -42,6 +45,7 @@ public final class CheckCoordinator: @unchecked Sendable {
     private let statsReader: any DiskStatsReading
     private let sleepPreventer: any SleepPreventing
     private let usbLinkReader: (any USBLinkReading)?
+    private let hubReader: (any USBHubReading)?
     private let historyStore: (any CheckHistoryStoring)?
     private var completionGracePeriod: TimeInterval
     private var stallThresholdSeconds: TimeInterval
@@ -70,6 +74,7 @@ public final class CheckCoordinator: @unchecked Sendable {
         statsReader: any DiskStatsReading,
         sleepPreventer: any SleepPreventing,
         usbLinkReader: (any USBLinkReading)? = nil,
+        hubReader: (any USBHubReading)? = nil,
         historyStore: (any CheckHistoryStoring)? = nil,
         completionGracePeriod: TimeInterval = 5.0,
         stallThresholdSeconds: TimeInterval = 45.0,
@@ -81,6 +86,7 @@ public final class CheckCoordinator: @unchecked Sendable {
         self.statsReader = statsReader
         self.sleepPreventer = sleepPreventer
         self.usbLinkReader = usbLinkReader
+        self.hubReader = hubReader
         self.historyStore = historyStore
         self.completionGracePeriod = completionGracePeriod
         self.stallThresholdSeconds = stallThresholdSeconds
@@ -155,6 +161,29 @@ public final class CheckCoordinator: @unchecked Sendable {
         for volume in externalVolumes {
             _ = cachedStats(forWholeDisk: volume.wholeDiskBSDName)
             _ = cachedLink(forWholeDisk: volume.wholeDiskBSDName, protocolHint: volume.protocolName)
+        }
+
+        let activeFsckWholeDisks: Set<String> = Set(
+            processes.compactMap { process in
+                if let whole = process.wholeDiskBSDName {
+                    return MountWatchFormatters.extractWholeDiskBSDName(from: whole)
+                }
+                if let part = process.targetPartitionBSDName {
+                    return MountWatchFormatters.extractWholeDiskBSDName(from: part)
+                }
+                return nil
+            }
+        )
+
+        let hubReports: [USBHubReport]
+        if !externalVolumes.isEmpty, let hubReader {
+            hubReports = hubReader.analyzeHubs(
+                forExternalVolumes: externalVolumes,
+                activeFsckWholeDisks: activeFsckWholeDisks
+            )
+            enrichDiskLinks(&diskLinksCache, with: hubReports)
+        } else {
+            hubReports = []
         }
 
         for process in processes {
@@ -346,11 +375,54 @@ public final class CheckCoordinator: @unchecked Sendable {
             externalDiskStats: diskStatsCache,
             externalDiskLinks: diskLinksCache,
             volumeBaselines: historyStore?.loadBaselines() ?? [:],
+            hubReports: hubReports,
             recentHistory: recentHistory,
             events: events,
             isSleepPrevented: sleepPreventer.isAssertionActive,
             recommendedPollInterval: recommendedInterval
         )
+    }
+
+    private func enrichDiskLinks(_ links: inout [String: DiskLinkInfo], with hubReports: [USBHubReport]) {
+        for report in hubReports {
+            var pathByDisk: [String: (hubName: String?, depth: Int, portLimit: Int?, faultCount: Int)] = [:]
+            func walk(_ node: USBHubDeviceNode, depth: Int, nearestHubName: String?) {
+                if node.isStorageDrive, let bsd = node.wholeDiskBSDName {
+                    pathByDisk[bsd] = (
+                        hubName: nearestHubName ?? (report.attachedWholeDiskBSDNames.count >= 2 ? report.displayName : nil),
+                        depth: depth,
+                        portLimit: node.portLimitMilliAmps,
+                        faultCount: report.totalFaults.totalFaults
+                    )
+                }
+                let nextDepth = node.isHub ? depth + 1 : depth
+                let nextHub = node.isHub ? node.name : nearestHubName
+                for child in node.children {
+                    walk(child, depth: nextDepth, nearestHubName: nextHub)
+                }
+            }
+            for root in report.rootNodes {
+                walk(root, depth: 0, nearestHubName: nil)
+            }
+
+            for (bsd, info) in pathByDisk {
+                if let existing = links[bsd] {
+                    links[bsd] = DiskLinkInfo(
+                        wholeDiskBSDName: existing.wholeDiskBSDName,
+                        protocolName: existing.protocolName,
+                        usbSpeedLabel: existing.usbSpeedLabel,
+                        isDegradedUSB2: existing.isDegradedUSB2,
+                        isUSB4Tunnel: existing.isUSB4Tunnel,
+                        busCurrentMilliAmps: existing.busCurrentMilliAmps,
+                        hubName: info.hubName,
+                        hubDepth: info.depth,
+                        macPortLabel: report.macPortLabel,
+                        portCurrentLimitMilliAmps: info.portLimit,
+                        portFaultCount: info.faultCount
+                    )
+                }
+            }
+        }
     }
 
     private func isIgnored(_ volume: DiskVolumeInfo) -> Bool {

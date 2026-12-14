@@ -184,7 +184,12 @@ public final class CheckSimulator: @unchecked Sendable {
             usbSpeedLabel: scenario == .hardwareErrors ? "480 Mbps" : "5 Gbps",
             isDegradedUSB2: scenario == .hardwareErrors,
             isUSB4Tunnel: false,
-            busCurrentMilliAmps: 896
+            busCurrentMilliAmps: 896,
+            hubName: "GsCooLink USB-C Hub",
+            hubDepth: scenario == .stalledIO ? 2 : 1,
+            macPortLabel: "Port-USB-C@3",
+            portCurrentLimitMilliAmps: 3000,
+            portFaultCount: scenario == .hardwareErrors ? 5 : (scenario == .stalledIO ? 1 : 0)
         )
 
         let simulatedBaseline = VolumeCheckBaseline(
@@ -299,5 +304,115 @@ public final class CheckSimulator: @unchecked Sendable {
         }
 
         return entries
+    }
+
+    public func simulatedHubReports() -> [USBHubReport] {
+        let faults: USBPortFaultStats
+        let overcurrent: Int
+        let depth2Children: [USBHubDeviceNode]?
+
+        switch scenario {
+        case .healthyExFAT:
+            faults = USBPortFaultStats(connectCount: 1)
+            overcurrent = 0
+            depth2Children = nil
+        case .hardwareErrors:
+            faults = USBPortFaultStats(enumerationFailureCount: 2, linkErrorCount: 3, connectCount: 2)
+            overcurrent = 0
+            depth2Children = nil
+        case .stalledIO:
+            faults = USBPortFaultStats(overcurrentCount: 1, connectCount: 3)
+            overcurrent = 1
+            depth2Children = [
+                USBHubDeviceNode(
+                    id: "0x02131000",
+                    name: "USB-C Drive",
+                    speedLabel: "480 Mbps",
+                    isDegradedUSB2: true,
+                    portNumber: 1,
+                    allocatedMilliAmps: 480,
+                    portLimitMilliAmps: 500,
+                    isStorageDrive: true,
+                    wholeDiskBSDName: "disk4",
+                    volumeDisplayName: "Portable 2TB",
+                    portFaults: faults
+                )
+            ]
+        }
+
+        let ssDrive = USBHubDeviceNode(
+            id: "0x02200000",
+            name: "USB-C Drive",
+            speedLabel: scenario == .hardwareErrors ? "480 Mbps" : "5 Gbps",
+            isDegradedUSB2: scenario == .hardwareErrors,
+            portNumber: 2,
+            allocatedMilliAmps: 896,
+            portLimitMilliAmps: 3000,
+            isStorageDrive: scenario != .stalledIO,
+            wholeDiskBSDName: scenario != .stalledIO ? "disk4" : nil,
+            volumeDisplayName: scenario != .stalledIO ? "Portable 2TB" : nil,
+            portFaults: scenario == .hardwareErrors ? faults : USBPortFaultStats(connectCount: 1)
+        )
+
+        let secondaryStorage = USBHubDeviceNode(
+            id: "0x02130000",
+            name: "Cruzer Blade",
+            vendorName: "SanDisk",
+            speedLabel: "480 Mbps",
+            isDegradedUSB2: true,
+            portNumber: 3,
+            allocatedMilliAmps: 224,
+            portLimitMilliAmps: 500,
+            isHub: depth2Children != nil,
+            isStorageDrive: depth2Children == nil,
+            wholeDiskBSDName: depth2Children == nil ? "disk5" : nil,
+            volumeDisplayName: depth2Children == nil ? "Backup Thumb" : nil,
+            hubPortCount: depth2Children != nil ? 4 : nil,
+            occupiedPortCount: depth2Children != nil ? 1 : nil,
+            children: depth2Children ?? []
+        )
+
+        let billboard = USBHubDeviceNode(
+            id: "0x02120000",
+            name: "USB BillBoard",
+            vendorName: "GsCooLink",
+            speedLabel: "12 Mbps",
+            isDegradedUSB2: true,
+            portNumber: 2,
+            allocatedMilliAmps: 100,
+            portLimitMilliAmps: 500,
+            isBillboard: true
+        )
+
+        let usb2Hub = USBHubDeviceNode(
+            id: "0x02100000",
+            name: "USB2.0 HUB",
+            speedLabel: "480 Mbps",
+            isDegradedUSB2: true,
+            portNumber: 1,
+            allocatedMilliAmps: 100,
+            portLimitMilliAmps: 3000,
+            isHub: true,
+            hubPortCount: 4,
+            occupiedPortCount: 2,
+            children: [billboard, secondaryStorage]
+        )
+
+        let rootNodes = scenario == .stalledIO ? [usb2Hub] : [usb2Hub, ssDrive]
+        let snapshot = USBHubSnapshot(
+            id: "sim-usbc-port-3",
+            displayName: "GsCooLink USB-C Hub",
+            macPortLabel: "Port-USB-C@3",
+            usbCPortNumber: 3,
+            powerMode: .busPoweredNoPD,
+            portCurrentLimitMilliAmps: 3000,
+            displayPortCapable: true,
+            displayPortActive: false,
+            plugEventCount: 4,
+            controllerOvercurrentCount: overcurrent,
+            rootNodes: rootNodes,
+            hasActiveFsckOnHub: true
+        )
+        return [HubHealthEvaluator.evaluate(snapshot)]
     }
 }

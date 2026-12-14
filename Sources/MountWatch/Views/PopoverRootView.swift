@@ -16,10 +16,12 @@ struct PopoverRootView: View {
 
             if !store.activeSessions.isEmpty {
                 ForEach(store.activeSessions) { session in
+                    let matchedHub = store.hubReport(forWholeDisk: session.wholeDiskBSDName)
                     ActiveCheckCardView(
                         session: session,
                         isSleepPrevented: store.isSleepPrevented,
                         copiedFeedbackID: store.copiedFeedbackID,
+                        hubReport: matchedHub,
                         logs: store.logsByDisk[session.partitionBSDName] ?? [],
                         isLoadingLogs: store.loadingLogsForDisk.contains(session.partitionBSDName),
                         onRefreshLogs: {
@@ -33,8 +35,12 @@ struct PopoverRootView: View {
                             store.copyLogs(for: session.partitionBSDName)
                         },
                         onCopyDiagnostics: {
+                            var summary = session.diagnosticSummary
+                            if let matchedHub {
+                                summary += "\n\n" + matchedHub.diagnosticText
+                            }
                             store.copyToClipboard(
-                                session.diagnosticSummary,
+                                summary,
                                 feedbackID: "diag-\(session.id)"
                             )
                         },
@@ -53,6 +59,10 @@ struct PopoverRootView: View {
 
             if !store.mountedExternalVolumes.isEmpty {
                 mountedVolumesSection
+            }
+
+            if !store.hubReports.isEmpty {
+                HubAnalysisSectionView(store: store)
             }
 
             if !store.recentHistory.isEmpty {
@@ -257,6 +267,7 @@ struct PopoverRootView: View {
                             Text("· \(link.badgeText)")
                                 .font(.caption2.monospacedDigit())
                                 .foregroundStyle(link.isDegradedUSB2 ? .orange : .secondary)
+                                .help(link.hubTooltip ?? link.badgeText)
                         }
                     }
 
@@ -423,6 +434,7 @@ struct PopoverRootView: View {
                                     if let link {
                                         Text(link.badgeText)
                                             .foregroundStyle(link.isDegradedUSB2 ? .orange : .secondary)
+                                            .help(link.hubTooltip ?? link.badgeText)
                                     }
                                     if let baseline {
                                         Text("· \(baseline.checkCount) \(baseline.checkCount == 1 ? "check" : "checks")")

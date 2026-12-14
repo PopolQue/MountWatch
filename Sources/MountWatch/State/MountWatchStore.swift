@@ -21,6 +21,7 @@ final class MountWatchStore {
     var externalDiskStats: [String: IOBlockStorageStats] = [:]
     var externalDiskLinks: [String: DiskLinkInfo] = [:]
     var volumeBaselines: [String: VolumeCheckBaseline] = [:]
+    var hubReports: [USBHubReport] = []
     var recentHistory: [CompletedCheckRecord] = []
     var isSleepPrevented: Bool = false
     var isSimulationActive: Bool = false
@@ -99,6 +100,7 @@ final class MountWatchStore {
             statsReader: IOKitDiskStatsReader(),
             sleepPreventer: sleepPreventer,
             usbLinkReader: IOKitUSBLinkReader(),
+            hubReader: IOKitUSBHubReader(),
             historyStore: historyStore
         )
         self.coordinator.applySettings(initialSettings)
@@ -492,6 +494,15 @@ final class MountWatchStore {
         }
     }
 
+    func hubReport(forWholeDisk wholeDiskBSDName: String) -> USBHubReport? {
+        let normalized = MountWatchFormatters.extractWholeDiskBSDName(from: wholeDiskBSDName)
+        return hubReports.first { $0.attachedWholeDiskBSDNames.contains(normalized) }
+    }
+
+    func copyHubReport(_ report: USBHubReport) {
+        copyToClipboard(report.diagnosticText, feedbackID: "hub-\(report.id)")
+    }
+
     func quit() {
         stop()
         NSApplication.shared.terminate(nil)
@@ -504,6 +515,9 @@ final class MountWatchStore {
         externalDiskStats = realTick.externalDiskStats
         externalDiskLinks = realTick.externalDiskLinks
         volumeBaselines = realTick.volumeBaselines
+        hubReports = isSimulationActive
+            ? simulator.simulatedHubReports() + realTick.hubReports
+            : realTick.hubReports
 
         if !realTick.recentHistory.isEmpty {
             let realIDs = Set(recentHistory.map(\.id))

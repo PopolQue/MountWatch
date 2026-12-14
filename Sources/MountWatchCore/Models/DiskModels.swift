@@ -178,6 +178,11 @@ public struct DiskLinkInfo: Sendable, Equatable {
     public let isDegradedUSB2: Bool
     public let isUSB4Tunnel: Bool
     public let busCurrentMilliAmps: Int?
+    public let hubName: String?
+    public let hubDepth: Int
+    public let macPortLabel: String?
+    public let portCurrentLimitMilliAmps: Int?
+    public let portFaultCount: Int
 
     public init(
         wholeDiskBSDName: String,
@@ -185,7 +190,12 @@ public struct DiskLinkInfo: Sendable, Equatable {
         usbSpeedLabel: String?,
         isDegradedUSB2: Bool,
         isUSB4Tunnel: Bool,
-        busCurrentMilliAmps: Int?
+        busCurrentMilliAmps: Int?,
+        hubName: String? = nil,
+        hubDepth: Int = 0,
+        macPortLabel: String? = nil,
+        portCurrentLimitMilliAmps: Int? = nil,
+        portFaultCount: Int = 0
     ) {
         self.wholeDiskBSDName = wholeDiskBSDName
         self.protocolName = protocolName
@@ -193,6 +203,11 @@ public struct DiskLinkInfo: Sendable, Equatable {
         self.isDegradedUSB2 = isDegradedUSB2
         self.isUSB4Tunnel = isUSB4Tunnel
         self.busCurrentMilliAmps = busCurrentMilliAmps
+        self.hubName = hubName
+        self.hubDepth = hubDepth
+        self.macPortLabel = macPortLabel
+        self.portCurrentLimitMilliAmps = portCurrentLimitMilliAmps
+        self.portFaultCount = portFaultCount
     }
 
     public var badgeText: String {
@@ -211,7 +226,26 @@ public struct DiskLinkInfo: Sendable, Equatable {
         if let mA = busCurrentMilliAmps, mA > 0 {
             parts.append("\(mA) mA")
         }
+        if hubDepth >= 2 {
+            parts.append("via \(hubDepth) Hubs")
+        } else if hubDepth == 1 || hubName != nil {
+            parts.append("via Hub")
+        }
         return parts.isEmpty ? "External" : parts.joined(separator: " · ")
+    }
+
+    public var hubTooltip: String? {
+        var components: [String] = []
+        if let macPortLabel, !macPortLabel.isEmpty {
+            components.append(macPortLabel)
+        }
+        if let hubName, !hubName.isEmpty {
+            components.append(hubName)
+        }
+        if portFaultCount > 0 {
+            components.append("\(portFaultCount) bus \(portFaultCount == 1 ? "fault" : "faults")")
+        }
+        return components.isEmpty ? nil : components.joined(separator: " → ")
     }
 }
 
@@ -488,7 +522,13 @@ public struct ActiveCheckSession: Identifiable, Sendable, Equatable {
             statsLine = "IOKit statistics unavailable"
         }
 
-        let linkLine = linkInfo.map { "\nLink: \($0.badgeText)" } ?? ""
+        let linkLine: String
+        if let linkInfo {
+            let hubContext = linkInfo.hubTooltip.map { " [\($0)]" } ?? ""
+            linkLine = "\nLink: \(linkInfo.badgeText)\(hubContext)"
+        } else {
+            linkLine = ""
+        }
 
         return """
         MountWatch Diagnostic Summary

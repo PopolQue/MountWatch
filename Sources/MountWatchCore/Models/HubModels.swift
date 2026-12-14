@@ -1,0 +1,350 @@
+import Foundation
+
+public struct USBPortFaultStats: Sendable, Equatable {
+    public let overcurrentCount: Int
+    public let enumerationFailureCount: Int
+    public let addressFailureCount: Int
+    public let eof2ViolationCount: Int
+    public let linkErrorCount: Int
+    public let connectCount: Int
+
+    public static let zero = USBPortFaultStats()
+
+    public init(
+        overcurrentCount: Int = 0,
+        enumerationFailureCount: Int = 0,
+        addressFailureCount: Int = 0,
+        eof2ViolationCount: Int = 0,
+        linkErrorCount: Int = 0,
+        connectCount: Int = 0
+    ) {
+        self.overcurrentCount = overcurrentCount
+        self.enumerationFailureCount = enumerationFailureCount
+        self.addressFailureCount = addressFailureCount
+        self.eof2ViolationCount = eof2ViolationCount
+        self.linkErrorCount = linkErrorCount
+        self.connectCount = connectCount
+    }
+
+    public var totalFaults: Int {
+        overcurrentCount + enumerationFailureCount + addressFailureCount + eof2ViolationCount + linkErrorCount
+    }
+
+    public static func + (lhs: USBPortFaultStats, rhs: USBPortFaultStats) -> USBPortFaultStats {
+        USBPortFaultStats(
+            overcurrentCount: lhs.overcurrentCount + rhs.overcurrentCount,
+            enumerationFailureCount: lhs.enumerationFailureCount + rhs.enumerationFailureCount,
+            addressFailureCount: lhs.addressFailureCount + rhs.addressFailureCount,
+            eof2ViolationCount: lhs.eof2ViolationCount + rhs.eof2ViolationCount,
+            linkErrorCount: lhs.linkErrorCount + rhs.linkErrorCount,
+            connectCount: lhs.connectCount + rhs.connectCount
+        )
+    }
+
+    public var compactSummary: String {
+        guard totalFaults > 0 else { return "0 bus faults" }
+        var parts: [String] = []
+        if overcurrentCount > 0 {
+            parts.append("\(overcurrentCount) overcurrent")
+        }
+        if linkErrorCount > 0 {
+            parts.append("\(linkErrorCount) link \(linkErrorCount == 1 ? "error" : "errors")")
+        }
+        if enumerationFailureCount > 0 {
+            parts.append("\(enumerationFailureCount) enum \(enumerationFailureCount == 1 ? "fail" : "fails")")
+        }
+        if addressFailureCount > 0 {
+            parts.append("\(addressFailureCount) addr \(addressFailureCount == 1 ? "fail" : "fails")")
+        }
+        if eof2ViolationCount > 0 {
+            parts.append("\(eof2ViolationCount) EOF2")
+        }
+        return parts.joined(separator: " · ")
+    }
+}
+
+public enum USBHubPowerMode: String, Sendable, Equatable {
+    case usbCPDActive
+    case busPoweredNoPD
+    case selfPowered
+    case busPowered
+    case unknown
+
+    public var shortLabel: String {
+        switch self {
+        case .usbCPDActive:
+            return "USB-C PD"
+        case .busPoweredNoPD, .busPowered:
+            return "Bus-Powered"
+        case .selfPowered:
+            return "Self-Powered"
+        case .unknown:
+            return "Power Unknown"
+        }
+    }
+
+    public var detailLabel: String {
+        switch self {
+        case .usbCPDActive:
+            return "USB-C PD Active (External Power)"
+        case .busPoweredNoPD:
+            return "Bus-Powered (No USB-C PD)"
+        case .selfPowered:
+            return "Self-Powered"
+        case .busPowered:
+            return "Bus-Powered"
+        case .unknown:
+            return "Power Source Unknown"
+        }
+    }
+
+    public var isBusPowered: Bool {
+        self == .busPoweredNoPD || self == .busPowered
+    }
+}
+
+public struct USBHubDeviceNode: Identifiable, Sendable, Equatable {
+    public let id: String
+    public let name: String
+    public let vendorName: String?
+    public let vendorID: Int?
+    public let productID: Int?
+    public let speedLabel: String?
+    public let isDegradedUSB2: Bool
+    public let portNumber: Int?
+    public let allocatedMilliAmps: Int?
+    public let portLimitMilliAmps: Int?
+    public let isHub: Bool
+    public let isBillboard: Bool
+    public let isStorageDrive: Bool
+    public let wholeDiskBSDName: String?
+    public let volumeDisplayName: String?
+    public let hubPortCount: Int?
+    public let occupiedPortCount: Int?
+    public let portFaults: USBPortFaultStats
+    public let children: [USBHubDeviceNode]
+
+    public init(
+        id: String,
+        name: String,
+        vendorName: String? = nil,
+        vendorID: Int? = nil,
+        productID: Int? = nil,
+        speedLabel: String? = nil,
+        isDegradedUSB2: Bool = false,
+        portNumber: Int? = nil,
+        allocatedMilliAmps: Int? = nil,
+        portLimitMilliAmps: Int? = nil,
+        isHub: Bool = false,
+        isBillboard: Bool = false,
+        isStorageDrive: Bool = false,
+        wholeDiskBSDName: String? = nil,
+        volumeDisplayName: String? = nil,
+        hubPortCount: Int? = nil,
+        occupiedPortCount: Int? = nil,
+        portFaults: USBPortFaultStats = .zero,
+        children: [USBHubDeviceNode] = []
+    ) {
+        self.id = id
+        self.name = name
+        self.vendorName = vendorName
+        self.vendorID = vendorID
+        self.productID = productID
+        self.speedLabel = speedLabel
+        self.isDegradedUSB2 = isDegradedUSB2
+        self.portNumber = portNumber
+        self.allocatedMilliAmps = allocatedMilliAmps
+        self.portLimitMilliAmps = portLimitMilliAmps
+        self.isHub = isHub
+        self.isBillboard = isBillboard
+        self.isStorageDrive = isStorageDrive
+        self.wholeDiskBSDName = wholeDiskBSDName
+        self.volumeDisplayName = volumeDisplayName
+        self.hubPortCount = hubPortCount
+        self.occupiedPortCount = occupiedPortCount
+        self.portFaults = portFaults
+        self.children = children
+    }
+}
+
+public struct USBHubFinding: Identifiable, Sendable, Equatable {
+    public var id: String { code }
+    public let code: String
+    public let severity: DriveHealthStatus.Severity
+    public let title: String
+    public let detail: String
+
+    public init(
+        code: String,
+        severity: DriveHealthStatus.Severity,
+        title: String,
+        detail: String
+    ) {
+        self.code = code
+        self.severity = severity
+        self.title = title
+        self.detail = detail
+    }
+}
+
+public struct USBHubReport: Identifiable, Sendable, Equatable {
+    public let id: String
+    public let displayName: String
+    public let macPortLabel: String?
+    public let usbCPortNumber: Int?
+    public let powerMode: USBHubPowerMode
+    public let totalAllocatedMilliAmps: Int
+    public let portCurrentLimitMilliAmps: Int?
+    public let maxHubDepth: Int
+    public let displayPortCapable: Bool
+    public let displayPortActive: Bool
+    public let plugEventCount: Int?
+    public let totalFaults: USBPortFaultStats
+    public let attachedWholeDiskBSDNames: [String]
+    public let hasActiveFsckOnHub: Bool
+    public let rootNodes: [USBHubDeviceNode]
+    public let findings: [USBHubFinding]
+    public let overallSeverity: DriveHealthStatus.Severity
+
+    public init(
+        id: String,
+        displayName: String,
+        macPortLabel: String? = nil,
+        usbCPortNumber: Int? = nil,
+        powerMode: USBHubPowerMode,
+        totalAllocatedMilliAmps: Int,
+        portCurrentLimitMilliAmps: Int? = nil,
+        maxHubDepth: Int,
+        displayPortCapable: Bool = false,
+        displayPortActive: Bool = false,
+        plugEventCount: Int? = nil,
+        totalFaults: USBPortFaultStats = .zero,
+        attachedWholeDiskBSDNames: [String] = [],
+        hasActiveFsckOnHub: Bool = false,
+        rootNodes: [USBHubDeviceNode] = [],
+        findings: [USBHubFinding] = [],
+        overallSeverity: DriveHealthStatus.Severity = .ok
+    ) {
+        self.id = id
+        self.displayName = displayName
+        self.macPortLabel = macPortLabel
+        self.usbCPortNumber = usbCPortNumber
+        self.powerMode = powerMode
+        self.totalAllocatedMilliAmps = totalAllocatedMilliAmps
+        self.portCurrentLimitMilliAmps = portCurrentLimitMilliAmps
+        self.maxHubDepth = maxHubDepth
+        self.displayPortCapable = displayPortCapable
+        self.displayPortActive = displayPortActive
+        self.plugEventCount = plugEventCount
+        self.totalFaults = totalFaults
+        self.attachedWholeDiskBSDNames = attachedWholeDiskBSDNames
+        self.hasActiveFsckOnHub = hasActiveFsckOnHub
+        self.rootNodes = rootNodes
+        self.findings = findings
+        self.overallSeverity = overallSeverity
+    }
+
+    public var powerUtilizationFraction: Double? {
+        guard let limit = portCurrentLimitMilliAmps, limit > 0 else { return nil }
+        return min(max(Double(totalAllocatedMilliAmps) / Double(limit), 0), 1)
+    }
+
+    public var powerSummaryText: String {
+        let alloc = Self.formatMilliAmps(totalAllocatedMilliAmps)
+        if let limit = portCurrentLimitMilliAmps, limit > 0 {
+            return "\(alloc) / \(Self.formatMilliAmps(limit)) mA"
+        }
+        return "\(alloc) mA"
+    }
+
+    public var statusBadgeLabel: String {
+        switch overallSeverity {
+        case .ok:
+            return "Healthy"
+        case .caution:
+            return "Caution"
+        case .critical:
+            return "Bus Faults"
+        }
+    }
+
+    public var diagnosticText: String {
+        var lines: [String] = []
+        lines.append("MountWatch USB Hub Report")
+        lines.append("Hub: \(displayName)\(macPortLabel.map { " (\($0))" } ?? "")")
+        lines.append("Power: \(powerMode.detailLabel) — \(powerSummaryText)")
+        lines.append("Faults: \(totalFaults.compactSummary)")
+        if displayPortCapable {
+            lines.append("DisplayPort Alt-Mode: \(displayPortActive ? "Active" : "Capable (Inactive)")")
+        }
+        if !attachedWholeDiskBSDNames.isEmpty {
+            lines.append("Storage Disks: \(attachedWholeDiskBSDNames.map { "/dev/\($0)" }.joined(separator: ", "))")
+        }
+
+        if !rootNodes.isEmpty {
+            lines.append("")
+            lines.append("Topology:")
+            for node in rootNodes {
+                appendNodeLines(node, indent: 1, to: &lines)
+            }
+        }
+
+        if !findings.isEmpty {
+            lines.append("")
+            lines.append("Findings:")
+            for finding in findings {
+                lines.append("  [\(severityLabel(finding.severity))] \(finding.title): \(finding.detail)")
+            }
+        }
+
+        return lines.joined(separator: "\n")
+    }
+
+    private func appendNodeLines(_ node: USBHubDeviceNode, indent: Int, to lines: inout [String]) {
+        let prefix = String(repeating: "  ", count: indent) + "- "
+        var details: [String] = []
+        if let speed = node.speedLabel {
+            details.append(speed)
+        }
+        if let alloc = node.allocatedMilliAmps {
+            if let limit = node.portLimitMilliAmps, limit > 0 {
+                details.append("\(alloc)/\(limit) mA")
+            } else {
+                details.append("\(alloc) mA")
+            }
+        }
+        if let bsd = node.wholeDiskBSDName {
+            details.append("/dev/\(bsd)")
+        }
+        if let port = node.portNumber {
+            details.append("Port \(port)")
+        }
+        if node.portFaults.totalFaults > 0 {
+            details.append(node.portFaults.compactSummary)
+        }
+        let label = node.volumeDisplayName ?? node.name
+        let suffix = details.isEmpty ? "" : " (\(details.joined(separator: " · ")))"
+        lines.append("\(prefix)\(label)\(suffix)")
+        for child in node.children {
+            appendNodeLines(child, indent: indent + 1, to: &lines)
+        }
+    }
+
+    private func severityLabel(_ severity: DriveHealthStatus.Severity) -> String {
+        switch severity {
+        case .ok:
+            return "INFO"
+        case .caution:
+            return "CAUTION"
+        case .critical:
+            return "CRITICAL"
+        }
+    }
+
+    private static func formatMilliAmps(_ value: Int) -> String {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        formatter.groupingSeparator = ","
+        return formatter.string(from: NSNumber(value: value)) ?? "\(value)"
+    }
+}

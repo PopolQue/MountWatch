@@ -29,6 +29,7 @@ Users frequently assume the drive is dead and unplug it mid-repair—restarting 
 - **Live Throughput & Health:** Shows read/write MB/s, a 60-second sparkline, bytes scanned, elapsed time, and `IOKit` read/write error & retry counters.
 - **Learned ETA & Persistent History:** Saves per-volume check baselines locally (`~/Library/Application Support/MountWatch/history.json`) to show progress and estimated time remaining on repeat checks.
 - **USB Link & Power Diagnostics:** Displays negotiated USB speed (`5 Gbps`, `10 Gbps`, `USB4 Tunnel`) and bus current (`mA`), flagging degraded `480 Mbps` USB 2.0 links in amber.
+- **USB Hub & Port Analysis:** Maps external drives behind USB hubs and USB-C multiport dongles via `IOKit`/`IOPort` (zero `sudo`), showing USB-C PD vs. bus-powered status, total port current draw, live hardware bus fault counters (overcurrent, link errors, enumeration failures), USB 2.0 hub bottlenecks, and shared-hub repair warnings.
 - **On-Demand System Log Tail:** Inspect `diskarbitrationd` and kernel storage/USB events for any active or unmounted volume without opening Console.app.
 - **Safe Eject + Blocker Detection:** One-click Eject for mounted external drives; if macOS refuses, runs `lsof` to show which app/file is holding the drive open with **Reveal** and **Retry**.
 - **One-Click Safe Read-Only Mount:** Runs `diskutil mount readOnly` directly if a volume finishes checking without mounting.

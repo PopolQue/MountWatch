@@ -1,0 +1,735 @@
+import Foundation
+import IOKit
+
+public protocol USBHubReading: Sendable {
+    func analyzeHubs(
+        forExternalVolumes volumes: [DiskVolumeInfo],
+        activeFsckWholeDisks: Set<String>
+    ) -> [USBHubReport]
+}
+
+public final class IOKitUSBHubReader: USBHubReading {
+    private struct ExternalDiskAttachment {
+        let wholeDiskBSDName: String
+        let displayName: String?
+        let usbDeviceLocationID: UInt64
+        let usbCPortNumber: Int?
+        let topHubLocationID: UInt64?
+        let topHubContainerID: String?
+        let controllerRegistryID: UInt64?
+        let rootPortRegistryID: UInt64?
+    }
+
+    private struct GroupBucket {
+        let id: String
+        let usbCPortNumber: Int?
+        let controllerEntry: io_registry_entry_t?
+        var rootPortEntries: [UInt64: io_registry_entry_t] = [:]
+        var diskBSDNames: Set<String> = []
+    }
+
+    private struct USBCControllerMetadata {
+        let portDescription: String?
+        let overcurrentCount: Int
+        let plugEventCount: Int?
+        let displayPortCapable: Bool
+        let displayPortActive: Bool
+        let powerInActive: Bool?
+        let ccVendorID: Int?
+    }
+
+    public init() {}
+
+    public func analyzeHubs(
+        forExternalVolumes volumes: [DiskVolumeInfo],
+        activeFsckWholeDisks: Set<String>
+    ) -> [USBHubReport] {
+        let preferredVolumeByWholeDisk = buildPreferredVolumeMap(from: volumes)
+        guard !preferredVolumeByWholeDisk.isEmpty else { return [] }
+
+        var attachmentsByDisk: [String: ExternalDiskAttachment] = [:]
+        var diskByLocationID: [UInt64: (wholeDiskBSDName: String, displayName: String?)] = [:]
+        var groups: [String: GroupBucket] = [:]
+        var retainedEntriesToRelease: [io_registry_entry_t] = []
+        defer {
+            for entry in retainedEntriesToRelease {
+                IOObjectRelease(entry)
+            }
+        }
+
+        for (wholeDisk, volume) in preferredVolumeByWholeDisk {
+            guard let trace = traceUSBAttachment(
+                wholeDiskBSDName: wholeDisk,
+                volumeDisplayName: volume.volumeName,
+                retainedPool: &retainedEntriesToRelease
+            ) else {
+                continue
+            }
+
+            attachmentsByDisk[wholeDisk] = trace.attachment
+            diskByLocationID[trace.attachment.usbDeviceLocationID] = (wholeDisk, volume.volumeName)
+
+            let groupID = makeGroupID(for: trace.attachment)
+            if groups[groupID] == nil {
+                groups[groupID] = GroupBucket(
+                    id: groupID,
+                    usbCPortNumber: trace.attachment.usbCPortNumber,
+                    controllerEntry: trace.controllerEntry
+                )
+            }
+            if let rootID = trace.attachment.rootPortRegistryID, let rootEntry = trace.rootPortEntry {
+                groups[groupID]?.rootPortEntries[rootID] = rootEntry
+            }
+            groups[groupID]?.diskBSDNames.insert(wholeDisk)
+        }
+
+        guard !groups.isEmpty else { return [] }
+
+        var reports: [USBHubReport] = []
+        for group in groups.values {
+            var rootPortsByID = group.rootPortEntries
+
+            // On Apple Silicon, a single USB-C port has companion HS + SS root ports on the XHCI controller.
+            if let portNum = group.usbCPortNumber, let controller = group.controllerEntry {
+                let siblingPorts = findRootPorts(onController: controller, matchingUSBCPortNumber: portNum)
+                for (regID, entry) in siblingPorts {
+                    retainedEntriesToRelease.append(entry)
+                    if rootPortsByID[regID] == nil {
+                        rootPortsByID[regID] = entry
+                    }
+                }
+            }
+
+            let sortedRootPorts = rootPortsByID.values.sorted { lhs, rhs in
+                let lLoc = readUInt64Property("locationID", from: lhs) ?? 0
+                let rLoc = readUInt64Property("locationID", from: rhs) ?? 0
+                return lLoc < rLoc
+            }
+
+            var visitedLocations: Set<UInt64> = []
+            var rootNodes: [USBHubDeviceNode] = []
+            var rootLimitMilliAmps: Int?
+
+            for portEntry in sortedRootPorts {
+                if let limit = readIntProperty("kUSBWakePortCurrentLimit", from: portEntry), limit > 0 {
+                    rootLimitMilliAmps = max(rootLimitMilliAmps ?? 0, limit)
+                }
+                let built = buildDeviceNodes(
+                    fromPort: portEntry,
+                    diskByLocationID: diskByLocationID,
+                    visitedLocations: &visitedLocations
+                )
+                rootNodes.append(contentsOf: built)
+            }
+
+            guard !rootNodes.isEmpty else { continue }
+
+            let usbcMeta = group.usbCPortNumber.flatMap { readUSBCControllerInfo(portNumber: $0) }
+            let containsHub = containsAnyHub(in: rootNodes)
+            let containsBillboard = containsAnyBillboard(in: rootNodes)
+            let storageCount = countStorageDrives(in: rootNodes)
+            let dpCapable = usbcMeta?.displayPortCapable ?? false
+
+            // Only emit a hub report when there is an actual hub/dongle or multiple drives sharing a port.
+            guard containsHub || containsBillboard || storageCount >= 2 || dpCapable else {
+                continue
+            }
+
+            let macPortLabel = usbcMeta?.portDescription
+                ?? group.usbCPortNumber.map { "Port-USB-C@\($0)" }
+
+            let displayName = deriveHubDisplayName(
+                rootNodes: rootNodes,
+                usbcMeta: usbcMeta,
+                macPortLabel: macPortLabel
+            )
+
+            let powerMode = derivePowerMode(rootNodes: rootNodes, usbcMeta: usbcMeta)
+            let hasActiveFsckOnHub = !group.diskBSDNames.isDisjoint(with: activeFsckWholeDisks)
+
+            let snapshot = USBHubSnapshot(
+                id: group.id,
+                displayName: displayName,
+                macPortLabel: macPortLabel,
+                usbCPortNumber: group.usbCPortNumber,
+                powerMode: powerMode,
+                portCurrentLimitMilliAmps: rootLimitMilliAmps,
+                displayPortCapable: dpCapable,
+                displayPortActive: usbcMeta?.displayPortActive ?? false,
+                plugEventCount: usbcMeta?.plugEventCount,
+                controllerOvercurrentCount: usbcMeta?.overcurrentCount ?? 0,
+                rootNodes: rootNodes,
+                hasActiveFsckOnHub: hasActiveFsckOnHub
+            )
+
+            reports.append(HubHealthEvaluator.evaluate(snapshot))
+        }
+
+        return reports.sorted {
+            ($0.macPortLabel ?? $0.displayName) < ($1.macPortLabel ?? $1.displayName)
+        }
+    }
+
+    // MARK: - Preferred Volume Map
+
+    private func buildPreferredVolumeMap(from volumes: [DiskVolumeInfo]) -> [String: DiskVolumeInfo] {
+        var result: [String: DiskVolumeInfo] = [:]
+        for volume in volumes where !volume.isInternal && !volume.isVirtualDiskImage {
+            let whole = MountWatchFormatters.extractWholeDiskBSDName(from: volume.wholeDiskBSDName)
+            guard !whole.isEmpty else { continue }
+            if let existing = result[whole] {
+                let existingHasName = !(existing.volumeName ?? "").isEmpty
+                let newHasName = !(volume.volumeName ?? "").isEmpty
+                if (!existingHasName && newHasName) || (existing.isWholeDisk && !volume.isWholeDisk) {
+                    result[whole] = volume
+                }
+            } else {
+                result[whole] = volume
+            }
+        }
+        return result
+    }
+
+    // MARK: - Upstream Trace
+
+    private func traceUSBAttachment(
+        wholeDiskBSDName: String,
+        volumeDisplayName: String?,
+        retainedPool: inout [io_registry_entry_t]
+    ) -> (attachment: ExternalDiskAttachment, rootPortEntry: io_registry_entry_t?, controllerEntry: io_registry_entry_t?)? {
+        guard let matching = IOBSDNameMatching(kIOMainPortDefault, 0, wholeDiskBSDName) else {
+            return nil
+        }
+        let mediaService = IOServiceGetMatchingService(kIOMainPortDefault, matching)
+        guard mediaService != IO_OBJECT_NULL else { return nil }
+
+        var usbDeviceLocationID: UInt64?
+        var topHubLocationID: UInt64?
+        var topHubContainerID: String?
+        var rootPortEntry: io_registry_entry_t?
+        var rootPortRegistryID: UInt64?
+        var usbCPortNumber: Int?
+        var controllerEntry: io_registry_entry_t?
+        var controllerRegistryID: UInt64?
+
+        var current = mediaService
+        for _ in 0..<24 {
+            if IOObjectConformsTo(current, "IOUSBHostDevice") != 0 {
+                let locationID = readUInt64Property("locationID", from: current)
+                let deviceClass = readIntProperty("bDeviceClass", from: current)
+                if usbDeviceLocationID == nil {
+                    usbDeviceLocationID = locationID
+                } else if deviceClass == 9 {
+                    topHubLocationID = locationID
+                    topHubContainerID = readStringProperty("kUSBContainerID", from: current)
+                }
+            } else if IOObjectConformsTo(current, "IOUSBHostPort") != 0 {
+                // Keep updating as we walk up; the highest IOUSBHostPort before the controller is the root port.
+                IOObjectRetain(current)
+                retainedPool.append(current)
+                rootPortEntry = current
+                rootPortRegistryID = registryEntryID(current)
+                if let portNum = readUSBCPortNumber(from: current) {
+                    usbCPortNumber = portNum
+                }
+            } else if IOObjectConformsTo(current, "IOUSBHostController") != 0 {
+                IOObjectRetain(current)
+                retainedPool.append(current)
+                controllerEntry = current
+                controllerRegistryID = registryEntryID(current)
+                IOObjectRelease(current)
+                break
+            }
+
+            var parent: io_registry_entry_t = IO_OBJECT_NULL
+            let status = IORegistryEntryGetParentEntry(current, kIOServicePlane, &parent)
+            IOObjectRelease(current)
+            guard status == KERN_SUCCESS, parent != IO_OBJECT_NULL else { break }
+            current = parent
+        }
+
+        guard let deviceLoc = usbDeviceLocationID else {
+            return nil
+        }
+
+        let attachment = ExternalDiskAttachment(
+            wholeDiskBSDName: wholeDiskBSDName,
+            displayName: volumeDisplayName,
+            usbDeviceLocationID: deviceLoc,
+            usbCPortNumber: usbCPortNumber,
+            topHubLocationID: topHubLocationID,
+            topHubContainerID: topHubContainerID,
+            controllerRegistryID: controllerRegistryID,
+            rootPortRegistryID: rootPortRegistryID
+        )
+        return (attachment, rootPortEntry, controllerEntry)
+    }
+
+    private func makeGroupID(for attachment: ExternalDiskAttachment) -> String {
+        if let port = attachment.usbCPortNumber {
+            return "usbc-port-\(port)"
+        }
+        if let containerID = attachment.topHubContainerID, !containerID.isEmpty {
+            return "container-\(containerID)"
+        }
+        if let hubLoc = attachment.topHubLocationID {
+            return String(format: "hub-0x%08llx", hubLoc)
+        }
+        let ctrl = attachment.controllerRegistryID ?? 0
+        let rootPort = attachment.rootPortRegistryID ?? (attachment.usbDeviceLocationID >> 24)
+        return "root-\(ctrl)-\(rootPort)"
+    }
+
+    private func findRootPorts(
+        onController controller: io_registry_entry_t,
+        matchingUSBCPortNumber targetPort: Int
+    ) -> [(UInt64, io_registry_entry_t)] {
+        var iter: io_iterator_t = IO_OBJECT_NULL
+        guard IORegistryEntryGetChildIterator(controller, kIOServicePlane, &iter) == KERN_SUCCESS else {
+            return []
+        }
+        defer { IOObjectRelease(iter) }
+
+        var matches: [(UInt64, io_registry_entry_t)] = []
+        while case let child = IOIteratorNext(iter), child != IO_OBJECT_NULL {
+            if IOObjectConformsTo(child, "IOUSBHostPort") != 0,
+               readUSBCPortNumber(from: child) == targetPort,
+               let regID = registryEntryID(child) {
+                matches.append((regID, child))
+            } else {
+                IOObjectRelease(child)
+            }
+        }
+        return matches
+    }
+
+    // MARK: - Subtree Traversal
+
+    private func buildDeviceNodes(
+        fromPort portEntry: io_registry_entry_t,
+        diskByLocationID: [UInt64: (wholeDiskBSDName: String, displayName: String?)],
+        visitedLocations: inout Set<UInt64>
+    ) -> [USBHubDeviceNode] {
+        let portNumber = readPortIndex(from: portEntry)
+        let allocatedMilliAmps = readIntProperty("kUSBBusCurrentAllocation", from: portEntry)
+        let portLimitMilliAmps = readIntProperty("kUSBWakePortCurrentLimit", from: portEntry)
+        let portFaults = readPortFaultStats(from: portEntry)
+
+        let attachedDevices = directChildUSBHostDevices(of: portEntry)
+        defer {
+            for dev in attachedDevices {
+                IOObjectRelease(dev)
+            }
+        }
+
+        // Empty port (no child IOUSBHostDevice): do not add its idle default current allocation.
+        guard !attachedDevices.isEmpty else {
+            return []
+        }
+
+        var nodes: [USBHubDeviceNode] = []
+        for device in attachedDevices {
+            let locationID = readUInt64Property("locationID", from: device) ?? 0
+            if locationID != 0, !visitedLocations.insert(locationID).inserted {
+                continue
+            }
+
+            let rawName = readStringProperty("USB Product Name", from: device)
+                ?? readStringProperty("kUSBProductString", from: device)
+                ?? "USB Device"
+            let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+            let vendorID = readIntProperty("idVendor", from: device)
+            let productID = readIntProperty("idProduct", from: device)
+            let rawVendor = readStringProperty("USB Vendor Name", from: device)
+                ?? readStringProperty("kUSBVendorString", from: device)
+            let vendorName = rawVendor?.trimmingCharacters(in: .whitespacesAndNewlines)
+                ?? vendorID.flatMap { USBVendorCatalog.vendorName(for: $0) }
+
+            let xhciSpeed = readIntProperty("USBSpeed", from: device)
+            let legacySpeed = readIntProperty("Device Speed", from: device)
+            let speedTuple = xhciSpeed.flatMap(USBLinkParser.parseXHCISpeed)
+                ?? legacySpeed.flatMap(USBLinkParser.parseLegacySpeed)
+
+            let deviceClass = readIntProperty("bDeviceClass", from: device) ?? 0
+            let isHub = deviceClass == 9
+            let isBillboard = deviceClass == 17 || (deviceClass == 239 && name.localizedCaseInsensitiveContains("billboard"))
+
+            let diskMatch = locationID != 0 ? diskByLocationID[locationID] : nil
+            let isStorageDrive = diskMatch != nil
+
+            var children: [USBHubDeviceNode] = []
+            var hubPortCount: Int?
+            var occupiedPortCount: Int?
+            var extraEmptyPortFaults = USBPortFaultStats.zero
+
+            if isHub {
+                let childPorts = findHubDownstreamPorts(ofHubDevice: device)
+                defer {
+                    for p in childPorts {
+                        IOObjectRelease(p)
+                    }
+                }
+                hubPortCount = childPorts.count
+                var occupied = 0
+                for childPort in childPorts {
+                    let childNodes = buildDeviceNodes(
+                        fromPort: childPort,
+                        diskByLocationID: diskByLocationID,
+                        visitedLocations: &visitedLocations
+                    )
+                    if !childNodes.isEmpty {
+                        occupied += 1
+                        children.append(contentsOf: childNodes)
+                    } else {
+                        let emptyFaults = readPortFaultStats(from: childPort)
+                        if emptyFaults.totalFaults > 0 {
+                            extraEmptyPortFaults = extraEmptyPortFaults + emptyFaults
+                        }
+                    }
+                }
+                occupiedPortCount = occupied
+            }
+
+            let nodeID = locationID != 0 ? String(format: "0x%08llx", locationID) : UUID().uuidString
+            let node = USBHubDeviceNode(
+                id: nodeID,
+                name: name.isEmpty ? "USB Device" : name,
+                vendorName: (vendorName?.isEmpty == false) ? vendorName : nil,
+                vendorID: vendorID,
+                productID: productID,
+                speedLabel: speedTuple?.label,
+                isDegradedUSB2: speedTuple?.isDegradedUSB2 ?? false,
+                portNumber: portNumber,
+                allocatedMilliAmps: allocatedMilliAmps,
+                portLimitMilliAmps: portLimitMilliAmps,
+                isHub: isHub,
+                isBillboard: isBillboard,
+                isStorageDrive: isStorageDrive,
+                wholeDiskBSDName: diskMatch?.wholeDiskBSDName,
+                volumeDisplayName: diskMatch?.displayName,
+                hubPortCount: hubPortCount,
+                occupiedPortCount: occupiedPortCount,
+                portFaults: portFaults + extraEmptyPortFaults,
+                children: children.sorted { ($0.portNumber ?? 0) < ($1.portNumber ?? 0) }
+            )
+            nodes.append(node)
+        }
+        return nodes
+    }
+
+    private func directChildUSBHostDevices(of portEntry: io_registry_entry_t) -> [io_registry_entry_t] {
+        var iter: io_iterator_t = IO_OBJECT_NULL
+        guard IORegistryEntryGetChildIterator(portEntry, kIOServicePlane, &iter) == KERN_SUCCESS else {
+            return []
+        }
+        defer { IOObjectRelease(iter) }
+
+        var devices: [io_registry_entry_t] = []
+        while case let child = IOIteratorNext(iter), child != IO_OBJECT_NULL {
+            if IOObjectConformsTo(child, "IOUSBHostDevice") != 0 {
+                devices.append(child)
+            } else {
+                IOObjectRelease(child)
+            }
+        }
+        return devices
+    }
+
+    private func findHubDownstreamPorts(ofHubDevice hubDevice: io_registry_entry_t) -> [io_registry_entry_t] {
+        var iter: io_iterator_t = IO_OBJECT_NULL
+        guard IORegistryEntryGetChildIterator(hubDevice, kIOServicePlane, &iter) == KERN_SUCCESS else {
+            return []
+        }
+        defer { IOObjectRelease(iter) }
+
+        var ports: [io_registry_entry_t] = []
+        while case let child = IOIteratorNext(iter), child != IO_OBJECT_NULL {
+            defer { IOObjectRelease(child) }
+            if IOObjectConformsTo(child, "IOUSBHostPort") != 0 {
+                IOObjectRetain(child)
+                ports.append(child)
+                continue
+            }
+
+            // Typical path: IOUSBHostDevice -> AppleUSB20Hub / AppleUSB30Hub -> AppleUSB20HubPort / AppleUSB30HubPort
+            var grandIter: io_iterator_t = IO_OBJECT_NULL
+            guard IORegistryEntryGetChildIterator(child, kIOServicePlane, &grandIter) == KERN_SUCCESS else {
+                continue
+            }
+            defer { IOObjectRelease(grandIter) }
+            while case let grandChild = IOIteratorNext(grandIter), grandChild != IO_OBJECT_NULL {
+                if IOObjectConformsTo(grandChild, "IOUSBHostPort") != 0 {
+                    ports.append(grandChild)
+                } else {
+                    IOObjectRelease(grandChild)
+                }
+            }
+        }
+        return ports
+    }
+
+    // MARK: - Apple Silicon IOPort USB-C Metadata
+
+    private func readUSBCControllerInfo(portNumber: Int) -> USBCControllerMetadata? {
+        guard let matching = IOServiceMatching("IOPort") else { return nil }
+        var iter: io_iterator_t = IO_OBJECT_NULL
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, matching, &iter) == KERN_SUCCESS else {
+            return nil
+        }
+        defer { IOObjectRelease(iter) }
+
+        while case let ioPort = IOIteratorNext(iter), ioPort != IO_OBJECT_NULL {
+            defer { IOObjectRelease(ioPort) }
+            let portType = readIntProperty("PortType", from: ioPort)
+            let num = readIntProperty("PortNumber", from: ioPort)
+            // PortType == 2 corresponds to USB-C on Apple Silicon IOPort.
+            guard portType == 2, num == portNumber else { continue }
+
+            let portDesc = readStringProperty("PortDescription", from: ioPort)
+            let overcurrent = readIntProperty("Overcurrent Count", from: ioPort) ?? 0
+            let plugEvents = readIntProperty("Plug Event Count", from: ioPort)
+            let provisioned = readStringArrayProperty("TransportsProvisioned", from: ioPort)
+            let dpCapable = provisioned.contains("DisplayPort")
+
+            var dpActive = false
+            var powerInActive: Bool?
+            var ccVendorID: Int?
+
+            var childIter: io_iterator_t = IO_OBJECT_NULL
+            if IORegistryEntryGetChildIterator(ioPort, kIOServicePlane, &childIter) == KERN_SUCCESS {
+                defer { IOObjectRelease(childIter) }
+                while case let child = IOIteratorNext(childIter), child != IO_OBJECT_NULL {
+                    defer { IOObjectRelease(child) }
+                    if IOObjectConformsTo(child, "IOPortFeaturePowerIn") != 0 {
+                        powerInActive = readOptionalBoolProperty("Active", from: child)
+                    } else if IOObjectConformsTo(child, "IOPortTransportStateDisplayPort") != 0 {
+                        dpActive = readOptionalBoolProperty("Active", from: child) ?? false
+                    } else if IOObjectConformsTo(child, "IOPortTransportStateCC") != 0 {
+                        ccVendorID = readIntProperty("Vendor ID (SOP)", from: child)
+                    }
+                }
+            }
+
+            return USBCControllerMetadata(
+                portDescription: portDesc,
+                overcurrentCount: overcurrent,
+                plugEventCount: plugEvents,
+                displayPortCapable: dpCapable,
+                displayPortActive: dpActive,
+                powerInActive: powerInActive,
+                ccVendorID: ccVendorID
+            )
+        }
+
+        return nil
+    }
+
+    // MARK: - Naming & Power Classification
+
+    private func deriveHubDisplayName(
+        rootNodes: [USBHubDeviceNode],
+        usbcMeta: USBCControllerMetadata?,
+        macPortLabel: String?
+    ) -> String {
+        if let ccVID = usbcMeta?.ccVendorID,
+           let ccVendor = USBVendorCatalog.vendorName(for: ccVID) {
+            return "\(ccVendor) USB-C Hub"
+        }
+
+        if let billboardVendor = findFirstBillboardVendor(in: rootNodes) {
+            return "\(billboardVendor) USB-C Hub"
+        }
+
+        let hubNames = collectHubNames(in: rootNodes)
+        if let specificHub = hubNames.first(where: { !isGenericHubName($0) }) {
+            return specificHub
+        }
+        if let firstHub = hubNames.first {
+            return firstHub
+        }
+        if let macPortLabel {
+            return "Shared \(macPortLabel)"
+        }
+        return "USB Hub"
+    }
+
+    private func isGenericHubName(_ name: String) -> Bool {
+        let lower = name.lowercased()
+        return lower == "usb2.0 hub" || lower == "usb3.0 hub" || lower == "usb 2.0 hub" || lower == "usb 3.0 hub" || lower == "usb hub"
+    }
+
+    private func findFirstBillboardVendor(in nodes: [USBHubDeviceNode]) -> String? {
+        for node in nodes {
+            if node.isBillboard, let vendor = node.vendorName, !vendor.isEmpty {
+                return vendor
+            }
+            if let childVendor = findFirstBillboardVendor(in: node.children) {
+                return childVendor
+            }
+        }
+        return nil
+    }
+
+    private func collectHubNames(in nodes: [USBHubDeviceNode]) -> [String] {
+        var names: [String] = []
+        for node in nodes {
+            if node.isHub {
+                names.append(node.name)
+            }
+            names.append(contentsOf: collectHubNames(in: node.children))
+        }
+        return names
+    }
+
+    private func derivePowerMode(
+        rootNodes: [USBHubDeviceNode],
+        usbcMeta: USBCControllerMetadata?
+    ) -> USBHubPowerMode {
+        if let powerIn = usbcMeta?.powerInActive {
+            return powerIn ? .usbCPDActive : .busPoweredNoPD
+        }
+
+        let topLevelHubs = rootNodes.filter(\.isHub)
+        if !topLevelHubs.isEmpty && topLevelHubs.allSatisfy({ ($0.allocatedMilliAmps ?? 0) == 0 }) {
+            return .selfPowered
+        }
+        if rootNodes.contains(where: { ($0.allocatedMilliAmps ?? 0) > 0 }) {
+            return .busPowered
+        }
+        return .unknown
+    }
+
+    // MARK: - Tree Predicates
+
+    private func containsAnyHub(in nodes: [USBHubDeviceNode]) -> Bool {
+        nodes.contains { $0.isHub || containsAnyHub(in: $0.children) }
+    }
+
+    private func containsAnyBillboard(in nodes: [USBHubDeviceNode]) -> Bool {
+        nodes.contains { $0.isBillboard || containsAnyBillboard(in: $0.children) }
+    }
+
+    private func countStorageDrives(in nodes: [USBHubDeviceNode]) -> Int {
+        nodes.reduce(0) { sum, node in
+            sum + (node.isStorageDrive ? 1 : 0) + countStorageDrives(in: node.children)
+        }
+    }
+
+    // MARK: - IOKit Property Helpers
+
+    private func readPortFaultStats(from portEntry: io_registry_entry_t) -> USBPortFaultStats {
+        let linkErrors = readIntProperty("link-error-count", from: portEntry) ?? 0
+        guard let rawStats = IORegistryEntryCreateCFProperty(
+            portEntry,
+            "port-statistics" as CFString,
+            kCFAllocatorDefault,
+            0
+        )?.takeRetainedValue() as? [String: Any] else {
+            return USBPortFaultStats(linkErrorCount: linkErrors)
+        }
+
+        func stat(_ key: String) -> Int {
+            (rawStats[key] as? NSNumber)?.intValue ?? 0
+        }
+
+        return USBPortFaultStats(
+            overcurrentCount: stat("kPortStatOverCurrentCount"),
+            enumerationFailureCount: stat("kPortStatEnumerationFailureCount"),
+            addressFailureCount: stat("kPortStatAddressFailureCount"),
+            eof2ViolationCount: stat("kPortStatEOF2ViolationCount"),
+            linkErrorCount: linkErrors,
+            connectCount: stat("kPortStatConnectCount")
+        )
+    }
+
+    private func readUSBCPortNumber(from entry: io_registry_entry_t) -> Int? {
+        if let intVal = readIntProperty("UsbCPortNumber", from: entry) {
+            return intVal
+        }
+        return readLittleEndianUInt32DataProperty("usb-c-port-number", from: entry).map(Int.init)
+    }
+
+    private func readPortIndex(from entry: io_registry_entry_t) -> Int? {
+        if let intVal = readIntProperty("port", from: entry) {
+            return intVal
+        }
+        return readLittleEndianUInt32DataProperty("port", from: entry).map(Int.init)
+    }
+
+    private func readLittleEndianUInt32DataProperty(_ key: String, from entry: io_registry_entry_t) -> UInt32? {
+        guard let data = IORegistryEntryCreateCFProperty(
+            entry,
+            key as CFString,
+            kCFAllocatorDefault,
+            0
+        )?.takeRetainedValue() as? Data,
+        data.count >= 4 else {
+            return nil
+        }
+        return data.withUnsafeBytes { raw in
+            raw.loadUnaligned(as: UInt32.self).littleEndian
+        }
+    }
+
+    private func registryEntryID(_ entry: io_registry_entry_t) -> UInt64? {
+        var entryID: UInt64 = 0
+        guard IORegistryEntryGetRegistryEntryID(entry, &entryID) == KERN_SUCCESS else {
+            return nil
+        }
+        return entryID
+    }
+
+    private func readIntProperty(_ key: String, from entry: io_registry_entry_t) -> Int? {
+        guard let value = IORegistryEntryCreateCFProperty(
+            entry,
+            key as CFString,
+            kCFAllocatorDefault,
+            0
+        )?.takeRetainedValue() else {
+            return nil
+        }
+        return (value as? NSNumber)?.intValue
+    }
+
+    private func readUInt64Property(_ key: String, from entry: io_registry_entry_t) -> UInt64? {
+        guard let value = IORegistryEntryCreateCFProperty(
+            entry,
+            key as CFString,
+            kCFAllocatorDefault,
+            0
+        )?.takeRetainedValue() else {
+            return nil
+        }
+        return (value as? NSNumber)?.uint64Value
+    }
+
+    private func readStringProperty(_ key: String, from entry: io_registry_entry_t) -> String? {
+        IORegistryEntryCreateCFProperty(
+            entry,
+            key as CFString,
+            kCFAllocatorDefault,
+            0
+        )?.takeRetainedValue() as? String
+    }
+
+    private func readStringArrayProperty(_ key: String, from entry: io_registry_entry_t) -> [String] {
+        IORegistryEntryCreateCFProperty(
+            entry,
+            key as CFString,
+            kCFAllocatorDefault,
+            0
+        )?.takeRetainedValue() as? [String] ?? []
+    }
+
+    private func readOptionalBoolProperty(_ key: String, from entry: io_registry_entry_t) -> Bool? {
+        guard let value = IORegistryEntryCreateCFProperty(
+            entry,
+            key as CFString,
+            kCFAllocatorDefault,
+            0
+        )?.takeRetainedValue() else {
+            return nil
+        }
+        return (value as? NSNumber)?.boolValue
+    }
+}

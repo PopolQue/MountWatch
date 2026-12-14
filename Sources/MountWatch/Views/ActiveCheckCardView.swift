@@ -5,6 +5,7 @@ struct ActiveCheckCardView: View {
     let session: ActiveCheckSession
     let isSleepPrevented: Bool
     let copiedFeedbackID: String?
+    let hubReport: USBHubReport?
     let logs: [SystemLogEntry]
     let isLoadingLogs: Bool
     let onRefreshLogs: () -> Void
@@ -176,6 +177,7 @@ struct ActiveCheckCardView: View {
                             Capsule().fill(link.isDegradedUSB2 ? Color.orange.opacity(0.14) : Color.secondary.opacity(0.12))
                         )
                         .lineLimit(1)
+                        .help(link.hubTooltip ?? link.badgeText)
                 }
 
                 Spacer(minLength: 4)
@@ -192,6 +194,18 @@ struct ActiveCheckCardView: View {
             }
 
             // Expandable live system log drawer
+            if let hubReport,
+               hubReport.overallSeverity == .critical || hubReport.attachedWholeDiskBSDNames.count >= 2 {
+                let isCritical = hubReport.overallSeverity == .critical
+                let message = isCritical
+                    ? "Hub bus faults on \(hubReport.macPortLabel ?? hubReport.displayName): \(hubReport.totalFaults.compactSummary)"
+                    : "Shared hub \(hubReport.macPortLabel ?? hubReport.displayName) (\(hubReport.attachedWholeDiskBSDNames.count) drives) — do not unplug hub"
+                Label(message, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption2)
+                    .foregroundStyle(isCritical ? .red : .orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             AccordionRowButton(
                 title: "System Log",
                 isExpanded: $showLogs,
