@@ -8,9 +8,7 @@
 
 Zero-sudo macOS menu bar utility that surfaces silent background `fsck` repairs, IOKit storage errors, and USB hub bottlenecks before you unplug a drive mid-check.
 
-<!-- Add a side-by-side screenshot of an active fsck scan + USB hub routing tree at docs/screenshot.png and uncomment:
-![MountWatch menu bar popover](docs/screenshot.png)
--->
+![MountWatch menu bar popover showing active fsck hardware error telemetry alongside the USB hub routing tree](docs/screenshot.png)
 
 ---
 
