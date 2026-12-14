@@ -7,13 +7,65 @@ struct PopoverRootView: View {
     @State private var expandedLogDisks: Set<String> = []
     @State private var refreshRotation: Double = 0
     @State private var pendingReadOnlyMountVolume: DiskVolumeInfo?
+    @State private var middleContentHeight: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openWindow) private var openWindow
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            headerView
+    private var maxMiddleContentHeight: CGFloat {
+        let visibleHeight = NSScreen.main?.visibleFrame.height ?? 900
+        return min(560, max(320, visibleHeight - 240))
+    }
 
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            headerView
+                .padding(.horizontal, 14)
+                .padding(.top, 14)
+
+            ScrollView(.vertical) {
+                middleSectionsView
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { newHeight in
+                        if abs(newHeight - middleContentHeight) > 0.5 {
+                            middleContentHeight = newHeight
+                        }
+                    }
+            }
+            .scrollIndicators(.automatic)
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: middleContentHeight > 0 ? min(middleContentHeight, maxMiddleContentHeight) : nil)
+            .frame(maxHeight: maxMiddleContentHeight)
+
+            Divider()
+                .padding(.horizontal, 14)
+
+            footerView
+                .padding(.horizontal, 14)
+                .padding(.bottom, 12)
+        }
+        .frame(width: 376)
+        .fixedSize(horizontal: false, vertical: true)
+        .alert(
+            "Mount \(pendingReadOnlyMountVolume?.displayName ?? "Volume") Read-Only?",
+            isPresented: Binding(
+                get: { pendingReadOnlyMountVolume != nil },
+                set: { if !$0 { pendingReadOnlyMountVolume = nil } }
+            ),
+            presenting: pendingReadOnlyMountVolume
+        ) { volume in
+            Button("Mount Read-Only") {
+                pendingReadOnlyMountVolume = nil
+                store.mountReadOnly(volume)
+            }
+            Button("Cancel", role: .cancel) {
+                pendingReadOnlyMountVolume = nil
+            }
+        } message: { volume in
+            Text("MountWatch will run diskutil mount readOnly on /dev/\(volume.bsdName) and check for any active fsck pass on /dev/\(volume.wholeDiskBSDName) first. If macOS is still holding or repairing the volume, wait until the check finishes before forcing a mount.")
+        }
+    }
+
+    private var middleSectionsView: some View {
+        VStack(alignment: .leading, spacing: 12) {
             if !store.activeSessions.isEmpty {
                 ForEach(store.activeSessions) { session in
                     let matchedHub = store.hubReport(forWholeDisk: session.wholeDiskBSDName)
@@ -70,31 +122,9 @@ struct PopoverRootView: View {
             }
 
             settingsAccordionSection
-
-            Divider()
-            footerView
         }
-        .padding(14)
-        .frame(width: 376)
-        .fixedSize(horizontal: false, vertical: true)
-        .alert(
-            "Mount \(pendingReadOnlyMountVolume?.displayName ?? "Volume") Read-Only?",
-            isPresented: Binding(
-                get: { pendingReadOnlyMountVolume != nil },
-                set: { if !$0 { pendingReadOnlyMountVolume = nil } }
-            ),
-            presenting: pendingReadOnlyMountVolume
-        ) { volume in
-            Button("Mount Read-Only") {
-                pendingReadOnlyMountVolume = nil
-                store.mountReadOnly(volume)
-            }
-            Button("Cancel", role: .cancel) {
-                pendingReadOnlyMountVolume = nil
-            }
-        } message: { volume in
-            Text("MountWatch will run diskutil mount readOnly on /dev/\(volume.bsdName) and check for any active fsck pass on /dev/\(volume.wholeDiskBSDName) first. If macOS is still holding or repairing the volume, wait until the check finishes before forcing a mount.")
-        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 2)
     }
 
     private func openAdvancedSettings() {
