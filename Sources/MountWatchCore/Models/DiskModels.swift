@@ -78,6 +78,8 @@ public struct DiskVolumeInfo: Identifiable, Sendable, Equatable {
     public let isWritable: Bool
     public let protocolName: String?
     public let isBrowsable: Bool
+    public let mediaContent: String?
+    public let isLeaf: Bool
 
     public init(
         bsdName: String,
@@ -94,7 +96,9 @@ public struct DiskVolumeInfo: Identifiable, Sendable, Equatable {
         isWholeDisk: Bool,
         isWritable: Bool,
         protocolName: String? = nil,
-        isBrowsable: Bool = true
+        isBrowsable: Bool = true,
+        mediaContent: String? = nil,
+        isLeaf: Bool = true
     ) {
         self.bsdName = bsdName
         self.wholeDiskBSDName = wholeDiskBSDName
@@ -111,6 +115,8 @@ public struct DiskVolumeInfo: Identifiable, Sendable, Equatable {
         self.isWritable = isWritable
         self.protocolName = protocolName
         self.isBrowsable = isBrowsable
+        self.mediaContent = mediaContent
+        self.isLeaf = isLeaf
     }
 
     public var displayName: String {
@@ -139,8 +145,36 @@ public struct DiskVolumeInfo: Identifiable, Sendable, Equatable {
         volumePath != nil
     }
 
+    private static let nonMountableMediaContents: Set<String> = [
+        "guid_partition_scheme",
+        "fdisk_partition_scheme",
+        "apple_partition_scheme",
+        "apple_partition_map",
+        "apple_apfs",
+        "7c3457ef-0000-11aa-aa11-00306543ecac",
+        "ef57347c-0000-11aa-aa11-00306543ecac",
+        "c12a7328-f81f-11d2-ba4b-00a0c93ec93b",
+        "efi",
+        "e3c9e316-0b5c-4db8-817d-f92df00215ae",
+        "apple_boot",
+        "426f6f74-0000-11aa-aa11-00306543ecac",
+        "52637672-7900-11aa-aa11-00306543ecac",
+        "69646961-6700-11aa-aa11-00306543ecac",
+    ]
+
+    public var isNonMountableContainerOrScheme: Bool {
+        if !isLeaf || (isWholeDisk && !isMountable) {
+            return true
+        }
+        if let content = mediaContent?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+           Self.nonMountableMediaContents.contains(content) {
+            return true
+        }
+        return false
+    }
+
     public var isExternalUnmountedPartition: Bool {
-        !isInternal && !isWholeDisk && isMountable && !isMounted
+        !isInternal && !isWholeDisk && !isNonMountableContainerOrScheme && isLeaf && isMountable && !isMounted
     }
 
     public var isNonJournaled: Bool {
@@ -149,8 +183,8 @@ public struct DiskVolumeInfo: Identifiable, Sendable, Equatable {
     }
 
     public var isVirtualDiskImage: Bool {
-        deviceModel?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "disk image"
-            || protocolName?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "disk image"
+        (deviceModel ?? "").localizedCaseInsensitiveContains("disk image")
+            || (protocolName ?? "").localizedCaseInsensitiveContains("disk image")
     }
 
     public var isSystemHiddenMount: Bool {
@@ -167,7 +201,7 @@ public struct DiskVolumeInfo: Identifiable, Sendable, Equatable {
     }
 
     public var isUserExternalVolume: Bool {
-        !isInternal && !isVirtualDiskImage && !isSystemHiddenMount
+        !isInternal && !isVirtualDiskImage && !isSystemHiddenMount && !isNonMountableContainerOrScheme
     }
 }
 
@@ -718,5 +752,37 @@ public enum MountWatchFormatters {
         let digits = afterDisk.prefix { $0.isNumber }
         guard !digits.isEmpty else { return cleaned }
         return "disk" + digits
+    }
+}
+
+public enum DiskUtilMessageFormatter: Sendable {
+    private static let ignoredHintPrefixes = [
+        "see \"diskutil",
+        "if it has a partitioning scheme",
+        "use \"diskutil",
+        "try \"diskutil",
+        "you may want to",
+        "note:",
+    ]
+
+    public static func conciseError(from raw: String) -> String {
+        let lines = raw
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+
+        let meaningful = lines.first { line in
+            let lower = line.lowercased()
+            return !ignoredHintPrefixes.contains { lower.hasPrefix($0) }
+        } ?? lines.first ?? raw.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let collapsed = meaningful
+            .split(whereSeparator: { $0.isWhitespace })
+            .joined(separator: " ")
+
+        if collapsed.count > 180 {
+            return String(collapsed.prefix(179)) + "…"
+        }
+        return collapsed
     }
 }

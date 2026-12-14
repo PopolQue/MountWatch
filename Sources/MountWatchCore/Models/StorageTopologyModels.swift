@@ -77,10 +77,11 @@ public enum StorageTopologyTreeBuilder: Sendable {
         var fallbackWholeDiskByDisk: [String: DiskVolumeInfo] = [:]
 
         for volume in externalVolumes {
+            guard !volume.isNonMountableContainerOrScheme else { continue }
             let whole = MountWatchFormatters.extractWholeDiskBSDName(from: volume.wholeDiskBSDName)
             guard !whole.isEmpty else { continue }
             if volume.isWholeDisk {
-                if fallbackWholeDiskByDisk[whole] == nil {
+                if volume.isMountable, fallbackWholeDiskByDisk[whole] == nil {
                     fallbackWholeDiskByDisk[whole] = volume
                 }
             } else {

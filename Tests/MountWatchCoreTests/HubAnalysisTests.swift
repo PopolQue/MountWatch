@@ -793,4 +793,186 @@ struct HubAnalysisTests {
             Issue.record("Expected direct physicalDisk child")
         }
     }
+
+    @Test("APFS physical stores, containers, whole-disk schemes, and EFI partitions are filtered out")
+    func apfsPhysicalStoresContainersAndVirtualSchemesAreFilteredOut() {
+        let scanner = HubTestScanner()
+        let catalog = HubTestCatalog()
+        let stats = HubTestStatsReader()
+        let sleep = HubTestSleepPreventer()
+
+        let backingWhole = DiskVolumeInfo(
+            bsdName: "disk5",
+            wholeDiskBSDName: "disk5",
+            volumeName: nil,
+            deviceVendor: "Apple",
+            deviceModel: "Disk Image",
+            mediaSizeBytes: 9_120_000_000,
+            filesystemKind: nil,
+            volumePath: nil,
+            volumeUUID: nil,
+            isInternal: false,
+            isMountable: false,
+            isWholeDisk: true,
+            isWritable: false,
+            protocolName: "Disk Image",
+            isBrowsable: false,
+            mediaContent: "GUID_partition_scheme",
+            isLeaf: false
+        )
+        let apfsPhysicalStore = DiskVolumeInfo(
+            bsdName: "disk5s1",
+            wholeDiskBSDName: "disk5",
+            volumeName: nil,
+            deviceVendor: "Apple",
+            deviceModel: "Disk Image",
+            mediaSizeBytes: 9_120_000_000,
+            filesystemKind: nil,
+            volumePath: nil,
+            volumeUUID: nil,
+            isInternal: false,
+            isMountable: true,
+            isWholeDisk: false,
+            isWritable: false,
+            protocolName: "Disk Image",
+            isBrowsable: false,
+            mediaContent: "7C3457EF-0000-11AA-AA11-00306543ECAC",
+            isLeaf: false
+        )
+        let apfsContainer = DiskVolumeInfo(
+            bsdName: "disk6",
+            wholeDiskBSDName: "disk6",
+            volumeName: nil,
+            deviceVendor: "Apple",
+            deviceModel: "Disk Image",
+            mediaSizeBytes: 9_120_000_000,
+            filesystemKind: nil,
+            volumePath: nil,
+            volumeUUID: nil,
+            isInternal: false,
+            isMountable: false,
+            isWholeDisk: true,
+            isWritable: false,
+            protocolName: "Disk Image",
+            isBrowsable: false,
+            mediaContent: "EF57347C-0000-11AA-AA11-00306543ECAC",
+            isLeaf: false
+        )
+        let simulatorVolume = DiskVolumeInfo(
+            bsdName: "disk6s1",
+            wholeDiskBSDName: "disk6",
+            volumeName: "iOS 18.4 Simulator",
+            deviceVendor: "Apple",
+            deviceModel: "Disk Image",
+            mediaSizeBytes: 8_800_000_000,
+            filesystemKind: "apfs",
+            volumePath: URL(fileURLWithPath: "/Library/Developer/CoreSimulator/Volumes/iOS_22E238"),
+            volumeUUID: nil,
+            isInternal: false,
+            isMountable: true,
+            isWholeDisk: false,
+            isWritable: false,
+            protocolName: "Disk Image",
+            isBrowsable: true,
+            mediaContent: "41504653-0000-11AA-AA11-00306543ECAC",
+            isLeaf: true
+        )
+        let efiSlice = DiskVolumeInfo(
+            bsdName: "disk4s1",
+            wholeDiskBSDName: "disk4",
+            volumeName: "EFI",
+            deviceVendor: "SanDisk",
+            deviceModel: "Extreme",
+            mediaSizeBytes: 209_715_200,
+            filesystemKind: "msdos",
+            volumePath: nil,
+            volumeUUID: nil,
+            isInternal: false,
+            isMountable: true,
+            isWholeDisk: false,
+            isWritable: true,
+            protocolName: "USB",
+            isBrowsable: false,
+            mediaContent: "C12A7328-F81F-11D2-BA4B-00A0C93EC93B",
+            isLeaf: true
+        )
+
+        #expect(backingWhole.isNonMountableContainerOrScheme == true)
+        #expect(apfsPhysicalStore.isNonMountableContainerOrScheme == true)
+        #expect(apfsContainer.isNonMountableContainerOrScheme == true)
+        #expect(efiSlice.isNonMountableContainerOrScheme == true)
+
+        catalog.volumes = [backingWhole, apfsPhysicalStore, apfsContainer, simulatorVolume, efiSlice]
+
+        let coordinator = CheckCoordinator(
+            processScanner: scanner,
+            diskCatalog: catalog,
+            statsReader: stats,
+            sleepPreventer: sleep
+        )
+        var settings = MountWatchSettings.defaultValue
+        settings.includeMountedDiskImages = true
+        coordinator.applySettings(settings)
+
+        let tick = coordinator.tick()
+        #expect(tick.externalVolumes.isEmpty)
+
+        let tree = StorageTopologyTreeBuilder.buildTree(
+            hubReports: [],
+            externalVolumes: [backingWhole, apfsPhysicalStore, apfsContainer, efiSlice],
+            diskStats: [:],
+            diskLinks: [:],
+            activeSessions: []
+        )
+        #expect(tree.isEmpty)
+    }
+
+    @Test("Real dirty unmounted exFAT leaf remains visible and mountable read-only")
+    func realDirtyUnmountedExFATLeafRemainsVisibleAndMountable() {
+        let dirtyExFAT = DiskVolumeInfo(
+            bsdName: "disk4s1",
+            wholeDiskBSDName: "disk4",
+            volumeName: "LaCie",
+            deviceVendor: "LaCie",
+            deviceModel: "Rugged USB-C",
+            mediaSizeBytes: 2_000_000_000_000,
+            filesystemKind: "exfat",
+            volumePath: nil,
+            volumeUUID: "1D82CE02-3E17-34F0-8FA3-48549D6A6E10",
+            isInternal: false,
+            isMountable: true,
+            isWholeDisk: false,
+            isWritable: true,
+            protocolName: "USB",
+            isBrowsable: true,
+            mediaContent: "Windows_NTFS",
+            isLeaf: true
+        )
+
+        #expect(dirtyExFAT.isNonMountableContainerOrScheme == false)
+        #expect(dirtyExFAT.isExternalUnmountedPartition == true)
+
+        let scanner = HubTestScanner()
+        let catalog = HubTestCatalog()
+        catalog.volumes = [dirtyExFAT]
+        let coordinator = CheckCoordinator(
+            processScanner: scanner,
+            diskCatalog: catalog,
+            statsReader: HubTestStatsReader(),
+            sleepPreventer: HubTestSleepPreventer()
+        )
+        let tick = coordinator.tick()
+        #expect(tick.externalVolumes.count == 1)
+        #expect(tick.externalVolumes[0].bsdName == "disk4s1")
+    }
+
+    @Test("DiskUtilMessageFormatter strips verbose CLI hints from diskutil errors")
+    func diskUtilMessageFormatterStripsVerboseCLITips() {
+        let raw = """
+        Volume on disk5 failed to mount
+        If it has a partitioning scheme, use "diskutil mountDisk"
+        See "diskutil apfs list" for APFS containers.
+        """
+        #expect(DiskUtilMessageFormatter.conciseError(from: raw) == "Volume on disk5 failed to mount")
+    }
 }

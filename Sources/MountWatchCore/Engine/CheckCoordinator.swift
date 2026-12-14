@@ -125,7 +125,7 @@ public final class CheckCoordinator: @unchecked Sendable {
     public func tick(now: Date = Date()) -> TickResult {
         let volumes = diskCatalog.currentVolumes()
         let externalVolumes = volumes.filter { volume in
-            guard !volume.isInternal, !volume.isSystemHiddenMount else { return false }
+            guard !volume.isInternal, !volume.isSystemHiddenMount, !volume.isNonMountableContainerOrScheme else { return false }
             if volume.isVirtualDiskImage && !includeMountedDiskImages { return false }
             return !isIgnored(volume)
         }
@@ -307,7 +307,7 @@ public final class CheckCoordinator: @unchecked Sendable {
             let stillPresentAndMounted = currentVolumeByBSD[bsdName]?.isMounted == true
             if stillPresentAndMounted { continue }
 
-            let wholeDiskStillPresent = externalVolumes.contains {
+            let wholeDiskStillPresent = volumes.contains {
                 $0.bsdName == prevVolume.wholeDiskBSDName || $0.wholeDiskBSDName == prevVolume.wholeDiskBSDName
             }
             if wholeDiskStillPresent && currentVolumeByBSD[bsdName] != nil {

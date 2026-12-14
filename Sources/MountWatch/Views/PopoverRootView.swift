@@ -32,6 +32,11 @@ struct PopoverRootView: View {
                 .padding(.horizontal, 14)
                 .padding(.top, 14)
 
+            if store.activeSessions.isEmpty {
+                compactIdleStatusBar
+                    .padding(.horizontal, 14)
+            }
+
             ScrollView(.vertical) {
                 middleSectionsView
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { newHeight in
@@ -111,8 +116,6 @@ struct PopoverRootView: View {
                             : nil
                     )
                 }
-            } else {
-                idleBannerView
             }
 
             if !store.mountedExternalVolumes.isEmpty
@@ -243,23 +246,23 @@ struct PopoverRootView: View {
         return "Watching for background fsck checks"
     }
 
-    private var idleBannerView: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "checkmark.circle.fill")
-                .font(.title3)
-                .foregroundStyle(.green)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("No background fsck running")
-                    .font(.subheadline.weight(.medium))
-                Text("MountWatch automatically surfaces silent pre-mount repairs when you plug in an external drive.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 0)
+    private var compactIdleStatusBar: some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(.green)
+                .frame(width: 6, height: 6)
+            Text("No background fsck running")
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(.primary)
+            Spacer(minLength: 4)
+            Text("Watching external drives")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
         }
-        .padding(10)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
         .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
                 .fill(.quaternary.opacity(0.35))
         )
     }

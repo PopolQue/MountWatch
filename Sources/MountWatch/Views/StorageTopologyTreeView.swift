@@ -173,7 +173,13 @@ struct StorageTopologyTreeView: View {
                     }
                 }
             }
+            .padding(.leading, node.children.isEmpty ? 0 : 14)
             .padding(.bottom, 2)
+            .background(alignment: .leading) {
+                if !node.children.isEmpty {
+                    SignalRootAnchor(pipeStyle: node.pipeStyle, pulsePhase: pulsePhase)
+                }
+            }
 
         case .hubEnclosure(let report):
             let showFindings = expandedHubFindingIDs.contains(report.id)
@@ -555,19 +561,21 @@ struct StorageTopologyTreeView: View {
                 }
             } else {
                 HStack(spacing: 4) {
-                    Button {
-                        onRequestReadOnlyMount(volume)
-                    } label: {
-                        if isMounting {
-                            ProgressView().controlSize(.mini)
-                        } else {
-                            Text("Mount RO")
+                    if volume.isExternalUnmountedPartition {
+                        Button {
+                            onRequestReadOnlyMount(volume)
+                        } label: {
+                            if isMounting {
+                                ProgressView().controlSize(.mini)
+                            } else {
+                                Text("Mount RO")
+                            }
                         }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.mini)
+                        .disabled(isMounting || blockingFsck != nil)
+                        .help(blockingFsck != nil ? "Wait for active fsck to finish before mounting" : "Mount \(volume.displayName) read-only")
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.mini)
-                    .disabled(isMounting || blockingFsck != nil)
-                    .help(blockingFsck != nil ? "Wait for active fsck to finish before mounting" : "Mount \(volume.displayName) read-only")
 
                     Button(showLog ? "Hide Log" : "Log") {
                         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
@@ -643,7 +651,7 @@ struct StorageTopologyTreeView: View {
                         .controlSize(.mini)
                         .disabled(isEjecting)
                     }
-                } else {
+                } else if volume.isExternalUnmountedPartition {
                     Button {
                         onRequestReadOnlyMount(volume)
                     } label: {
@@ -753,6 +761,67 @@ struct StorageTopologyTreeView: View {
     }
 }
 
+private struct SignalRootAnchor: View {
+    let pipeStyle: SignalPipeStyle
+    let pulsePhase: Bool
+
+    private let colWidth: CGFloat = 14
+    private let dotCenterY: CGFloat = 9
+
+    var body: some View {
+        GeometryReader { geo in
+            let h = geo.size.height
+            let cx = colWidth * 0.5
+            let color = SignalPipePalette.color(for: pipeStyle, pulsePhase: pulsePhase)
+
+            Path { path in
+                path.move(to: CGPoint(x: cx, y: dotCenterY))
+                path.addLine(to: CGPoint(x: cx, y: h))
+            }
+            .stroke(
+                color,
+                style: StrokeStyle(lineWidth: SignalPipePalette.width(for: pipeStyle), lineCap: .round)
+            )
+
+            Circle()
+                .fill(color)
+                .frame(width: 5, height: 5)
+                .position(x: cx, y: dotCenterY)
+        }
+        .frame(width: colWidth)
+    }
+}
+
+private enum SignalPipePalette {
+    static func color(for style: SignalPipeStyle, pulsePhase: Bool) -> Color {
+        switch style {
+        case .muted:
+            return Color.secondary.opacity(0.35)
+        case .highSpeed:
+            return Color.cyan.opacity(0.85)
+        case .bottleneck:
+            return Color.orange.opacity(0.92)
+        case .activeScan:
+            return Color.accentColor.opacity(pulsePhase ? 1.0 : 0.35)
+        case .fault:
+            return Color.red.opacity(0.95)
+        }
+    }
+
+    static func width(for style: SignalPipeStyle) -> CGFloat {
+        switch style {
+        case .muted:
+            return 1.0
+        case .bottleneck:
+            return 1.5
+        case .highSpeed:
+            return 1.75
+        case .activeScan, .fault:
+            return 2.0
+        }
+    }
+}
+
 private struct SignalPipeGutter: View {
     let depth: Int
     let ancestorPipes: [SignalPipeStyle?]
@@ -815,30 +884,10 @@ private struct SignalPipeGutter: View {
     }
 
     private func pipeColor(for style: SignalPipeStyle) -> Color {
-        switch style {
-        case .muted:
-            return Color.secondary.opacity(0.35)
-        case .highSpeed:
-            return Color.cyan.opacity(0.85)
-        case .bottleneck:
-            return Color.orange.opacity(0.92)
-        case .activeScan:
-            return Color.accentColor.opacity(pulsePhase ? 1.0 : 0.35)
-        case .fault:
-            return Color.red.opacity(0.95)
-        }
+        SignalPipePalette.color(for: style, pulsePhase: pulsePhase)
     }
 
     private func pipeWidth(for style: SignalPipeStyle) -> CGFloat {
-        switch style {
-        case .muted:
-            return 1.0
-        case .bottleneck:
-            return 1.5
-        case .highSpeed:
-            return 1.75
-        case .activeScan, .fault:
-            return 2.0
-        }
+        SignalPipePalette.width(for: style)
     }
 }

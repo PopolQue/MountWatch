@@ -111,6 +111,8 @@ public final class DiskArbitrationMonitor: DiskCatalogProviding, @unchecked Send
         let isWholeDisk = (description[kDADiskDescriptionMediaWholeKey as String] as? NSNumber)?.boolValue ?? false
         let isWritable = (description[kDADiskDescriptionMediaWritableKey as String] as? NSNumber)?.boolValue ?? false
         let protocolName = description[kDADiskDescriptionDeviceProtocolKey as String] as? String
+        let mediaContent = description[kDADiskDescriptionMediaContentKey as String] as? String
+        let isLeaf = (description[kDADiskDescriptionMediaLeafKey as String] as? NSNumber)?.boolValue ?? !isWholeDisk
 
         var isBrowsable = true
         if let volumePath {
@@ -143,7 +145,9 @@ public final class DiskArbitrationMonitor: DiskCatalogProviding, @unchecked Send
             isWholeDisk: isWholeDisk,
             isWritable: isWritable,
             protocolName: protocolName,
-            isBrowsable: isBrowsable
+            isBrowsable: isBrowsable,
+            mediaContent: mediaContent,
+            isLeaf: isLeaf
         )
 
         let callback: (@Sendable () -> Void)? = lock.withLock {

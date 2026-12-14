@@ -65,7 +65,8 @@ final class DiskActionService: Sendable {
                 if process.terminationStatus == 0 {
                     continuation.resume(returning: .mounted(message: outText.isEmpty ? "Mounted read-only" : outText))
                 } else {
-                    let msg = errText.isEmpty ? (outText.isEmpty ? "diskutil exited with \(process.terminationStatus)" : outText) : errText
+                    let raw = errText.isEmpty ? (outText.isEmpty ? "diskutil exited with \(process.terminationStatus)" : outText) : errText
+                    let msg = DiskUtilMessageFormatter.conciseError(from: raw)
                     continuation.resume(returning: .failed(message: msg))
                 }
             }
