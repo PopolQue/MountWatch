@@ -4,11 +4,13 @@ import SwiftUI
 struct SystemLogDrawerView: View {
     let entries: [SystemLogEntry]
     let isLoading: Bool
+    let copiedFeedback: Bool
+    let onCopy: () -> Void
     let onRefresh: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack {
+            HStack(spacing: 8) {
                 Text("Recent disk & kernel logs")
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
@@ -16,6 +18,17 @@ struct SystemLogDrawerView: View {
                 if isLoading {
                     ProgressView()
                         .controlSize(.mini)
+                }
+                if !entries.isEmpty {
+                    Button(action: onCopy) {
+                        Label(
+                            copiedFeedback ? "Copied" : "Copy",
+                            systemImage: copiedFeedback ? "checkmark" : "doc.on.doc"
+                        )
+                        .font(.caption2)
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Copy logs to clipboard")
                 }
                 Button(action: onRefresh) {
                     Image(systemName: "arrow.clockwise")
@@ -33,9 +46,18 @@ struct SystemLogDrawerView: View {
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 4) {
-                        ForEach(entries) { entry in
-                            VStack(alignment: .leading, spacing: 1) {
-                                HStack(spacing: 4) {
+                        ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 5) {
+                                    Text(entry.level == "E" ? "ERR" : "LOG")
+                                        .font(.system(size: 9, weight: .bold))
+                                        .foregroundStyle(entry.level == "E" ? .red : .secondary)
+                                        .padding(.horizontal, 4)
+                                        .padding(.vertical, 1)
+                                        .background(
+                                            Capsule().fill(entry.level == "E" ? Color.red.opacity(0.14) : Color.secondary.opacity(0.14))
+                                        )
+
                                     Text(entry.timestamp)
                                         .foregroundStyle(.tertiary)
                                     Text(entry.process)
@@ -50,16 +72,24 @@ struct SystemLogDrawerView: View {
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                             .padding(.vertical, 2)
+
+                            if index < entries.count - 1 {
+                                Divider().opacity(0.45)
+                            }
                         }
                     }
                 }
-                .frame(maxHeight: 130)
+                .frame(maxHeight: 132)
             }
         }
         .padding(8)
         .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(.quaternary.opacity(0.32))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
         )
     }
 }

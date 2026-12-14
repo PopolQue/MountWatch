@@ -6,7 +6,8 @@ struct ThroughputSparklineView: View {
     let tint: Color
 
     var body: some View {
-        let peak = max(samples.map(\.totalBytesPerSecond).max() ?? 0, 1_000_000)
+        let actualPeak = samples.map(\.totalBytesPerSecond).max() ?? 0
+        let scaleMax = max(actualPeak, 1_000_000)
 
         VStack(alignment: .leading, spacing: 4) {
             HStack {
@@ -14,60 +15,91 @@ struct ThroughputSparklineView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Text("Peak \(MountWatchFormatters.formatSpeed(peak))")
+                Text("Peak \(MountWatchFormatters.formatSpeed(actualPeak))")
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
 
-            Canvas { context, size in
-                guard samples.count >= 2, size.width > 4, size.height > 4 else { return }
+            ZStack {
+                if samples.count < 2 {
+                    Text("Collecting throughput samples…")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                } else {
+                    Canvas { context, size in
+                        guard size.width > 8, size.height > 8 else { return }
 
-                let values = samples.map(\.totalBytesPerSecond)
-                let maxVal = max(values.max() ?? 1, 1_000_000)
-                let stepX = size.width / CGFloat(max(values.count - 1, 1))
+                        // Subtle horizontal midpoint guide
+                        var guidePath = Path()
+                        guidePath.move(to: CGPoint(x: 0, y: size.height * 0.5))
+                        guidePath.addLine(to: CGPoint(x: size.width, y: size.height * 0.5))
+                        context.stroke(
+                            guidePath,
+                            with: .color(Color.primary.opacity(0.08)),
+                            style: StrokeStyle(lineWidth: 0.75, dash: [3, 3])
+                        )
 
-                var linePath = Path()
-                var fillPath = Path()
+                        let values = samples.map(\.totalBytesPerSecond)
+                        let stepX = (size.width - 4) / CGFloat(max(values.count - 1, 1))
+                        let points: [CGPoint] = values.enumerated().map { index, value in
+                            let x = CGFloat(index) * stepX + 2
+                            let normalized = min(max(value / scaleMax, 0), 1)
+                            let y = size.height - CGFloat(normalized) * (size.height - 8) - 4
+                            return CGPoint(x: x, y: y)
+                        }
 
-                for (index, value) in values.enumerated() {
-                    let x = CGFloat(index) * stepX
-                    let normalized = min(max(value / maxVal, 0), 1)
-                    let y = size.height - CGFloat(normalized) * (size.height - 4) - 2
-                    let point = CGPoint(x: x, y: y)
+                        var linePath = Path()
+                        linePath.move(to: points[0])
+                        for i in 1..<points.count {
+                            let prev = points[i - 1]
+                            let curr = points[i]
+                            let mid = CGPoint(x: (prev.x + curr.x) * 0.5, y: (prev.y + curr.y) * 0.5)
+                            linePath.addQuadCurve(to: mid, control: prev)
+                        }
+                        if let last = points.last {
+                            linePath.addLine(to: last)
+                        }
 
-                    if index == 0 {
-                        linePath.move(to: point)
-                        fillPath.move(to: CGPoint(x: x, y: size.height))
-                        fillPath.addLine(to: point)
-                    } else {
-                        linePath.addLine(to: point)
-                        fillPath.addLine(to: point)
-                    }
+                        var fillPath = linePath
+                        if let last = points.last, let first = points.first {
+                            fillPath.addLine(to: CGPoint(x: last.x, y: size.height))
+                            fillPath.addLine(to: CGPoint(x: first.x, y: size.height))
+                            fillPath.closeSubpath()
+                        }
 
-                    if index == values.count - 1 {
-                        fillPath.addLine(to: CGPoint(x: x, y: size.height))
-                        fillPath.closeSubpath()
+                        context.fill(
+                            fillPath,
+                            with: .linearGradient(
+                                Gradient(colors: [tint.opacity(0.24), tint.opacity(0.02)]),
+                                startPoint: CGPoint(x: 0, y: 0),
+                                endPoint: CGPoint(x: 0, y: size.height)
+                            )
+                        )
+                        context.stroke(
+                            linePath,
+                            with: .color(tint),
+                            style: StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round)
+                        )
+
+                        // Live tip dot
+                        if let tip = points.last {
+                            let halo = CGRect(x: tip.x - 4.5, y: tip.y - 4.5, width: 9, height: 9)
+                            let dot = CGRect(x: tip.x - 2, y: tip.y - 2, width: 4, height: 4)
+                            context.fill(Path(ellipseIn: halo), with: .color(tint.opacity(0.25)))
+                            context.fill(Path(ellipseIn: dot), with: .color(tint))
+                        }
                     }
                 }
-
-                context.fill(
-                    fillPath,
-                    with: .linearGradient(
-                        Gradient(colors: [tint.opacity(0.24), tint.opacity(0.02)]),
-                        startPoint: CGPoint(x: 0, y: 0),
-                        endPoint: CGPoint(x: 0, y: size.height)
-                    )
-                )
-                context.stroke(
-                    linePath,
-                    with: .color(tint),
-                    style: StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round)
-                )
             }
-            .frame(height: 36)
+            .frame(height: 38)
+            .frame(maxWidth: .infinity)
             .background(
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(.quaternary.opacity(0.4))
+                    .fill(.quaternary.opacity(0.38))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.5)
             )
         }
     }

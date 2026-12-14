@@ -34,6 +34,7 @@ Users frequently assume the drive is dead and unplug it mid-repair—restarting 
 - **One-Click Safe Read-Only Mount:** Runs `diskutil mount readOnly` directly if a volume finishes checking without mounting.
 - **Sleep Protection & Unexpected Disconnect Alerts:** Automatically prevents idle sleep while `fsck` is running (`IOPMAssertion`) and warns if a mounted external drive vanishes unexpectedly.
 - **Optional Deep S.M.A.R.T.:** Reads drive temperature, power-on hours, and reallocated/pending sectors via `smartctl` when `smartmontools` is installed (`brew install smartmontools`).
+- **4-Tab Advanced Settings (`⌘,`):** Configure poll intervals, stall/grace thresholds, menu bar readout mode (`Speed`, `ETA`, `Elapsed`, `Icon Only`), granular per-event notifications, `.dmg`/ignored-volume filters, learned ETA baselines, and `history.json` export.
 
 ---
 

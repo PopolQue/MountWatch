@@ -8,11 +8,11 @@ struct ActiveCheckCardView: View {
     let logs: [SystemLogEntry]
     let isLoadingLogs: Bool
     let onRefreshLogs: () -> Void
+    let onCopyLogs: () -> Void
     let onCopyDiagnostics: () -> Void
     let onFinishSimulated: ((CheckOutcome) -> Void)?
 
     @State private var showLogs = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var accentColor: Color {
         switch session.health.severity {
@@ -192,36 +192,31 @@ struct ActiveCheckCardView: View {
             }
 
             // Expandable live system log drawer
-            Button {
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
-                    showLogs.toggle()
+            AccordionRowButton(
+                title: "System Log",
+                isExpanded: $showLogs,
+                onToggle: { expanded in
+                    if expanded && logs.isEmpty {
+                        onRefreshLogs()
+                    }
                 }
-                if showLogs && logs.isEmpty {
-                    onRefreshLogs()
+            ) {
+                if !logs.isEmpty {
+                    Text("\(logs.count)")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.tertiary)
                 }
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "chevron.right")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .rotationEffect(.degrees(showLogs ? 90 : 0))
-                        .frame(width: 10)
-                    Text("System Log")
-                        .font(.caption2.weight(.semibold))
-                    Spacer()
-                }
-                .padding(.vertical, 2)
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
 
             if showLogs {
                 SystemLogDrawerView(
                     entries: logs,
                     isLoading: isLoadingLogs,
+                    copiedFeedback: copiedFeedbackID == "log-\(session.partitionBSDName)",
+                    onCopy: onCopyLogs,
                     onRefresh: onRefreshLogs
                 )
-                .transition(.opacity)
+                .transition(.opacity.combined(with: .scale(scale: 0.98)))
             }
 
             if session.isSimulated, let onFinishSimulated {
@@ -279,6 +274,10 @@ struct ActiveCheckCardView: View {
         .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(.quaternary.opacity(0.35))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
         )
     }
 }

@@ -9,6 +9,7 @@ public protocol CheckHistoryStoring: Sendable {
     func removeBaseline(forVolumeKey key: String)
     func clearBaselines()
     func clearRecords()
+    func setMaxRecords(_ limit: Int)
 }
 
 public enum CheckHistoryKeys {
@@ -59,7 +60,7 @@ public final class FileCheckHistoryStore: CheckHistoryStoring, @unchecked Sendab
 
     private let fileURL: URL
     private let lock = NSLock()
-    private let maxRecords: Int
+    private var maxRecords: Int
 
     public init(fileURL: URL? = nil, maxRecords: Int = 50) {
         if let fileURL {
@@ -173,6 +174,18 @@ public final class FileCheckHistoryStore: CheckHistoryStoring, @unchecked Sendab
             var snapshot = readSnapshot()
             snapshot.baselines.removeAll()
             writeSnapshot(snapshot)
+        }
+    }
+
+    public func setMaxRecords(_ limit: Int) {
+        let clamped = min(200, max(10, limit))
+        lock.withLock {
+            maxRecords = clamped
+            var snapshot = readSnapshot()
+            if snapshot.records.count > clamped {
+                snapshot.records.removeLast(snapshot.records.count - clamped)
+                writeSnapshot(snapshot)
+            }
         }
     }
 

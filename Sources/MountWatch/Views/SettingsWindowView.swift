@@ -4,6 +4,7 @@ import SwiftUI
 struct SettingsWindowView: View {
     @Bindable var store: MountWatchStore
     @State private var newIgnoredVolume = ""
+    @State private var showResetConfirmation = false
 
     var body: some View {
         TabView {
@@ -27,12 +28,20 @@ struct SettingsWindowView: View {
                     Label("Drives & Tools", systemImage: "externaldrive.badge.gearshape")
                 }
         }
-        .frame(width: 540, height: 460)
+        .frame(width: 560, height: 480)
+        .alert("Reset All Settings?", isPresented: $showResetConfirmation) {
+            Button("Reset to Defaults", role: .destructive) {
+                store.resetSettingsToDefaults()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This restores all MountWatch preferences to their default values. Your check history and learned drive baselines will be kept.")
+        }
     }
 
     private var generalTab: some View {
         Form {
-            Section("Startup & Menu Bar") {
+            Section {
                 Toggle(
                     "Launch MountWatch at Login",
                     isOn: Binding(
@@ -40,16 +49,17 @@ struct SettingsWindowView: View {
                         set: { store.toggleLaunchAtLogin($0) }
                     )
                 )
-                if let note = store.loginItemNote {
-                    Text(note)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
 
                 Picker("Menu Bar Readout", selection: $store.settings.menuBarReadoutMode) {
                     ForEach(MenuBarReadoutMode.allCases) { mode in
                         Text(mode.displayLabel).tag(mode)
                     }
+                }
+            } header: {
+                Text("Startup & Menu Bar")
+            } footer: {
+                if let note = store.loginItemNote {
+                    Text(note)
                 }
             }
 
@@ -59,26 +69,41 @@ struct SettingsWindowView: View {
                 Toggle("Show \"eject safely\" badge on exFAT / FAT32 volumes", isOn: $store.settings.showNonJournaledReminder)
             }
 
-            Section("Demo / Simulation") {
-                HStack {
+            Section {
+                HStack(spacing: 8) {
                     ForEach(SimulationScenario.allCases) { scenario in
-                        Button(scenario.rawValue) {
+                        Button(shortDemoLabel(for: scenario)) {
                             store.startSimulation(scenario)
                         }
                     }
+                    Spacer()
                     if store.isSimulationActive {
-                        Button("Stop") {
+                        Button("Stop Demo") {
                             store.stopSimulation()
                         }
                     }
                 }
+            } header: {
+                Text("Demo / Simulation")
+            } footer: {
+                Text("Preview active check cards, health warnings, and notifications without a dirty drive.")
             }
 
             Section {
                 HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("MountWatch v\(appVersion)")
+                            .font(.callout.weight(.medium))
+                        Text("MIT License · Zero-sudo DiskArbitration + IOKit")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                     Spacer()
-                    Button("Reset All Settings to Defaults", role: .destructive) {
-                        store.resetSettingsToDefaults()
+                    if let repoURL = URL(string: "https://github.com/PopolQue/MountWatch") {
+                        Link("GitHub", destination: repoURL)
+                    }
+                    Button("Reset Defaults…", role: .destructive) {
+                        showResetConfirmation = true
                     }
                 }
             }
@@ -105,7 +130,7 @@ struct SettingsWindowView: View {
                 }
             }
 
-            Section("Health & Completion Thresholds") {
+            Section {
                 Stepper(
                     value: $store.settings.stallThresholdSeconds,
                     in: 15...300,
@@ -119,10 +144,13 @@ struct SettingsWindowView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                Text("Flags a check as stalled (or metadata-verifying) after this many seconds with zero disk I/O.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            } header: {
+                Text("Stall Detection")
+            } footer: {
+                Text("Flags a check as stalled (or metadata-verifying if CPU is active) after this many seconds with zero disk I/O.")
+            }
 
+            Section {
                 Stepper(
                     value: $store.settings.completionGracePeriodSeconds,
                     in: 2...30,
@@ -136,9 +164,10 @@ struct SettingsWindowView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                Text("Waits this long after fsck exits before reporting that a volume failed to mount.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            } header: {
+                Text("Completion Detection")
+            } footer: {
+                Text("Waits this long after fsck exits before reporting that a volume finished without mounting.")
             }
 
             Section("System Logs") {
@@ -193,18 +222,32 @@ struct SettingsWindowView: View {
 
     private var drivesAndToolsTab: some View {
         Form {
-            Section("Volume Filters") {
+            Section {
                 Toggle("Show mounted .dmg Disk Images", isOn: $store.settings.includeMountedDiskImages)
-                Text("macOS hidden system mounts and CoreSimulator runtime images are always excluded.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
 
                 HStack {
-                    TextField("Ignore volume name, UUID, or BSD name (e.g. TimeMachine)", text: $newIgnoredVolume)
+                    TextField("Ignore volume name, UUID, or BSD name", text: $newIgnoredVolume)
                         .textFieldStyle(.roundedBorder)
                         .onSubmit(addIgnored)
                     Button("Add", action: addIgnored)
                         .disabled(newIgnoredVolume.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+
+                let quickIgnoreCandidates = store.mountedExternalVolumes.filter {
+                    !store.settings.isVolumeIgnored($0)
+                }
+                if !quickIgnoreCandidates.isEmpty {
+                    HStack(spacing: 6) {
+                        Text("Connected:")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        ForEach(quickIgnoreCandidates.prefix(3)) { volume in
+                            Button("+ Ignore \(volume.displayName)") {
+                                store.addIgnoredVolume(volume.displayName)
+                            }
+                            .controlSize(.small)
+                        }
+                    }
                 }
 
                 if !store.settings.ignoredVolumeIdentifiers.isEmpty {
@@ -221,6 +264,10 @@ struct SettingsWindowView: View {
                         }
                     }
                 }
+            } header: {
+                Text("Volume Filters")
+            } footer: {
+                Text("macOS hidden system mounts and CoreSimulator runtime images are always excluded.")
             }
 
             Section("Learned ETA Baselines") {
@@ -260,17 +307,37 @@ struct SettingsWindowView: View {
             }
 
             Section("S.M.A.R.T. & History Data") {
-                TextField("Custom smartctl path (blank = auto-detect)", text: $store.settings.customSmartCtlPath)
-                    .textFieldStyle(.roundedBorder)
+                HStack {
+                    TextField("Custom smartctl path (blank = auto-detect)", text: $store.settings.customSmartCtlPath)
+                        .textFieldStyle(.roundedBorder)
+                    Button("Browse…") {
+                        store.browseForSmartCtlPath()
+                    }
+                }
 
                 if let resolved = store.resolvedSmartCtlPath() {
                     Label("Detected: \(resolved)", systemImage: "checkmark.circle.fill")
                         .font(.caption)
                         .foregroundStyle(.green)
                 } else {
-                    Label("smartctl not found (install via: brew install smartmontools)", systemImage: "info.circle")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    HStack {
+                        Label("smartctl not found", systemImage: "info.circle")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        let brewID = "settings-brew-smart"
+                        Button(store.copiedFeedbackID == brewID ? "Copied" : "Copy brew install smartmontools") {
+                            store.copyToClipboard("brew install smartmontools", feedbackID: brewID)
+                        }
+                        .controlSize(.small)
+                    }
+                }
+
+                Picker("History Retention", selection: $store.settings.historyRetentionLimit) {
+                    Text("25 checks").tag(25)
+                    Text("50 checks (Default)").tag(50)
+                    Text("100 checks").tag(100)
+                    Text("200 checks").tag(200)
                 }
 
                 HStack {
@@ -284,6 +351,21 @@ struct SettingsWindowView: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    private var appVersion: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.2.0"
+    }
+
+    private func shortDemoLabel(for scenario: SimulationScenario) -> String {
+        switch scenario {
+        case .healthyExFAT:
+            return "Healthy"
+        case .hardwareErrors:
+            return "Read Errors"
+        case .stalledIO:
+            return "Stalled"
+        }
     }
 
     private func addIgnored() {

@@ -71,21 +71,30 @@ struct SettingsSectionView: View {
             }
             Divider()
 
-            HStack {
-                Button("Advanced Settings…") {
-                    openWindow(id: "settings")
-                    NSApplication.shared.activate()
+            Button {
+                openWindow(id: "settings")
+                NSApplication.shared.activate()
+            } label: {
+                HStack {
+                    Label("Advanced Settings…", systemImage: "gearshape")
+                    Spacer()
+                    Text("⌘,")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.tertiary)
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
-
-                Spacer()
+                .frame(maxWidth: .infinity)
             }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
         }
         .padding(10)
         .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(.quaternary.opacity(0.3))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
         )
     }
 

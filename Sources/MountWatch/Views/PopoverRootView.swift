@@ -5,6 +5,7 @@ struct PopoverRootView: View {
     @Bindable var store: MountWatchStore
     @State private var showSettings = false
     @State private var expandedLogDisks: Set<String> = []
+    @State private var refreshRotation: Double = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openWindow) private var openWindow
 
@@ -26,6 +27,9 @@ struct PopoverRootView: View {
                                 wholeDiskBSDName: session.wholeDiskBSDName,
                                 isSimulated: session.isSimulated
                             )
+                        },
+                        onCopyLogs: {
+                            store.copyLogs(for: session.partitionBSDName)
                         },
                         onCopyDiagnostics: {
                             store.copyToClipboard(
@@ -60,55 +64,58 @@ struct PopoverRootView: View {
             footerView
         }
         .padding(14)
-        .frame(width: 368)
+        .frame(width: 376)
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func toggleSettings() {
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
-            showSettings.toggle()
-        }
+    private func openAdvancedSettings() {
+        openWindow(id: "settings")
+        NSApplication.shared.activate()
     }
 
     private var settingsAccordionSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Button(action: toggleSettings) {
-                HStack(spacing: 6) {
-                    Image(systemName: "chevron.right")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .rotationEffect(.degrees(showSettings ? 90 : 0))
-                        .frame(width: 12)
-
-                    Text("Settings & Simulation")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.primary)
-
-                    Spacer()
-
-                    if store.isSimulationActive {
-                        Text("Demo Active")
-                            .font(.caption2.weight(.medium))
-                            .foregroundStyle(.purple)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Capsule().fill(.purple.opacity(0.14)))
-                    } else {
-                        Text("Demo")
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
-                    }
+            AccordionRowButton(
+                title: "Quick Settings & Demo",
+                isExpanded: $showSettings,
+                onToggle: nil
+            ) {
+                if store.isSimulationActive {
+                    Text("Demo Active")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.purple)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(.purple.opacity(0.14)))
+                } else {
+                    Text("Demo")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
                 }
-                .padding(.vertical, 4)
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
 
             if showSettings {
                 SettingsSectionView(store: store)
-                    .transition(.opacity)
+                    .transition(.opacity.combined(with: .scale(scale: 0.98)))
             }
         }
+    }
+
+    private var statusDotColor: Color {
+        if let primary = store.primarySession {
+            switch primary.health.severity {
+            case .ok:
+                return .accentColor
+            case .caution:
+                return .orange
+            case .critical:
+                return .red
+            }
+        }
+        if !store.unmountedExternalVolumes.isEmpty {
+            return .orange
+        }
+        return .green
     }
 
     private var headerView: some View {
@@ -118,30 +125,43 @@ struct PopoverRootView: View {
                     .font(.title3)
                     .foregroundStyle(store.activeSessions.isEmpty ? Color.secondary : Color.accentColor)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("MountWatch")
-                        .font(.headline)
+                    HStack(spacing: 5) {
+                        Text("MountWatch")
+                            .font(.headline)
+                        Circle()
+                            .fill(statusDotColor)
+                            .frame(width: 6, height: 6)
+                    }
                     Text(statusSubtitle)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
             }
             Spacer()
-            HStack(spacing: 10) {
-                Button(action: toggleSettings) {
-                    Image(systemName: showSettings ? "gearshape.fill" : "gearshape")
+            HStack(spacing: 4) {
+                Button(action: openAdvancedSettings) {
+                    Image(systemName: "gearshape")
                         .font(.caption)
                 }
-                .buttonStyle(.borderless)
-                .help("Toggle Settings & Simulation")
+                .buttonStyle(HoverIconButtonStyle())
+                .keyboardShortcut(",", modifiers: .command)
+                .help("Open Settings (⌘,)")
 
                 Button {
+                    if !reduceMotion {
+                        withAnimation(.easeOut(duration: 0.3)) {
+                            refreshRotation += 360
+                        }
+                    }
                     store.refreshNow()
                 } label: {
                     Image(systemName: "arrow.clockwise")
                         .font(.caption)
+                        .rotationEffect(.degrees(refreshRotation))
                 }
-                .buttonStyle(.borderless)
-                .help("Refresh disk and fsck state")
+                .buttonStyle(HoverIconButtonStyle())
+                .keyboardShortcut("r", modifiers: .command)
+                .help("Refresh disk and fsck state (⌘R)")
             }
         }
     }
@@ -228,56 +248,68 @@ struct PopoverRootView: View {
                             .foregroundStyle(.secondary)
                     }
 
-                    HStack(spacing: 6) {
-                        Button {
-                            store.mountReadOnly(volume)
-                        } label: {
-                            if isMounting {
-                                ProgressView().controlSize(.mini)
-                            } else {
-                                Text("Mount Read-Only")
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack(spacing: 6) {
+                            Button {
+                                store.mountReadOnly(volume)
+                            } label: {
+                                if isMounting {
+                                    ProgressView().controlSize(.mini)
+                                } else {
+                                    Label("Mount Read-Only", systemImage: "lock.open")
+                                }
                             }
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.mini)
-                        .disabled(isMounting)
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.mini)
+                            .disabled(isMounting)
 
-                        let cmdID = "ro-\(volume.bsdName)"
-                        Button(store.copiedFeedbackID == cmdID ? "Copied" : "Copy Cmd") {
-                            store.copyToClipboard(
-                                "diskutil mount readOnly /dev/\(volume.bsdName)",
-                                feedbackID: cmdID
-                            )
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.mini)
-
-                        Button(showLog ? "Hide Log" : "Log") {
-                            if showLog {
-                                expandedLogDisks.remove(volume.bsdName)
-                            } else {
-                                expandedLogDisks.insert(volume.bsdName)
-                                store.loadSystemLogs(
-                                    partitionBSDName: volume.bsdName,
-                                    wholeDiskBSDName: volume.wholeDiskBSDName,
-                                    isSimulated: false
+                            let cmdID = "ro-\(volume.bsdName)"
+                            Button(store.copiedFeedbackID == cmdID ? "Copied" : "Copy Cmd") {
+                                store.copyToClipboard(
+                                    "diskutil mount readOnly /dev/\(volume.bsdName)",
+                                    feedbackID: cmdID
                                 )
                             }
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.mini)
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
 
-                        Button("Disk Utility") {
-                            store.openDiskUtility()
+                            Spacer()
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.mini)
+
+                        HStack(spacing: 6) {
+                            Button(showLog ? "Hide Log" : "System Log") {
+                                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+                                    if showLog {
+                                        expandedLogDisks.remove(volume.bsdName)
+                                    } else {
+                                        expandedLogDisks.insert(volume.bsdName)
+                                        store.loadSystemLogs(
+                                            partitionBSDName: volume.bsdName,
+                                            wholeDiskBSDName: volume.wholeDiskBSDName,
+                                            isSimulated: false
+                                        )
+                                    }
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+
+                            Button("Disk Utility") {
+                                store.openDiskUtility()
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                        }
                     }
 
                     if showLog {
                         SystemLogDrawerView(
                             entries: store.logsByDisk[volume.bsdName] ?? [],
                             isLoading: store.loadingLogsForDisk.contains(volume.bsdName),
+                            copiedFeedback: store.copiedFeedbackID == "log-\(volume.bsdName)",
+                            onCopy: {
+                                store.copyLogs(for: volume.bsdName)
+                            },
                             onRefresh: {
                                 store.loadSystemLogs(
                                     partitionBSDName: volume.bsdName,
@@ -286,12 +318,17 @@ struct PopoverRootView: View {
                                 )
                             }
                         )
+                        .transition(.opacity.combined(with: .scale(scale: 0.98)))
                     }
                 }
-                .padding(8)
+                .padding(9)
                 .background(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .fill(.orange.opacity(0.10))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(Color.orange.opacity(0.25), lineWidth: 0.5)
                 )
             }
         }
@@ -313,24 +350,34 @@ struct PopoverRootView: View {
                 let isLoadingSmart = store.loadingSmartForDisk.contains(volume.wholeDiskBSDName)
 
                 VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 8) {
+                    // Row 1: Drive icon, volume name, eject-safely pill, and capacity
+                    HStack(spacing: 6) {
                         Image(systemName: "externaldrive.fill")
+                            .font(.caption)
                             .foregroundStyle(.secondary)
+                        Text(volume.displayName)
+                            .font(.caption.weight(.semibold))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        if volume.isNonJournaled && store.settings.showNonJournaledReminder {
+                            Text("eject safely")
+                                .font(.caption2)
+                                .foregroundStyle(.orange)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(Capsule().fill(.orange.opacity(0.12)))
+                        }
+                        Spacer(minLength: 4)
+                        Text(MountWatchFormatters.formatBytes(volume.mediaSizeBytes))
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+
+                    // Row 2: Filesystem/errors/link metadata + aligned action buttons
+                    HStack(alignment: .center, spacing: 6) {
                         VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 5) {
-                                Text(volume.displayName)
-                                    .font(.caption.weight(.medium))
-                                if volume.isNonJournaled && store.settings.showNonJournaledReminder {
-                                    Text("eject safely")
-                                        .font(.caption2)
-                                        .foregroundStyle(.orange)
-                                        .padding(.horizontal, 5)
-                                        .padding(.vertical, 1)
-                                        .background(Capsule().fill(.orange.opacity(0.12)))
-                                }
-                            }
                             HStack(spacing: 4) {
-                                Text("\((volume.filesystemKind ?? "disk").uppercased()) · \(MountWatchFormatters.formatBytes(volume.mediaSizeBytes))")
+                                Text((volume.filesystemKind ?? "disk").uppercased())
                                 if let stats, stats.totalErrors > 0 {
                                     Text("· \(stats.totalErrors) I/O errors")
                                         .foregroundStyle(.red)
@@ -343,7 +390,7 @@ struct PopoverRootView: View {
                             .foregroundStyle(.secondary)
 
                             if link != nil || baseline != nil {
-                                HStack(spacing: 6) {
+                                HStack(spacing: 5) {
                                     if let link {
                                         Text(link.badgeText)
                                             .foregroundStyle(link.isDegradedUSB2 ? .orange : .secondary)
@@ -354,8 +401,10 @@ struct PopoverRootView: View {
                                     }
                                 }
                                 .font(.caption2.monospacedDigit())
+                                .lineLimit(1)
                             }
                         }
+
                         Spacer(minLength: 4)
 
                         HStack(spacing: 4) {
@@ -405,10 +454,14 @@ struct PopoverRootView: View {
                         smartResultView(wholeDiskBSDName: volume.wholeDiskBSDName, result: smartResult)
                     }
                 }
-                .padding(8)
+                .padding(9)
                 .background(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .fill(.quaternary.opacity(0.28))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.5)
                 )
             }
         }
@@ -431,15 +484,20 @@ struct PopoverRootView: View {
             ForEach(store.recentHistory.prefix(3)) { record in
                 HStack(spacing: 8) {
                     outcomeIcon(for: record.outcome)
-                    VStack(alignment: .leading, spacing: 1) {
+                    VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 4) {
                             Text(record.volumeName)
                                 .font(.caption.weight(.medium))
+                                .lineLimit(1)
                             Text("(\(record.filesystem))")
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
+                            Spacer(minLength: 4)
+                            Text(PopoverDateFormatting.relative(record.finishedAt))
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
                         }
-                        Text("\(outcomeLabel(for: record.outcome)) · \(MountWatchFormatters.formatElapsed(record.durationSeconds)) · \(MountWatchFormatters.formatBytes(record.totalBytesRead)) read")
+                        Text(historySubtitle(for: record))
                             .font(.caption2.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
@@ -477,6 +535,13 @@ struct PopoverRootView: View {
             Image(systemName: "bolt.slash.fill")
                 .foregroundStyle(.orange)
         }
+    }
+
+    private func historySubtitle(for record: CompletedCheckRecord) -> String {
+        if case .unexpectedDisconnect = record.outcome {
+            return outcomeLabel(for: record.outcome)
+        }
+        return "\(outcomeLabel(for: record.outcome)) · \(MountWatchFormatters.formatElapsed(record.durationSeconds)) · \(MountWatchFormatters.formatBytes(record.totalBytesRead)) read"
     }
 
     private func outcomeLabel(for outcome: CheckOutcome) -> String {
@@ -594,18 +659,20 @@ struct PopoverRootView: View {
         )
     }
 
+    private var appVersionLabel: String {
+        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.2.0"
+        return "MountWatch v\(ver)"
+    }
+
     private var footerView: some View {
         HStack {
-            Text("Zero-sudo · DiskArbitration + IOKit")
+            Text(appVersionLabel)
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
             Spacer()
-            Button("Settings…") {
-                openWindow(id: "settings")
-                NSApplication.shared.activate()
-            }
-            .buttonStyle(.borderless)
-            .font(.caption)
+            Button("Settings…", action: openAdvancedSettings)
+                .buttonStyle(.borderless)
+                .font(.caption)
 
             Text("·")
                 .font(.caption2)
@@ -616,6 +683,7 @@ struct PopoverRootView: View {
             }
             .buttonStyle(.borderless)
             .font(.caption)
+            .keyboardShortcut("q", modifiers: .command)
         }
     }
 }

@@ -44,6 +44,10 @@ final class MountWatchStore {
             }
             Self.saveSettings(clean)
             coordinator.applySettings(clean)
+            historyStore.setMaxRecords(clean.historyRetentionLimit)
+            if recentHistory.count > clean.historyRetentionLimit {
+                recentHistory.removeLast(recentHistory.count - clean.historyRetentionLimit)
+            }
             sleepTask?.cancel()
             refreshNow()
         }
@@ -97,6 +101,7 @@ final class MountWatchStore {
             historyStore: historyStore
         )
         self.coordinator.applySettings(initialSettings)
+        self.historyStore.setMaxRecords(initialSettings.historyRetentionLimit)
         self.recentHistory = historyStore.loadRecords()
         self.volumeBaselines = historyStore.loadBaselines()
         self.launchAtLogin = loginItemService.isEnabled
@@ -371,6 +376,30 @@ final class MountWatchStore {
         SmartCtlReader.detectExecutablePath(customPath: settings.customSmartCtlPath)
     }
 
+    func copyLogs(for partitionBSDName: String) {
+        let entries = logsByDisk[partitionBSDName] ?? []
+        guard !entries.isEmpty else { return }
+        let formatted = entries
+            .map { "\($0.timestamp) [\($0.level)] \($0.process): \($0.message)" }
+            .joined(separator: "\n")
+        copyToClipboard(formatted, feedbackID: "log-\(partitionBSDName)")
+    }
+
+    func browseForSmartCtlPath() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.message = "Select the smartctl executable (from smartmontools)"
+        let homebrewBin = URL(fileURLWithPath: "/opt/homebrew/bin", isDirectory: true)
+        if FileManager.default.fileExists(atPath: homebrewBin.path) {
+            panel.directoryURL = homebrewBin
+        }
+        if panel.runModal() == .OK, let url = panel.url {
+            settings.customSmartCtlPath = url.path
+        }
+    }
+
     func sendTestNotification() {
         notificationService.sendTestNotification(playSound: settings.notifications.playSound)
     }
@@ -452,8 +481,8 @@ final class MountWatchStore {
             let newReal = realTick.recentHistory.filter { !realIDs.contains($0.id) }
             if !newReal.isEmpty {
                 recentHistory.insert(contentsOf: newReal, at: 0)
-                if recentHistory.count > 10 {
-                    recentHistory.removeLast(recentHistory.count - 10)
+                if recentHistory.count > settings.historyRetentionLimit {
+                    recentHistory.removeLast(recentHistory.count - settings.historyRetentionLimit)
                 }
             }
         }

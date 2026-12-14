@@ -207,4 +207,35 @@ struct SettingsTests {
         #expect(SmartCtlReader.detectExecutablePath(customPath: "/nonexistent/smartctl") == nil)
         #expect(SmartCtlReader.detectExecutablePath(customPath: "/bin/ls") == "/bin/ls")
     }
+
+    @Test("FileCheckHistoryStore.setMaxRecords trims persisted records dynamically")
+    func historyStoreRetentionTrimming() {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mountwatch-retention-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let store = FileCheckHistoryStore(fileURL: tempDir.appendingPathComponent("history.json"))
+        for i in 0..<15 {
+            store.recordCompletion(
+                CompletedCheckRecord(
+                    volumeName: "Drive\(i)",
+                    bsdName: "disk4s1",
+                    filesystem: "exFAT",
+                    startedAt: Date(timeIntervalSince1970: Double(i * 100)),
+                    finishedAt: Date(timeIntervalSince1970: Double(i * 100 + 50)),
+                    durationSeconds: 50,
+                    outcome: .mounted(URL(fileURLWithPath: "/Volumes/Drive\(i)")),
+                    totalBytesRead: 10_000_000,
+                    totalBytesWritten: 0,
+                    readErrors: 0,
+                    writeErrors: 0,
+                    readRetries: 0
+                )
+            )
+        }
+        #expect(store.loadRecords().count == 15)
+
+        store.setMaxRecords(10)
+        #expect(store.loadRecords().count == 10)
+    }
 }
