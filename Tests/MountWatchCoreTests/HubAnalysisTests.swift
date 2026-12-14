@@ -395,4 +395,402 @@ struct HubAnalysisTests {
         #expect(enriched?.macPortLabel == "Port-USB-C@3")
         #expect(enriched?.badgeText.contains("via Hub") == true)
     }
+
+    @Test("Unified topology tree matches dual-path GsCooLink hub layout")
+    func unifiedTreeMatchesDualPathGsCooLinkLayout() {
+        let ssDriveNode = USBHubDeviceNode(
+            id: "0x02200000",
+            name: "SanDisk 3.2Gen1",
+            speedLabel: "5 Gbps",
+            isDegradedUSB2: false,
+            portNumber: 2,
+            allocatedMilliAmps: 896,
+            portLimitMilliAmps: 3000,
+            isStorageDrive: true,
+            wholeDiskBSDName: "disk4",
+            volumeDisplayName: "USBDRIVE"
+        )
+        let cruzerNode = USBHubDeviceNode(
+            id: "0x02130000",
+            name: "Cruzer Blade",
+            speedLabel: "480 Mbps",
+            isDegradedUSB2: true,
+            portNumber: 3,
+            allocatedMilliAmps: 224,
+            portLimitMilliAmps: 500,
+            isStorageDrive: true,
+            wholeDiskBSDName: "disk9",
+            volumeDisplayName: "USB128"
+        )
+        let billboard = USBHubDeviceNode(
+            id: "0x02120000",
+            name: "USB BillBoard",
+            speedLabel: "12 Mbps",
+            isDegradedUSB2: true,
+            portNumber: 2,
+            allocatedMilliAmps: 100,
+            portLimitMilliAmps: 500,
+            isBillboard: true
+        )
+        let usb2Hub = USBHubDeviceNode(
+            id: "0x02100000",
+            name: "USB2.0 HUB",
+            speedLabel: "480 Mbps",
+            isDegradedUSB2: true,
+            portNumber: 1,
+            allocatedMilliAmps: 100,
+            portLimitMilliAmps: 3000,
+            isHub: true,
+            hubPortCount: 4,
+            occupiedPortCount: 2,
+            children: [billboard, cruzerNode]
+        )
+
+        let report = HubHealthEvaluator.evaluate(
+            USBHubSnapshot(
+                id: "usbc-port-3",
+                displayName: "GsCooLink USB-C Hub",
+                macPortLabel: "Port-USB-C@3",
+                usbCPortNumber: 3,
+                powerMode: .busPoweredNoPD,
+                portCurrentLimitMilliAmps: 3000,
+                rootNodes: [usb2Hub, ssDriveNode]
+            )
+        )
+
+        let vol4 = DiskVolumeInfo(
+            bsdName: "disk4s1",
+            wholeDiskBSDName: "disk4",
+            volumeName: "USBDRIVE",
+            deviceVendor: "USB",
+            deviceModel: "SanDisk 3.2Gen1",
+            mediaSizeBytes: 123_050_000_000,
+            filesystemKind: "hfs",
+            volumePath: URL(fileURLWithPath: "/Volumes/USBDRIVE"),
+            volumeUUID: nil,
+            isInternal: false,
+            isMountable: true,
+            isWholeDisk: false,
+            isWritable: true,
+            protocolName: "USB"
+        )
+        let vol9 = DiskVolumeInfo(
+            bsdName: "disk9s1",
+            wholeDiskBSDName: "disk9",
+            volumeName: "USB128",
+            deviceVendor: "SanDisk",
+            deviceModel: "Cruzer Blade",
+            mediaSizeBytes: 125_460_000_000,
+            filesystemKind: "hfs",
+            volumePath: URL(fileURLWithPath: "/Volumes/USB128"),
+            volumeUUID: nil,
+            isInternal: false,
+            isMountable: true,
+            isWholeDisk: false,
+            isWritable: true,
+            protocolName: "USB"
+        )
+
+        let tree = StorageTopologyTreeBuilder.buildTree(
+            hubReports: [report],
+            externalVolumes: [vol4, vol9],
+            diskStats: [:],
+            diskLinks: [:],
+            activeSessions: []
+        )
+
+        #expect(tree.count == 1)
+        let macNode = tree[0]
+        if case .macPort(let label, let total, let limit) = macNode.kind {
+            #expect(label == "Port-USB-C@3 (Mac)")
+            #expect(total == 1320)
+            #expect(limit == 3000)
+        } else {
+            Issue.record("Expected macPort root node")
+        }
+
+        #expect(macNode.children.count == 1)
+        let enclosure = macNode.children[0]
+        #expect(enclosure.children.count == 2)
+
+        let lane = enclosure.children[0]
+        if case .usbRootLane(let laneLabel, _) = lane.kind {
+            #expect(laneLabel == "USB 3 Root (5 Gbps)")
+        } else {
+            Issue.record("Expected usbRootLane")
+        }
+        #expect(lane.pipeStyle == .highSpeed)
+        #expect(lane.children.count == 1)
+        #expect(lane.children[0].pipeStyle == .highSpeed)
+
+        let subHub = enclosure.children[1]
+        if case .subHub(let name, _, let occ, let totalPorts, let isBottleneck, _) = subHub.kind {
+            #expect(name == "USB2.0 HUB")
+            #expect(occ == 2)
+            #expect(totalPorts == 4)
+            #expect(isBottleneck == true)
+        } else {
+            Issue.record("Expected subHub")
+        }
+        #expect(subHub.pipeStyle == .bottleneck)
+        #expect(subHub.children.count == 3)
+        #expect(subHub.children[0].pipeStyle == .muted) // USB BillBoard
+        #expect(subHub.children[1].pipeStyle == .bottleneck) // disk9
+        if case .openPorts(let openCount, let speedLabel, let isSuperSpeed) = subHub.children[2].kind {
+            #expect(openCount == 2)
+            #expect(speedLabel == "480 Mbps")
+            #expect(isSuperSpeed == false)
+        } else {
+            Issue.record("Expected openPorts leaf")
+        }
+    }
+
+    @Test("Active fsck propagates pulsing pipe style from root to leaf without affecting sibling lane")
+    func activeFsckTracesPulsingPipeFromRootToLeaf() {
+        let ssDriveNode = USBHubDeviceNode(
+            id: "0x02200000",
+            name: "SanDisk 3.2Gen1",
+            speedLabel: "5 Gbps",
+            allocatedMilliAmps: 896,
+            portLimitMilliAmps: 3000,
+            isStorageDrive: true,
+            wholeDiskBSDName: "disk4"
+        )
+        let cruzerNode = USBHubDeviceNode(
+            id: "0x02130000",
+            name: "Cruzer Blade",
+            speedLabel: "480 Mbps",
+            isDegradedUSB2: true,
+            allocatedMilliAmps: 224,
+            portLimitMilliAmps: 500,
+            isStorageDrive: true,
+            wholeDiskBSDName: "disk9"
+        )
+        let usb2Hub = USBHubDeviceNode(
+            id: "0x02100000",
+            name: "USB2.0 HUB",
+            speedLabel: "480 Mbps",
+            isDegradedUSB2: true,
+            allocatedMilliAmps: 100,
+            isHub: true,
+            children: [cruzerNode]
+        )
+
+        let report = HubHealthEvaluator.evaluate(
+            USBHubSnapshot(
+                id: "usbc-port-3",
+                displayName: "GsCooLink USB-C Hub",
+                macPortLabel: "Port-USB-C@3",
+                powerMode: .busPoweredNoPD,
+                portCurrentLimitMilliAmps: 3000,
+                rootNodes: [usb2Hub, ssDriveNode],
+                hasActiveFsckOnHub: true
+            )
+        )
+
+        let vol9 = DiskVolumeInfo(
+            bsdName: "disk9s1",
+            wholeDiskBSDName: "disk9",
+            volumeName: "USB128",
+            deviceVendor: "SanDisk",
+            deviceModel: "Cruzer Blade",
+            mediaSizeBytes: 125_460_000_000,
+            filesystemKind: "exfat",
+            volumePath: nil,
+            volumeUUID: nil,
+            isInternal: false,
+            isMountable: true,
+            isWholeDisk: false,
+            isWritable: true,
+            protocolName: "USB"
+        )
+        let session = ActiveCheckSession(
+            process: FsckProcessInfo(
+                pid: 8001,
+                ppid: 1,
+                executableName: "fsck_exfat",
+                filesystemDisplayName: "exFAT",
+                mode: .autoRepair,
+                targetPartitionBSDName: "disk9s1",
+                wholeDiskBSDName: "disk9",
+                cpuPercent: 12.0,
+                elapsedSeconds: 30,
+                processState: "R",
+                rawCommand: "fsck_exfat -y /dev/rdisk9s1",
+                isSystemTriggered: true
+            ),
+            volume: vol9,
+            detectedAt: Date(),
+            latestStats: nil,
+            readBytesPerSecond: 10_000_000,
+            writeBytesPerSecond: 0,
+            iops: 80,
+            throughputHistory: [],
+            health: .healthy,
+            lastIOActivityAt: Date()
+        )
+
+        let tree = StorageTopologyTreeBuilder.buildTree(
+            hubReports: [report],
+            externalVolumes: [vol9],
+            diskStats: [:],
+            diskLinks: [:],
+            activeSessions: [session]
+        )
+
+        let macNode = tree[0]
+        let enclosure = macNode.children[0]
+        let lane = enclosure.children[0]
+        let subHub = enclosure.children[1]
+        #expect(macNode.pipeStyle == .activeScan)
+        #expect(enclosure.pipeStyle == .activeScan)
+        #expect(subHub.pipeStyle == .activeScan)
+        #expect(subHub.children[0].pipeStyle == .activeScan)
+        #expect(lane.pipeStyle == .highSpeed)
+    }
+
+    @Test("Multi-volume APFS container nests volume leaves under physical disk")
+    func multiVolumeAPFSContainerNestsVolumeLeavesUnderPhysicalDisk() {
+        let mediaVol = DiskVolumeInfo(
+            bsdName: "disk4s1",
+            wholeDiskBSDName: "disk4",
+            volumeName: "Media",
+            deviceVendor: "Samsung",
+            deviceModel: "T7",
+            mediaSizeBytes: 1_000_000_000_000,
+            filesystemKind: "apfs",
+            volumePath: URL(fileURLWithPath: "/Volumes/Media"),
+            volumeUUID: nil,
+            isInternal: false,
+            isMountable: true,
+            isWholeDisk: false,
+            isWritable: true,
+            protocolName: "USB"
+        )
+        let backupVol = DiskVolumeInfo(
+            bsdName: "disk4s2",
+            wholeDiskBSDName: "disk4",
+            volumeName: "Backup",
+            deviceVendor: "Samsung",
+            deviceModel: "T7",
+            mediaSizeBytes: 1_000_000_000_000,
+            filesystemKind: "apfs",
+            volumePath: nil,
+            volumeUUID: nil,
+            isInternal: false,
+            isMountable: true,
+            isWholeDisk: false,
+            isWritable: true,
+            protocolName: "USB"
+        )
+        let backupSession = ActiveCheckSession(
+            process: FsckProcessInfo(
+                pid: 9001,
+                ppid: 1,
+                executableName: "fsck_apfs",
+                filesystemDisplayName: "APFS",
+                mode: .autoRepair,
+                targetPartitionBSDName: "disk4s2",
+                wholeDiskBSDName: "disk4",
+                cpuPercent: 20.0,
+                elapsedSeconds: 45,
+                processState: "R",
+                rawCommand: "fsck_apfs -y /dev/rdisk4s2",
+                isSystemTriggered: true
+            ),
+            volume: backupVol,
+            detectedAt: Date(),
+            latestStats: nil,
+            readBytesPerSecond: 40_000_000,
+            writeBytesPerSecond: 0,
+            iops: 300,
+            throughputHistory: [],
+            health: .healthy,
+            lastIOActivityAt: Date()
+        )
+
+        let tree = StorageTopologyTreeBuilder.buildTree(
+            hubReports: [],
+            externalVolumes: [mediaVol, backupVol],
+            diskStats: [:],
+            diskLinks: [
+                "disk4": DiskLinkInfo(
+                    wholeDiskBSDName: "disk4",
+                    protocolName: "USB",
+                    usbSpeedLabel: "10 Gbps",
+                    isDegradedUSB2: false,
+                    isUSB4Tunnel: false,
+                    busCurrentMilliAmps: 896,
+                    macPortLabel: "Port-USB-C@1",
+                    portCurrentLimitMilliAmps: 3000
+                )
+            ],
+            activeSessions: [backupSession]
+        )
+
+        #expect(tree.count == 1)
+        let macNode = tree[0]
+        if case .macPort(let label, let total, let limit) = macNode.kind {
+            #expect(label == "Port-USB-C@1 (Mac)")
+            #expect(total == 896)
+            #expect(limit == 3000)
+        } else {
+            Issue.record("Expected macPort node")
+        }
+        #expect(macNode.children.count == 1)
+        let diskNode = macNode.children[0]
+        #expect(diskNode.pipeStyle == .activeScan)
+        #expect(diskNode.children.count == 2)
+        #expect(diskNode.children[0].pipeStyle == .activeScan)
+        #expect(diskNode.children[1].pipeStyle == .activeScan)
+    }
+
+    @Test("Direct-attached drive groups under its Mac port without a hub enclosure")
+    func directAttachedDriveGroupsUnderMacPortWithoutHub() {
+        let vol = DiskVolumeInfo(
+            bsdName: "disk7s1",
+            wholeDiskBSDName: "disk7",
+            volumeName: "FastSSD",
+            deviceVendor: "OWC",
+            deviceModel: "Envoy",
+            mediaSizeBytes: 500_000_000_000,
+            filesystemKind: "apfs",
+            volumePath: URL(fileURLWithPath: "/Volumes/FastSSD"),
+            volumeUUID: nil,
+            isInternal: false,
+            isMountable: true,
+            isWholeDisk: false,
+            isWritable: true,
+            protocolName: "USB"
+        )
+
+        let tree = StorageTopologyTreeBuilder.buildTree(
+            hubReports: [],
+            externalVolumes: [vol],
+            diskStats: [:],
+            diskLinks: [
+                "disk7": DiskLinkInfo(
+                    wholeDiskBSDName: "disk7",
+                    protocolName: "USB",
+                    usbSpeedLabel: "10 Gbps",
+                    isDegradedUSB2: false,
+                    isUSB4Tunnel: false,
+                    busCurrentMilliAmps: 900,
+                    macPortLabel: "Port-USB-C@2",
+                    portCurrentLimitMilliAmps: 3000
+                )
+            ],
+            activeSessions: []
+        )
+
+        #expect(tree.count == 1)
+        #expect(tree[0].pipeStyle == .highSpeed)
+        #expect(tree[0].children.count == 1)
+        if case .physicalDisk(let bsd, let name, _, _, _, _, _, _, _, _, _, _) = tree[0].children[0].kind {
+            #expect(bsd == "disk7")
+            #expect(name == "FastSSD")
+        } else {
+            Issue.record("Expected direct physicalDisk child")
+        }
+    }
 }

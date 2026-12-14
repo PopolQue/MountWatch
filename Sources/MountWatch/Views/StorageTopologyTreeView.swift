@@ -1,0 +1,844 @@
+import MountWatchCore
+import SwiftUI
+
+struct StorageTopologyTreeView: View {
+    @Bindable var store: MountWatchStore
+    let rootNodes: [StorageTreeNode]
+    @Binding var expandedLogDisks: Set<String>
+    let onRequestReadOnlyMount: (DiskVolumeInfo) -> Void
+
+    @State private var expandedSubHubIDs: Set<String> = []
+    @State private var collapsedSubHubIDs: Set<String> = []
+    @State private var expandedHubFindingIDs: Set<String> = []
+    @State private var pulsePhase = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var hasActiveScan: Bool {
+        rootNodes.contains { nodeContainsActiveScan($0) }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(rootNodes) { root in
+                VStack(alignment: .leading, spacing: 4) {
+                    treeBranch(
+                        node: root,
+                        depth: 0,
+                        ancestorPipes: [],
+                        isLastChild: true
+                    )
+                }
+                .padding(9)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(.quaternary.opacity(0.26))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(
+                            root.pipeStyle == .fault ? Color.red.opacity(0.32) : Color.primary.opacity(0.07),
+                            lineWidth: root.pipeStyle == .fault ? 1 : 0.5
+                        )
+                )
+            }
+        }
+        .onAppear {
+            updatePulseAnimation()
+        }
+        .onChange(of: hasActiveScan) { _, _ in
+            updatePulseAnimation()
+        }
+    }
+
+    private func updatePulseAnimation() {
+        guard hasActiveScan && !reduceMotion else {
+            pulsePhase = false
+            return
+        }
+        pulsePhase = false
+        withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {
+            pulsePhase = true
+        }
+    }
+
+    private func nodeContainsActiveScan(_ node: StorageTreeNode) -> Bool {
+        if node.pipeStyle == .activeScan { return true }
+        return node.children.contains { nodeContainsActiveScan($0) }
+    }
+
+    private func isNodeExpanded(_ node: StorageTreeNode) -> Bool {
+        switch node.kind {
+        case .subHub:
+            if node.isAutoExpanded {
+                return !collapsedSubHubIDs.contains(node.id)
+            } else {
+                return expandedSubHubIDs.contains(node.id)
+            }
+        default:
+            return true
+        }
+    }
+
+    private func toggleSubHub(_ node: StorageTreeNode) {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+            if node.isAutoExpanded {
+                if collapsedSubHubIDs.contains(node.id) {
+                    collapsedSubHubIDs.remove(node.id)
+                } else {
+                    collapsedSubHubIDs.insert(node.id)
+                }
+            } else {
+                if expandedSubHubIDs.contains(node.id) {
+                    expandedSubHubIDs.remove(node.id)
+                } else {
+                    expandedSubHubIDs.insert(node.id)
+                }
+            }
+        }
+    }
+
+    private func treeBranch(
+        node: StorageTreeNode,
+        depth: Int,
+        ancestorPipes: [SignalPipeStyle?],
+        isLastChild: Bool
+    ) -> AnyView {
+        let expanded = isNodeExpanded(node)
+        let visibleChildren = expanded ? node.children : []
+        let childAncestorPipes: [SignalPipeStyle?] = depth == 0
+            ? ancestorPipes
+            : ancestorPipes + [isLastChild ? nil : ancestorPipes.last ?? node.pipeStyle]
+
+        // When depth > 0, the vertical rail for the *current* column continues down to siblings below.
+        // Wait: children sit at depth + 1, so column `depth` should continue down iff `!isLastChild`!
+        let nextAncestorPipes: [SignalPipeStyle?] = depth == 0
+            ? []
+            : ancestorPipes + [isLastChild ? nil : siblingRailStyle(ancestorLast: ancestorPipes.last ?? nil, current: node.pipeStyle)]
+        _ = childAncestorPipes
+
+        return AnyView(
+            VStack(alignment: .leading, spacing: 0) {
+                rowContent(node: node, depth: depth, isExpanded: expanded)
+                    .padding(.leading, CGFloat(depth) * 14)
+                    .padding(.vertical, 2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(alignment: .leading) {
+                        SignalPipeGutter(
+                            depth: depth,
+                            ancestorPipes: ancestorPipes,
+                            nodePipe: node.pipeStyle,
+                            isLastChild: isLastChild,
+                            pulsePhase: pulsePhase
+                        )
+                    }
+
+                ForEach(Array(visibleChildren.enumerated()), id: \.element.id) { index, child in
+                    treeBranch(
+                        node: child,
+                        depth: depth + 1,
+                        ancestorPipes: nextAncestorPipes,
+                        isLastChild: index == visibleChildren.count - 1
+                    )
+                }
+            }
+        )
+    }
+
+    private func siblingRailStyle(ancestorLast: SignalPipeStyle?, current: SignalPipeStyle) -> SignalPipeStyle {
+        if let ancestorLast, ancestorLast > current {
+            return ancestorLast
+        }
+        return current
+    }
+
+    @ViewBuilder
+    private func rowContent(node: StorageTreeNode, depth: Int, isExpanded: Bool) -> some View {
+        switch node.kind {
+        case .macPort(let portLabel, let totalMilliAmps, let limitMilliAmps):
+            HStack(spacing: 6) {
+                Text(portLabel)
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                if let totalMilliAmps {
+                    let totalText = formatMilliAmps(totalMilliAmps)
+                    if let limitMilliAmps, limitMilliAmps > 0 {
+                        Text("\(totalText) / \(formatMilliAmps(limitMilliAmps)) mA")
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("\(totalText) mA")
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .padding(.bottom, 2)
+
+        case .hubEnclosure(let report):
+            let showFindings = expandedHubFindingIDs.contains(report.id)
+            let badgeColor = severityColor(for: report.overallSeverity)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Button {
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+                        if showFindings {
+                            expandedHubFindingIDs.remove(report.id)
+                        } else {
+                            expandedHubFindingIDs.insert(report.id)
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Text(report.displayName)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+
+                        Text("[\(powerTag(for: report.powerMode))]")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+
+                        Spacer(minLength: 4)
+
+                        Text(report.statusBadgeLabel)
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(badgeColor)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(Capsule().fill(badgeColor.opacity(0.14)))
+
+                        Image(systemName: showFindings ? "chevron.down" : "chevron.right")
+                            .font(.system(size: 8, weight: .semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(TactileButtonStyle())
+
+                if !showFindings && report.overallSeverity == .critical,
+                   let critical = report.findings.first(where: { $0.severity == .critical }) {
+                    Text(critical.title)
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.red)
+                        .lineLimit(1)
+                }
+
+                if showFindings {
+                    hubFindingsDrawer(for: report)
+                }
+            }
+
+        case .usbRootLane(let label, _):
+            Text(label)
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+
+        case .subHub(let name, let speedLabel, let occupied, let total, let isBottleneck, _):
+            Button {
+                toggleSubHub(node)
+            } label: {
+                HStack(spacing: 5) {
+                    var summaryParts: [String] = []
+                    let _ = {
+                        if let speedLabel { summaryParts.append(speedLabel) }
+                        if let occupied, let total { summaryParts.append("\(occupied)/\(total) ports") }
+                    }()
+                    let suffix = summaryParts.isEmpty ? "" : " (\(summaryParts.joined(separator: " · ")))"
+
+                    Text("\(name)\(suffix)")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+
+                    if !isExpanded {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 8, weight: .semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+
+                    Spacer(minLength: 4)
+
+                    if isBottleneck {
+                        Text("Bottleneck")
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(.orange)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(Capsule().fill(.orange.opacity(0.14)))
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(TactileButtonStyle())
+
+        case .physicalDisk(
+            let wholeDiskBSDName,
+            let displayName,
+            let hardwareSubtitle,
+            let speedLabel,
+            let isDegradedUSB2,
+            let allocatedMilliAmps,
+            let portLimitMilliAmps,
+            let mediaSizeBytes,
+            let stats,
+            _,
+            let volumes,
+            let activeSession
+        ):
+            physicalDiskRow(
+                wholeDiskBSDName: wholeDiskBSDName,
+                displayName: displayName,
+                hardwareSubtitle: hardwareSubtitle,
+                speedLabel: speedLabel,
+                isDegradedUSB2: isDegradedUSB2,
+                allocatedMilliAmps: allocatedMilliAmps,
+                portLimitMilliAmps: portLimitMilliAmps,
+                mediaSizeBytes: mediaSizeBytes,
+                stats: stats,
+                volumes: volumes,
+                activeSession: activeSession
+            )
+
+        case .volumeLeaf(let volume, let activeSession):
+            volumeLeafRow(volume: volume, activeSession: activeSession)
+
+        case .peripheral(let name, let speedLabel, let allocatedMilliAmps):
+            HStack(spacing: 4) {
+                Text(name)
+                if let speedLabel {
+                    Text("· \(speedLabel)")
+                }
+                if let allocatedMilliAmps, allocatedMilliAmps > 0 {
+                    Text("· \(allocatedMilliAmps) mA")
+                }
+            }
+            .font(.caption2.monospacedDigit())
+            .foregroundStyle(.tertiary)
+            .lineLimit(1)
+
+        case .openPorts(let openCount, let speedLabel, let isSuperSpeed):
+            let portWord = openCount == 1 ? "open port" : "open ports"
+            let speedSuffix = speedLabel.map { " (\($0))" } ?? ""
+            Text("\(openCount) \(portWord)\(speedSuffix)")
+                .font(.caption2)
+                .foregroundStyle(isSuperSpeed ? Color.cyan : Color.secondary.opacity(0.75))
+                .lineLimit(1)
+        }
+    }
+
+    @ViewBuilder
+    private func physicalDiskRow(
+        wholeDiskBSDName: String,
+        displayName: String,
+        hardwareSubtitle: String?,
+        speedLabel: String?,
+        isDegradedUSB2: Bool,
+        allocatedMilliAmps: Int?,
+        portLimitMilliAmps: Int?,
+        mediaSizeBytes: UInt64?,
+        stats: IOBlockStorageStats?,
+        volumes: [DiskVolumeInfo],
+        activeSession: ActiveCheckSession?
+    ) -> some View {
+        let singleVolume = volumes.count == 1 ? volumes[0] : nil
+        let smartResult = store.smartResultsByDisk[wholeDiskBSDName]
+        let isLoadingSmart = store.loadingSmartForDisk.contains(wholeDiskBSDName)
+
+        VStack(alignment: .leading, spacing: 3) {
+            // Line 1: [diskX] Name · Speed · mA + notable pill
+            HStack(spacing: 5) {
+                Text("[\(wholeDiskBSDName)]")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+
+                Text(displayName)
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+
+                if let speedLabel {
+                    Text("· \(speedLabel)")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(isDegradedUSB2 ? .orange : .secondary)
+                }
+
+                if let mA = allocatedMilliAmps, mA > 0 {
+                    if let limit = portLimitMilliAmps, limit > 0, limit <= 500 {
+                        Text("· \(mA)/\(limit) mA")
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("· \(mA) mA")
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                Spacer(minLength: 4)
+
+                if activeSession != nil {
+                    HStack(spacing: 3) {
+                        ProgressView().controlSize(.mini)
+                        Text("fsck")
+                            .font(.caption2.weight(.medium))
+                    }
+                    .foregroundStyle(Color.accentColor)
+                } else if isDegradedUSB2, let speedLabel {
+                    Text(speedLabel)
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.orange)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(.orange.opacity(0.14)))
+                } else if let vol = singleVolume, vol.isNonJournaled, store.settings.showNonJournaledReminder {
+                    Text("eject safely")
+                        .font(.caption2)
+                        .foregroundStyle(.orange)
+                }
+            }
+
+            // Line 2: metadata + inline actions
+            if let vol = singleVolume {
+                singleVolumeMetadataAndActions(
+                    volume: vol,
+                    wholeDiskBSDName: wholeDiskBSDName,
+                    mediaSizeBytes: mediaSizeBytes,
+                    stats: stats,
+                    activeSession: activeSession,
+                    isLoadingSmart: isLoadingSmart
+                )
+            } else {
+                // Multi-volume physical disk or session without DiskVolumeInfo
+                HStack(spacing: 6) {
+                    HStack(spacing: 4) {
+                        if let hardwareSubtitle, !hardwareSubtitle.isEmpty {
+                            Text(hardwareSubtitle)
+                        }
+                        if let size = mediaSizeBytes, size > 0 {
+                            Text("· \(MountWatchFormatters.formatBytes(size))")
+                        }
+                        if let stats {
+                            Text("· \(stats.totalErrors) \(stats.totalErrors == 1 ? "error" : "errors")")
+                                .foregroundStyle(stats.totalErrors > 0 ? .red : .green)
+                        }
+                    }
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+
+                    Spacer(minLength: 4)
+
+                    Button {
+                        store.inspectSmart(forWholeDisk: wholeDiskBSDName)
+                    } label: {
+                        if isLoadingSmart {
+                            ProgressView().controlSize(.mini)
+                        } else {
+                            Text("SMART")
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                    .disabled(isLoadingSmart)
+                }
+            }
+
+            if let vol = singleVolume, let blockerInfo = store.ejectBlockersByVolume[vol.bsdName] {
+                EjectBlockerBannerView(
+                    store: store,
+                    volume: vol,
+                    message: blockerInfo.message,
+                    blockers: blockerInfo.blockers
+                )
+            }
+
+            if let smartResult {
+                SmartResultBannerView(
+                    store: store,
+                    wholeDiskBSDName: wholeDiskBSDName,
+                    result: smartResult
+                )
+            }
+
+            if let vol = singleVolume, !vol.isMounted, expandedLogDisks.contains(vol.bsdName) {
+                SystemLogDrawerView(
+                    entries: store.logsByDisk[vol.bsdName] ?? [],
+                    isLoading: store.loadingLogsForDisk.contains(vol.bsdName),
+                    copiedFeedback: store.copiedFeedbackID == "log-\(vol.bsdName)",
+                    onCopy: { store.copyLogs(for: vol.bsdName) },
+                    onRefresh: {
+                        store.loadSystemLogs(
+                            partitionBSDName: vol.bsdName,
+                            wholeDiskBSDName: vol.wholeDiskBSDName,
+                            isSimulated: false
+                        )
+                    }
+                )
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func singleVolumeMetadataAndActions(
+        volume: DiskVolumeInfo,
+        wholeDiskBSDName: String,
+        mediaSizeBytes: UInt64?,
+        stats: IOBlockStorageStats?,
+        activeSession: ActiveCheckSession?,
+        isLoadingSmart: Bool
+    ) -> some View {
+        let isEjecting = store.ejectingVolumeIDs.contains(volume.bsdName)
+        let isMounting = store.mountingReadOnlyIDs.contains(volume.bsdName)
+        let blockingFsck = store.activeFsckBlocking(volume)
+        let showLog = expandedLogDisks.contains(volume.bsdName)
+
+        HStack(spacing: 6) {
+            HStack(spacing: 4) {
+                Text((volume.filesystemKind ?? "disk").uppercased())
+                if let size = mediaSizeBytes, size > 0 {
+                    Text("· \(MountWatchFormatters.formatBytes(size))")
+                }
+                if !volume.isMounted {
+                    Text(activeSession != nil ? "· checking" : "· unmounted")
+                        .foregroundStyle(activeSession != nil ? Color.accentColor : .orange)
+                } else if let stats {
+                    Text("· \(stats.totalErrors) \(stats.totalErrors == 1 ? "error" : "errors")")
+                        .foregroundStyle(stats.totalErrors > 0 ? .red : .green)
+                }
+            }
+            .font(.caption2.monospacedDigit())
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+
+            Spacer(minLength: 4)
+
+            if volume.isMounted {
+                HStack(spacing: 4) {
+                    if let url = volume.volumePath {
+                        Button("Open") {
+                            store.openInFinder(url)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                    }
+
+                    Button {
+                        store.inspectSmart(forWholeDisk: wholeDiskBSDName)
+                    } label: {
+                        if isLoadingSmart {
+                            ProgressView().controlSize(.mini)
+                        } else {
+                            Text("SMART")
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                    .disabled(isLoadingSmart)
+                    .help("Inspect S.M.A.R.T. health")
+
+                    Button {
+                        store.eject(volume)
+                    } label: {
+                        if isEjecting {
+                            ProgressView().controlSize(.mini)
+                        } else {
+                            Image(systemName: "eject.fill")
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                    .disabled(isEjecting)
+                    .help("Safely eject \(volume.displayName)")
+                }
+            } else {
+                HStack(spacing: 4) {
+                    Button {
+                        onRequestReadOnlyMount(volume)
+                    } label: {
+                        if isMounting {
+                            ProgressView().controlSize(.mini)
+                        } else {
+                            Text("Mount RO")
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.mini)
+                    .disabled(isMounting || blockingFsck != nil)
+                    .help(blockingFsck != nil ? "Wait for active fsck to finish before mounting" : "Mount \(volume.displayName) read-only")
+
+                    Button(showLog ? "Hide Log" : "Log") {
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+                            if showLog {
+                                expandedLogDisks.remove(volume.bsdName)
+                            } else {
+                                expandedLogDisks.insert(volume.bsdName)
+                                store.loadSystemLogs(
+                                    partitionBSDName: volume.bsdName,
+                                    wholeDiskBSDName: volume.wholeDiskBSDName,
+                                    isSimulated: false
+                                )
+                            }
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                }
+            }
+        }
+
+        if let roMessage = store.readOnlyMountMessageByVolume[volume.bsdName] {
+            Text(roMessage)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private func volumeLeafRow(volume: DiskVolumeInfo, activeSession: ActiveCheckSession?) -> some View {
+        let isEjecting = store.ejectingVolumeIDs.contains(volume.bsdName)
+        let isMounting = store.mountingReadOnlyIDs.contains(volume.bsdName)
+        let blockingFsck = store.activeFsckBlocking(volume)
+
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 5) {
+                Text("[\(volume.bsdName)]")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                Text(volume.displayName)
+                    .font(.caption2.weight(.medium))
+                    .lineLimit(1)
+                Text("· \((volume.filesystemKind ?? "disk").uppercased())")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                if !volume.isMounted {
+                    Text(activeSession != nil ? "· fsck" : "· unmounted")
+                        .font(.caption2)
+                        .foregroundStyle(activeSession != nil ? Color.accentColor : .orange)
+                }
+
+                Spacer(minLength: 4)
+
+                if volume.isMounted {
+                    HStack(spacing: 4) {
+                        if let url = volume.volumePath {
+                            Button("Open") {
+                                store.openInFinder(url)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                        }
+                        Button {
+                            store.eject(volume)
+                        } label: {
+                            if isEjecting {
+                                ProgressView().controlSize(.mini)
+                            } else {
+                                Image(systemName: "eject.fill")
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                        .disabled(isEjecting)
+                    }
+                } else {
+                    Button {
+                        onRequestReadOnlyMount(volume)
+                    } label: {
+                        if isMounting {
+                            ProgressView().controlSize(.mini)
+                        } else {
+                            Text("Mount RO")
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.mini)
+                    .disabled(isMounting || blockingFsck != nil)
+                }
+            }
+
+            if let blockerInfo = store.ejectBlockersByVolume[volume.bsdName] {
+                EjectBlockerBannerView(
+                    store: store,
+                    volume: volume,
+                    message: blockerInfo.message,
+                    blockers: blockerInfo.blockers
+                )
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func hubFindingsDrawer(for report: USBHubReport) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            if let util = report.powerUtilizationFraction {
+                ProgressView(value: util)
+                    .tint(util >= 0.75 && report.powerMode.isBusPowered ? .orange : .accentColor)
+            }
+
+            HStack(spacing: 6) {
+                Text(report.totalFaults.compactSummary)
+                    .foregroundStyle(report.totalFaults.totalFaults > 0 ? .red : .green)
+                if report.displayPortCapable {
+                    Text(report.displayPortActive ? "· DP Alt-Mode Active" : "· DP Alt-Mode Ready")
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                let copyID = "hub-\(report.id)"
+                Button {
+                    store.copyHubReport(report)
+                } label: {
+                    Label(
+                        store.copiedFeedbackID == copyID ? "Copied" : "Copy Hub Report",
+                        systemImage: store.copiedFeedbackID == copyID ? "checkmark" : "doc.on.doc"
+                    )
+                }
+                .buttonStyle(TactileButtonStyle())
+            }
+            .font(.caption2.monospacedDigit())
+
+            ForEach(report.findings) { finding in
+                let color = severityColor(for: finding.severity)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(finding.title)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(finding.severity == .ok ? .primary : color)
+                    Text(finding.detail)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .padding(6)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(Color.primary.opacity(0.03))
+        )
+    }
+
+    private func powerTag(for mode: USBHubPowerMode) -> String {
+        switch mode {
+        case .usbCPDActive:
+            return "USB-C PD"
+        case .busPoweredNoPD:
+            return "Bus-Powered · No PD"
+        case .selfPowered:
+            return "Self-Powered"
+        case .busPowered:
+            return "Bus-Powered"
+        case .unknown:
+            return "Power Unknown"
+        }
+    }
+
+    private func severityColor(for severity: DriveHealthStatus.Severity) -> Color {
+        switch severity {
+        case .ok:
+            return .green
+        case .caution:
+            return .orange
+        case .critical:
+            return .red
+        }
+    }
+
+    private func formatMilliAmps(_ value: Int) -> String {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        formatter.groupingSeparator = ","
+        return formatter.string(from: NSNumber(value: value)) ?? "\(value)"
+    }
+}
+
+private struct SignalPipeGutter: View {
+    let depth: Int
+    let ancestorPipes: [SignalPipeStyle?]
+    let nodePipe: SignalPipeStyle
+    let isLastChild: Bool
+    let pulsePhase: Bool
+
+    private let colWidth: CGFloat = 14
+    private let elbowY: CGFloat = 10
+
+    var body: some View {
+        if depth > 0 {
+            GeometryReader { geo in
+                let h = geo.size.height
+
+                // Ancestor vertical rails
+                ForEach(0..<max(0, depth - 1), id: \.self) { level in
+                    if level < ancestorPipes.count, let style = ancestorPipes[level] {
+                        let x = CGFloat(level) * colWidth + colWidth * 0.5
+                        Path { path in
+                            path.move(to: CGPoint(x: x, y: 0))
+                            path.addLine(to: CGPoint(x: x, y: h))
+                        }
+                        .stroke(
+                            pipeColor(for: style),
+                            style: StrokeStyle(lineWidth: pipeWidth(for: style), lineCap: .round)
+                        )
+                    }
+                }
+
+                // Current depth elbow / tee connector
+                let currentLevel = depth - 1
+                let cx = CGFloat(currentLevel) * colWidth + colWidth * 0.5
+                let rightX = CGFloat(depth) * colWidth - 2
+                let radius: CGFloat = 4
+                let cornerY = min(elbowY, max(4, h * 0.5))
+
+                Path { path in
+                    path.move(to: CGPoint(x: cx, y: 0))
+                    if isLastChild {
+                        path.addLine(to: CGPoint(x: cx, y: max(0, cornerY - radius)))
+                        path.addQuadCurve(
+                            to: CGPoint(x: min(rightX, cx + radius), y: cornerY),
+                            control: CGPoint(x: cx, y: cornerY)
+                        )
+                        path.addLine(to: CGPoint(x: rightX, y: cornerY))
+                    } else {
+                        path.addLine(to: CGPoint(x: cx, y: h))
+                        path.move(to: CGPoint(x: cx, y: cornerY))
+                        path.addLine(to: CGPoint(x: rightX, y: cornerY))
+                    }
+                }
+                .stroke(
+                    pipeColor(for: nodePipe),
+                    style: StrokeStyle(lineWidth: pipeWidth(for: nodePipe), lineCap: .round, lineJoin: .round)
+                )
+            }
+            .frame(width: CGFloat(depth) * colWidth)
+        }
+    }
+
+    private func pipeColor(for style: SignalPipeStyle) -> Color {
+        switch style {
+        case .muted:
+            return Color.secondary.opacity(0.35)
+        case .highSpeed:
+            return Color.cyan.opacity(0.85)
+        case .bottleneck:
+            return Color.orange.opacity(0.92)
+        case .activeScan:
+            return Color.accentColor.opacity(pulsePhase ? 1.0 : 0.35)
+        case .fault:
+            return Color.red.opacity(0.95)
+        }
+    }
+
+    private func pipeWidth(for style: SignalPipeStyle) -> CGFloat {
+        switch style {
+        case .muted:
+            return 1.0
+        case .bottleneck:
+            return 1.5
+        case .highSpeed:
+            return 1.75
+        case .activeScan, .fault:
+            return 2.0
+        }
+    }
+}

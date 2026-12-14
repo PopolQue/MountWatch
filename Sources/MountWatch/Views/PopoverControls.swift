@@ -1,4 +1,5 @@
 import Foundation
+import MountWatchCore
 import SwiftUI
 
 struct HoverIconButtonStyle: ButtonStyle {
@@ -90,5 +91,120 @@ enum PopoverDateFormatting {
         let formatter = RelativeDateTimeFormatter()
         formatter.unitsStyle = .abbreviated
         return formatter.localizedString(for: date, relativeTo: now)
+    }
+}
+
+struct EjectBlockerBannerView: View {
+    @Bindable var store: MountWatchStore
+    let volume: DiskVolumeInfo
+    let message: String
+    let blockers: [EjectBlocker]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Label("Eject blocked", systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.orange)
+                Spacer()
+                Button("Retry") {
+                    store.eject(volume)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+                Button("Dismiss") {
+                    store.dismissEjectBlockers(for: volume.bsdName)
+                }
+                .buttonStyle(.borderless)
+                .font(.caption2)
+            }
+
+            if blockers.isEmpty {
+                Text(message)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(blockers.prefix(4)) { blocker in
+                    HStack(spacing: 6) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("\(blocker.processName) (PID \(blocker.pid))")
+                                .font(.caption2.weight(.medium))
+                            if let firstPath = blocker.openPaths.first {
+                                Text(firstPath)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                        }
+                        Spacer()
+                        Button("Reveal") {
+                            store.revealBlockerApp(pid: blocker.pid)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                    }
+                }
+            }
+        }
+        .padding(6)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(.orange.opacity(0.10))
+        )
+    }
+}
+
+struct SmartResultBannerView: View {
+    @Bindable var store: MountWatchStore
+    let wholeDiskBSDName: String
+    let result: SmartCtlResult
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("S.M.A.R.T. (\(wholeDiskBSDName))")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Dismiss") {
+                    store.dismissSmart(forWholeDisk: wholeDiskBSDName)
+                }
+                .buttonStyle(.borderless)
+                .font(.caption2)
+            }
+
+            switch result {
+            case .report(let report):
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(report.passed == false ? .red : .green)
+                        .frame(width: 6, height: 6)
+                    Text(report.summary)
+                        .font(.caption2.monospacedDigit())
+                }
+            case .notInstalled:
+                HStack(spacing: 6) {
+                    Text("Install smartmontools for deep S.M.A.R.T. metrics:")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    let brewID = "brew-smart-\(wholeDiskBSDName)"
+                    Button(store.copiedFeedbackID == brewID ? "Copied" : "Copy brew cmd") {
+                        store.copyToClipboard("brew install smartmontools", feedbackID: brewID)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                }
+            case .unsupported(let reason):
+                Text(reason)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(6)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(.quaternary.opacity(0.35))
+        )
     }
 }

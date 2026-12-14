@@ -75,14 +75,20 @@ public final class IOKitUSBLinkReader: USBLinkReading {
         let isUSB4Tunnel = readBoolProperty("UsbTunnel", from: usbDevice)
         var busCurrent = readIntProperty("kUSBWakePowerSupply", from: usbDevice)
             ?? readIntProperty("AAPL,current-available", from: usbDevice)
+        var macPortLabel: String?
+        var portCurrentLimit: Int?
 
-        if busCurrent == nil {
-            var parentPort: io_registry_entry_t = IO_OBJECT_NULL
-            if IORegistryEntryGetParentEntry(usbDevice, kIOServicePlane, &parentPort) == KERN_SUCCESS,
-               parentPort != IO_OBJECT_NULL {
-                defer { IOObjectRelease(parentPort) }
+        var parentPort: io_registry_entry_t = IO_OBJECT_NULL
+        if IORegistryEntryGetParentEntry(usbDevice, kIOServicePlane, &parentPort) == KERN_SUCCESS,
+           parentPort != IO_OBJECT_NULL {
+            defer { IOObjectRelease(parentPort) }
+            if busCurrent == nil {
                 busCurrent = readIntProperty("kUSBBusCurrentAllocation", from: parentPort)
                     ?? readIntProperty("AAPL,current-available", from: parentPort)
+            }
+            portCurrentLimit = readIntProperty("kUSBWakePortCurrentLimit", from: parentPort)
+            if let portNum = readUSBCPortNumber(from: parentPort) {
+                macPortLabel = "Port-USB-C@\(portNum)"
             }
         }
 
@@ -92,7 +98,9 @@ public final class IOKitUSBLinkReader: USBLinkReading {
             usbSpeedLabel: speedTuple?.label,
             isDegradedUSB2: speedTuple?.isDegradedUSB2 ?? false,
             isUSB4Tunnel: isUSB4Tunnel,
-            busCurrentMilliAmps: busCurrent
+            busCurrentMilliAmps: busCurrent,
+            macPortLabel: macPortLabel,
+            portCurrentLimitMilliAmps: portCurrentLimit
         )
     }
 
@@ -140,6 +148,23 @@ public final class IOKitUSBLinkReader: USBLinkReading {
             return nil
         }
         return (value as? NSNumber)?.intValue
+    }
+
+    private func readUSBCPortNumber(from entry: io_registry_entry_t) -> Int? {
+        if let intVal = readIntProperty("UsbCPortNumber", from: entry) {
+            return intVal
+        }
+        guard let data = IORegistryEntryCreateCFProperty(
+            entry,
+            "usb-c-port-number" as CFString,
+            kCFAllocatorDefault,
+            0
+        )?.takeRetainedValue() as? Data,
+        data.count >= 4 else {
+            return nil
+        }
+        let val = data.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self).littleEndian }
+        return Int(val)
     }
 
     private func readBoolProperty(_ key: String, from entry: io_registry_entry_t) -> Bool {

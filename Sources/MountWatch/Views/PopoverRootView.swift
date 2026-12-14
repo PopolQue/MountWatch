@@ -1,8 +1,14 @@
 import MountWatchCore
 import SwiftUI
 
+private enum StorageViewMode: String {
+    case tree
+    case list
+}
+
 struct PopoverRootView: View {
     @Bindable var store: MountWatchStore
+    @AppStorage("MountWatch.storageViewMode") private var storageViewModeRaw: String = StorageViewMode.tree.rawValue
     @State private var showSettings = false
     @State private var expandedLogDisks: Set<String> = []
     @State private var refreshRotation: Double = 0
@@ -10,6 +16,10 @@ struct PopoverRootView: View {
     @State private var middleContentHeight: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openWindow) private var openWindow
+
+    private var storageViewMode: StorageViewMode {
+        StorageViewMode(rawValue: storageViewModeRaw) ?? .tree
+    }
 
     private var maxMiddleContentHeight: CGFloat {
         let visibleHeight = NSScreen.main?.visibleFrame.height ?? 900
@@ -42,7 +52,7 @@ struct PopoverRootView: View {
                 .padding(.horizontal, 14)
                 .padding(.bottom, 12)
         }
-        .frame(width: 376)
+        .frame(width: 396)
         .fixedSize(horizontal: false, vertical: true)
         .alert(
             "Mount \(pendingReadOnlyMountVolume?.displayName ?? "Volume") Read-Only?",
@@ -105,16 +115,10 @@ struct PopoverRootView: View {
                 idleBannerView
             }
 
-            if !store.unmountedExternalVolumes.isEmpty {
-                unmountedVolumesSection
-            }
-
-            if !store.mountedExternalVolumes.isEmpty {
-                mountedVolumesSection
-            }
-
-            if !store.hubReports.isEmpty {
-                HubAnalysisSectionView(store: store)
+            if !store.mountedExternalVolumes.isEmpty
+                || !store.unmountedExternalVolumes.isEmpty
+                || !store.hubReports.isEmpty {
+                externalStorageSection
             }
 
             if !store.recentHistory.isEmpty {
@@ -518,11 +522,20 @@ struct PopoverRootView: View {
                     }
 
                     if let blockerInfo {
-                        ejectBlockerView(volume: volume, message: blockerInfo.message, blockers: blockerInfo.blockers)
+                        EjectBlockerBannerView(
+                            store: store,
+                            volume: volume,
+                            message: blockerInfo.message,
+                            blockers: blockerInfo.blockers
+                        )
                     }
 
                     if let smartResult {
-                        smartResultView(wholeDiskBSDName: volume.wholeDiskBSDName, result: smartResult)
+                        SmartResultBannerView(
+                            store: store,
+                            wholeDiskBSDName: volume.wholeDiskBSDName,
+                            result: smartResult
+                        )
                     }
                 }
                 .padding(9)
@@ -628,106 +641,73 @@ struct PopoverRootView: View {
         }
     }
 
-    private func ejectBlockerView(volume: DiskVolumeInfo, message: String, blockers: [EjectBlocker]) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack {
-                Label("Eject blocked", systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.orange)
+    private var externalStorageSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Text("External Storage")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+
                 Spacer()
-                Button("Retry") {
-                    store.eject(volume)
+
+                HStack(spacing: 2) {
+                    viewModeButton(mode: .tree, icon: "list.bullet.indent", help: "Hardware-to-Volume Tree")
+                    viewModeButton(mode: .list, icon: "list.bullet", help: "Flat Drive List")
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
-                Button("Dismiss") {
-                    store.dismissEjectBlockers(for: volume.bsdName)
-                }
-                .buttonStyle(.borderless)
-                .font(.caption2)
+                .padding(2)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(.quaternary.opacity(0.45))
+                )
             }
 
-            if blockers.isEmpty {
-                Text(message)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+            if storageViewMode == .tree {
+                let treeNodes = StorageTopologyTreeBuilder.buildTree(
+                    hubReports: store.hubReports,
+                    externalVolumes: store.externalVolumes,
+                    diskStats: store.externalDiskStats,
+                    diskLinks: store.externalDiskLinks,
+                    activeSessions: store.activeSessions
+                )
+                StorageTopologyTreeView(
+                    store: store,
+                    rootNodes: treeNodes,
+                    expandedLogDisks: $expandedLogDisks,
+                    onRequestReadOnlyMount: { pendingReadOnlyMountVolume = $0 }
+                )
             } else {
-                ForEach(blockers.prefix(4)) { blocker in
-                    HStack(spacing: 6) {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text("\(blocker.processName) (PID \(blocker.pid))")
-                                .font(.caption2.weight(.medium))
-                            if let firstPath = blocker.openPaths.first {
-                                Text(firstPath)
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                            }
-                        }
-                        Spacer()
-                        Button("Reveal") {
-                            store.revealBlockerApp(pid: blocker.pid)
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.mini)
-                    }
+                if !store.unmountedExternalVolumes.isEmpty {
+                    unmountedVolumesSection
+                }
+                if !store.mountedExternalVolumes.isEmpty {
+                    mountedVolumesSection
+                }
+                if !store.hubReports.isEmpty {
+                    HubAnalysisSectionView(store: store)
                 }
             }
         }
-        .padding(6)
-        .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(.orange.opacity(0.10))
-        )
     }
 
-    private func smartResultView(wholeDiskBSDName: String, result: SmartCtlResult) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text("S.M.A.R.T. (\(wholeDiskBSDName))")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Button("Dismiss") {
-                    store.dismissSmart(forWholeDisk: wholeDiskBSDName)
-                }
-                .buttonStyle(.borderless)
-                .font(.caption2)
+    private func viewModeButton(mode: StorageViewMode, icon: String, help: String) -> some View {
+        let isSelected = storageViewMode == mode
+        return Button {
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.14)) {
+                storageViewModeRaw = mode.rawValue
             }
-
-            switch result {
-            case .report(let report):
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(report.passed == false ? .red : .green)
-                        .frame(width: 6, height: 6)
-                    Text(report.summary)
-                        .font(.caption2.monospacedDigit())
-                }
-            case .notInstalled:
-                HStack(spacing: 6) {
-                    Text("Install smartmontools for deep S.M.A.R.T. metrics:")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                    let brewID = "brew-smart-\(wholeDiskBSDName)"
-                    Button(store.copiedFeedbackID == brewID ? "Copied" : "Copy brew cmd") {
-                        store.copyToClipboard("brew install smartmontools", feedbackID: brewID)
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.mini)
-                }
-            case .unsupported(let reason):
-                Text(reason)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
+        } label: {
+            Image(systemName: icon)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(isSelected ? .primary : .secondary)
+                .frame(width: 22, height: 18)
+                .background(
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .fill(isSelected ? Color(nsColor: .controlBackgroundColor) : Color.clear)
+                )
+                .contentShape(Rectangle())
         }
-        .padding(6)
-        .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(.quaternary.opacity(0.35))
-        )
+        .buttonStyle(.plain)
+        .help(help)
     }
 
     private var appVersionLabel: String {
