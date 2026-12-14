@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-14
+
+### Changed
+- Gated the inline `SMART` button to native S.M.A.R.T.-capable transports (Thunderbolt, USB4 tunnels, NVMe, PCIe, SATA, SAS, Apple Fabric, Fibre Channel) when `smartctl` is installed, keeping standard USB drive rows focused on `Open` and `Eject` while moving on-demand S.M.A.R.T. checks into the drive context menu.
+- Clarified the unsupported S.M.A.R.T. message when macOS blocks SAT pass-through on USB enclosures.
+
+### Fixed
+- Fixed `lipo -verify_arch` argument order in the GitHub Actions CI workflow.
+
 ## [0.2.0] - 2026-12-14
 
 ### Added

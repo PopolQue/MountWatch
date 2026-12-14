@@ -24,7 +24,7 @@ On a large spinning hard drive, that pre-mount repair can take **15–60+ minute
 
 - **Pre-Mount `fsck` Visibility:** Detects active `fsck_exfat`, `fsck_msdos`, `fsck_apfs`, `fsck_hfs`, `fsck_udf`, `fsck_fskit`, and `fsck_cs` processes before volumes mount—displaying live MB/s throughput, a 60-second sparkline, bytes scanned, elapsed time, and learned per-drive ETAs (`~/Library/Application Support/MountWatch/history.json`).
 - **Idle Sleep Prevention:** Automatically holds an IOKit power assertion (`IOPMAssertion`) while an active check runs so your Mac does not sleep mid-repair.
-- **IOKit Error & S.M.A.R.T. Monitoring:** Reads per-device read/write errors, retry counters, media type (rotational vs. solid-state), and optional `smartctl` S.M.A.R.T. metrics (`brew install smartmontools`) with zero `sudo`.
+- **IOKit Error & S.M.A.R.T. Monitoring:** Reads per-device read/write errors, retry counters, media type (rotational vs. solid-state), and optional `smartctl` S.M.A.R.T. metrics (`brew install smartmontools`) with zero `sudo` (inline `SMART` is gated to native SMART-capable transports like Thunderbolt, USB4, NVMe, PCIe, and SATA, with right-click probing available for USB enclosures).
 - **Unified Routing Tree & USB Hub Topology:** Maps physical hubs across their paired USB 3 and USB 2.0 companion controllers with color-coded signal pipes, alerting you when a USB 3 drive is throttled to `480 Mbps` behind a USB 2.0 port or when swapping two hub ports unlocks full speed.
 - **Tiered Bus-Power Budget Tracking:** Calculates allocated current (`mA`) against the host port budget and flags multi-HDD spin-up / high-draw surge risk (`< 70%` healthy, `70–89%` or `>= 2` rotational / `>= 800 mA` drives caution, `>= 90%` or overcurrent overload) plus live hardware bus fault counters.
 - **Local Display Aliases:** Rename USB hubs and external drives locally while preserving OEM hardware names in exported diagnostic reports.
@@ -66,7 +66,7 @@ flowchart LR
 
 ### Option A: Download Release (`.dmg` / `.zip`)
 
-1. Download `MountWatch-0.2.0-universal.dmg` or `MountWatch-0.2.0-universal.zip` from [GitHub Releases](https://github.com/PopolQue/MountWatch/releases/latest).
+1. Download `MountWatch-0.2.1-universal.dmg` or `MountWatch-0.2.1-universal.zip` from [GitHub Releases](https://github.com/PopolQue/MountWatch/releases/latest).
 2. Verify the checksum against `SHA256SUMS.txt`:
    ```bash
    shasum -a 256 -c SHA256SUMS.txt
