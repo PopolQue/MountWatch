@@ -213,7 +213,7 @@ public final class IOKitUSBHubReader: USBHubReading {
         var controllerRegistryID: UInt64?
 
         var current = mediaService
-        for _ in 0..<24 {
+        for _ in 0..<32 {
             if IOObjectConformsTo(current, "IOUSBHostDevice") != 0 {
                 let locationID = readUInt64Property("locationID", from: current)
                 let deviceClass = readIntProperty("bDeviceClass", from: current)
@@ -223,16 +223,17 @@ public final class IOKitUSBHubReader: USBHubReading {
                     topHubLocationID = locationID
                     topHubContainerID = readStringProperty("kUSBContainerID", from: current)
                 }
-            } else if IOObjectConformsTo(current, "IOUSBHostPort") != 0 {
-                // Keep updating as we walk up; the highest IOUSBHostPort before the controller is the root port.
-                IOObjectRetain(current)
-                retainedPool.append(current)
-                rootPortEntry = current
-                rootPortRegistryID = registryEntryID(current)
-                if let portNum = readUSBCPortNumber(from: current) {
-                    usbCPortNumber = portNum
+            } else if isUSBPort(current) {
+                if isUSBRootPort(current) || rootPortEntry == nil {
+                    IOObjectRetain(current)
+                    retainedPool.append(current)
+                    rootPortEntry = current
+                    rootPortRegistryID = registryEntryID(current)
+                    if let portNum = readUSBCPortNumber(from: current) {
+                        usbCPortNumber = portNum
+                    }
                 }
-            } else if IOObjectConformsTo(current, "IOUSBHostController") != 0 {
+            } else if isUSBController(current) {
                 IOObjectRetain(current)
                 retainedPool.append(current)
                 controllerEntry = current
@@ -292,7 +293,7 @@ public final class IOKitUSBHubReader: USBHubReading {
 
         var matches: [(UInt64, io_registry_entry_t)] = []
         while case let child = IOIteratorNext(iter), child != IO_OBJECT_NULL {
-            if IOObjectConformsTo(child, "IOUSBHostPort") != 0,
+            if isUSBRootPort(child),
                readUSBCPortNumber(from: child) == targetPort,
                let regID = registryEntryID(child) {
                 matches.append((regID, child))
@@ -445,7 +446,7 @@ public final class IOKitUSBHubReader: USBHubReading {
         var ports: [io_registry_entry_t] = []
         while case let child = IOIteratorNext(iter), child != IO_OBJECT_NULL {
             defer { IOObjectRelease(child) }
-            if IOObjectConformsTo(child, "IOUSBHostPort") != 0 {
+            if isUSBPort(child) {
                 IOObjectRetain(child)
                 ports.append(child)
                 continue
@@ -458,7 +459,7 @@ public final class IOKitUSBHubReader: USBHubReading {
             }
             defer { IOObjectRelease(grandIter) }
             while case let grandChild = IOIteratorNext(grandIter), grandChild != IO_OBJECT_NULL {
-                if IOObjectConformsTo(grandChild, "IOUSBHostPort") != 0 {
+                if isUSBPort(grandChild) {
                     ports.append(grandChild)
                 } else {
                     IOObjectRelease(grandChild)
@@ -466,6 +467,22 @@ public final class IOKitUSBHubReader: USBHubReading {
             }
         }
         return ports
+    }
+
+    private func isUSBPort(_ entry: io_registry_entry_t) -> Bool {
+        IOObjectConformsTo(entry, "AppleUSBHostPort") != 0
+            || IOObjectConformsTo(entry, "AppleUSBHubPort") != 0
+            || IOObjectConformsTo(entry, "IOUSBHostPort") != 0
+    }
+
+    private func isUSBRootPort(_ entry: io_registry_entry_t) -> Bool {
+        IOObjectConformsTo(entry, "AppleUSBHostPort") != 0
+            || IOObjectConformsTo(entry, "IOUSBHostPort") != 0
+    }
+
+    private func isUSBController(_ entry: io_registry_entry_t) -> Bool {
+        IOObjectConformsTo(entry, "AppleUSBHostController") != 0
+            || IOObjectConformsTo(entry, "IOUSBHostController") != 0
     }
 
     // MARK: - Apple Silicon IOPort USB-C Metadata
