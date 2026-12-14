@@ -5,8 +5,14 @@ struct ActiveCheckCardView: View {
     let session: ActiveCheckSession
     let isSleepPrevented: Bool
     let copiedFeedbackID: String?
+    let logs: [SystemLogEntry]
+    let isLoadingLogs: Bool
+    let onRefreshLogs: () -> Void
     let onCopyDiagnostics: () -> Void
     let onFinishSimulated: ((CheckOutcome) -> Void)?
+
+    @State private var showLogs = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var accentColor: Color {
         switch session.health.severity {
@@ -95,6 +101,25 @@ struct ActiveCheckCardView: View {
                     .fill(accentColor.opacity(0.10))
             )
 
+            // Learned ETA progress bar (when prior baseline exists)
+            if let est = session.estimatedProgress {
+                VStack(alignment: .leading, spacing: 4) {
+                    ProgressView(value: est.fraction)
+                        .tint(accentColor)
+                    HStack {
+                        Text("~\(MountWatchFormatters.formatBytes(session.bytesScanned)) / ~\(MountWatchFormatters.formatBytes(est.expectedTotalBytes))")
+                        Spacer()
+                        if let rem = est.estimatedRemainingSeconds {
+                            Text("~\(MountWatchFormatters.formatElapsed(rem)) left (est.)")
+                        } else {
+                            Text("Based on \(est.basedOnCheckCount) prior \(est.basedOnCheckCount == 1 ? "check" : "checks")")
+                        }
+                    }
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                }
+            }
+
             // Live 2x2 metrics grid
             LazyVGrid(
                 columns: [
@@ -131,27 +156,72 @@ struct ActiveCheckCardView: View {
             ThroughputSparklineView(samples: session.throughputHistory, tint: accentColor)
 
             // Footer pills & copy action
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 if isSleepPrevented {
-                    Label("Sleep prevented", systemImage: "moon.zzz.fill")
+                    Label("Sleep off", systemImage: "moon.zzz.fill")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
-                        .padding(.horizontal, 7)
+                        .padding(.horizontal, 6)
                         .padding(.vertical, 3)
                         .background(Capsule().fill(.quaternary.opacity(0.6)))
                 }
 
-                Spacer()
+                if let link = session.linkInfo {
+                    Label(link.badgeText, systemImage: link.isDegradedUSB2 ? "exclamationmark.triangle.fill" : "cable.connector")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(link.isDegradedUSB2 ? .orange : .secondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3)
+                        .background(
+                            Capsule().fill(link.isDegradedUSB2 ? Color.orange.opacity(0.14) : Color.secondary.opacity(0.12))
+                        )
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 4)
 
                 let diagID = "diag-\(session.id)"
                 Button(action: onCopyDiagnostics) {
                     Label(
-                        copiedFeedbackID == diagID ? "Copied" : "Copy Diagnostics",
+                        copiedFeedbackID == diagID ? "Copied" : "Diagnostics",
                         systemImage: copiedFeedbackID == diagID ? "checkmark" : "doc.on.doc"
                     )
                     .font(.caption2.weight(.medium))
                 }
                 .buttonStyle(TactileButtonStyle())
+            }
+
+            // Expandable live system log drawer
+            Button {
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+                    showLogs.toggle()
+                }
+                if showLogs && logs.isEmpty {
+                    onRefreshLogs()
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(showLogs ? 90 : 0))
+                        .frame(width: 10)
+                    Text("System Log")
+                        .font(.caption2.weight(.semibold))
+                    Spacer()
+                }
+                .padding(.vertical, 2)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if showLogs {
+                SystemLogDrawerView(
+                    entries: logs,
+                    isLoading: isLoadingLogs,
+                    onRefresh: onRefreshLogs
+                )
+                .transition(.opacity)
             }
 
             if session.isSimulated, let onFinishSimulated {

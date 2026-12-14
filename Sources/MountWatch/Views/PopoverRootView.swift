@@ -4,6 +4,7 @@ import SwiftUI
 struct PopoverRootView: View {
     @Bindable var store: MountWatchStore
     @State private var showSettings = false
+    @State private var expandedLogDisks: Set<String> = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -16,6 +17,15 @@ struct PopoverRootView: View {
                         session: session,
                         isSleepPrevented: store.isSleepPrevented,
                         copiedFeedbackID: store.copiedFeedbackID,
+                        logs: store.logsByDisk[session.partitionBSDName] ?? [],
+                        isLoadingLogs: store.loadingLogsForDisk.contains(session.partitionBSDName),
+                        onRefreshLogs: {
+                            store.loadSystemLogs(
+                                partitionBSDName: session.partitionBSDName,
+                                wholeDiskBSDName: session.wholeDiskBSDName,
+                                isSimulated: session.isSimulated
+                            )
+                        },
                         onCopyDiagnostics: {
                             store.copyToClipboard(
                                 session.diagnosticSummary,
@@ -179,6 +189,10 @@ struct PopoverRootView: View {
 
             ForEach(store.unmountedExternalVolumes) { volume in
                 let stats = store.externalDiskStats[volume.wholeDiskBSDName]
+                let link = store.externalDiskLinks[volume.wholeDiskBSDName]
+                let isMounting = store.mountingReadOnlyIDs.contains(volume.bsdName)
+                let showLog = expandedLogDisks.contains(volume.bsdName)
+
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         VStack(alignment: .leading, spacing: 1) {
@@ -194,19 +208,60 @@ struct PopoverRootView: View {
                             .foregroundStyle(.secondary)
                     }
 
-                    if let stats {
-                        Text("IOKit: \(stats.totalErrors) errors · \(stats.totalRetries) retries")
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(stats.totalErrors > 0 ? .red : .secondary)
+                    HStack(spacing: 8) {
+                        if let stats {
+                            Text("IOKit: \(stats.totalErrors) errors · \(stats.totalRetries) retries")
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(stats.totalErrors > 0 ? .red : .secondary)
+                        }
+                        if let link {
+                            Text("· \(link.badgeText)")
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(link.isDegradedUSB2 ? .orange : .secondary)
+                        }
+                    }
+
+                    if let roMessage = store.readOnlyMountMessageByVolume[volume.bsdName] {
+                        Text(roMessage)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
                     }
 
                     HStack(spacing: 6) {
+                        Button {
+                            store.mountReadOnly(volume)
+                        } label: {
+                            if isMounting {
+                                ProgressView().controlSize(.mini)
+                            } else {
+                                Text("Mount Read-Only")
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.mini)
+                        .disabled(isMounting)
+
                         let cmdID = "ro-\(volume.bsdName)"
-                        Button(store.copiedFeedbackID == cmdID ? "Copied Command" : "Copy Read-Only Mount") {
+                        Button(store.copiedFeedbackID == cmdID ? "Copied" : "Copy Cmd") {
                             store.copyToClipboard(
                                 "diskutil mount readOnly /dev/\(volume.bsdName)",
                                 feedbackID: cmdID
                             )
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+
+                        Button(showLog ? "Hide Log" : "Log") {
+                            if showLog {
+                                expandedLogDisks.remove(volume.bsdName)
+                            } else {
+                                expandedLogDisks.insert(volume.bsdName)
+                                store.loadSystemLogs(
+                                    partitionBSDName: volume.bsdName,
+                                    wholeDiskBSDName: volume.wholeDiskBSDName,
+                                    isSimulated: false
+                                )
+                            }
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.mini)
@@ -216,6 +271,20 @@ struct PopoverRootView: View {
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.mini)
+                    }
+
+                    if showLog {
+                        SystemLogDrawerView(
+                            entries: store.logsByDisk[volume.bsdName] ?? [],
+                            isLoading: store.loadingLogsForDisk.contains(volume.bsdName),
+                            onRefresh: {
+                                store.loadSystemLogs(
+                                    partitionBSDName: volume.bsdName,
+                                    wholeDiskBSDName: volume.wholeDiskBSDName,
+                                    isSimulated: false
+                                )
+                            }
+                        )
                     }
                 }
                 .padding(8)
@@ -235,32 +304,104 @@ struct PopoverRootView: View {
 
             ForEach(store.mountedExternalVolumes) { volume in
                 let stats = store.externalDiskStats[volume.wholeDiskBSDName]
-                HStack(spacing: 8) {
-                    Image(systemName: "externaldrive.fill")
-                        .foregroundStyle(.secondary)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(volume.displayName)
-                            .font(.caption.weight(.medium))
-                        HStack(spacing: 4) {
-                            Text("\((volume.filesystemKind ?? "disk").uppercased()) · \(MountWatchFormatters.formatBytes(volume.mediaSizeBytes))")
-                            if let stats, stats.totalErrors > 0 {
-                                Text("· \(stats.totalErrors) I/O errors")
-                                    .foregroundStyle(.red)
-                            } else if stats != nil {
-                                Text("· 0 errors")
-                                    .foregroundStyle(.green)
+                let link = store.externalDiskLinks[volume.wholeDiskBSDName]
+                let baseline = store.baseline(for: volume)
+                let isEjecting = store.ejectingVolumeIDs.contains(volume.bsdName)
+                let blockerInfo = store.ejectBlockersByVolume[volume.bsdName]
+                let smartResult = store.smartResultsByDisk[volume.wholeDiskBSDName]
+                let isLoadingSmart = store.loadingSmartForDisk.contains(volume.wholeDiskBSDName)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "externaldrive.fill")
+                            .foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 5) {
+                                Text(volume.displayName)
+                                    .font(.caption.weight(.medium))
+                                if volume.isNonJournaled {
+                                    Text("eject safely")
+                                        .font(.caption2)
+                                        .foregroundStyle(.orange)
+                                        .padding(.horizontal, 5)
+                                        .padding(.vertical, 1)
+                                        .background(Capsule().fill(.orange.opacity(0.12)))
+                                }
+                            }
+                            HStack(spacing: 4) {
+                                Text("\((volume.filesystemKind ?? "disk").uppercased()) · \(MountWatchFormatters.formatBytes(volume.mediaSizeBytes))")
+                                if let stats, stats.totalErrors > 0 {
+                                    Text("· \(stats.totalErrors) I/O errors")
+                                        .foregroundStyle(.red)
+                                } else if stats != nil {
+                                    Text("· 0 errors")
+                                        .foregroundStyle(.green)
+                                }
+                            }
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+
+                            if link != nil || baseline != nil {
+                                HStack(spacing: 6) {
+                                    if let link {
+                                        Text(link.badgeText)
+                                            .foregroundStyle(link.isDegradedUSB2 ? .orange : .secondary)
+                                    }
+                                    if let baseline {
+                                        Text("· \(baseline.checkCount) \(baseline.checkCount == 1 ? "check" : "checks")")
+                                            .foregroundStyle(.tertiary)
+                                    }
+                                }
+                                .font(.caption2.monospacedDigit())
                             }
                         }
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    if let url = volume.volumePath {
-                        Button("Open") {
-                            store.openInFinder(url)
+                        Spacer(minLength: 4)
+
+                        HStack(spacing: 4) {
+                            if let url = volume.volumePath {
+                                Button("Open") {
+                                    store.openInFinder(url)
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.mini)
+                            }
+
+                            Button {
+                                store.inspectSmart(forWholeDisk: volume.wholeDiskBSDName)
+                            } label: {
+                                if isLoadingSmart {
+                                    ProgressView().controlSize(.mini)
+                                } else {
+                                    Text("SMART")
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                            .disabled(isLoadingSmart)
+                            .help("Inspect S.M.A.R.T. health")
+
+                            Button {
+                                store.eject(volume)
+                            } label: {
+                                if isEjecting {
+                                    ProgressView().controlSize(.mini)
+                                } else {
+                                    Image(systemName: "eject.fill")
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                            .disabled(isEjecting)
+                            .help("Safely eject \(volume.displayName)")
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.mini)
+                    }
+
+                    if let blockerInfo {
+                        ejectBlockerView(volume: volume, message: blockerInfo.message, blockers: blockerInfo.blockers)
+                    }
+
+                    if let smartResult {
+                        smartResultView(wholeDiskBSDName: volume.wholeDiskBSDName, result: smartResult)
                     }
                 }
                 .padding(8)
@@ -331,6 +472,9 @@ struct PopoverRootView: View {
         case .failedToMount:
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(.red)
+        case .unexpectedDisconnect:
+            Image(systemName: "bolt.slash.fill")
+                .foregroundStyle(.orange)
         }
     }
 
@@ -342,7 +486,111 @@ struct PopoverRootView: View {
             return "Disconnected mid-check"
         case .failedToMount:
             return "Finished without mounting"
+        case .unexpectedDisconnect:
+            return "Disconnected unexpectedly"
         }
+    }
+
+    private func ejectBlockerView(volume: DiskVolumeInfo, message: String, blockers: [EjectBlocker]) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Label("Eject blocked", systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.orange)
+                Spacer()
+                Button("Retry") {
+                    store.eject(volume)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+                Button("Dismiss") {
+                    store.dismissEjectBlockers(for: volume.bsdName)
+                }
+                .buttonStyle(.borderless)
+                .font(.caption2)
+            }
+
+            if blockers.isEmpty {
+                Text(message)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(blockers.prefix(4)) { blocker in
+                    HStack(spacing: 6) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("\(blocker.processName) (PID \(blocker.pid))")
+                                .font(.caption2.weight(.medium))
+                            if let firstPath = blocker.openPaths.first {
+                                Text(firstPath)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                        }
+                        Spacer()
+                        Button("Reveal") {
+                            store.revealBlockerApp(pid: blocker.pid)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                    }
+                }
+            }
+        }
+        .padding(6)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(.orange.opacity(0.10))
+        )
+    }
+
+    private func smartResultView(wholeDiskBSDName: String, result: SmartCtlResult) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("S.M.A.R.T. (\(wholeDiskBSDName))")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Dismiss") {
+                    store.dismissSmart(forWholeDisk: wholeDiskBSDName)
+                }
+                .buttonStyle(.borderless)
+                .font(.caption2)
+            }
+
+            switch result {
+            case .report(let report):
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(report.passed == false ? .red : .green)
+                        .frame(width: 6, height: 6)
+                    Text(report.summary)
+                        .font(.caption2.monospacedDigit())
+                }
+            case .notInstalled:
+                HStack(spacing: 6) {
+                    Text("Install smartmontools for deep S.M.A.R.T. metrics:")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    let brewID = "brew-smart-\(wholeDiskBSDName)"
+                    Button(store.copiedFeedbackID == brewID ? "Copied" : "Copy brew cmd") {
+                        store.copyToClipboard("brew install smartmontools", feedbackID: brewID)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                }
+            case .unsupported(let reason):
+                Text(reason)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(6)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(.quaternary.opacity(0.35))
+        )
     }
 
     private var footerView: some View {

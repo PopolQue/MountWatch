@@ -23,6 +23,7 @@ struct MountWatchApp: App {
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: store.menuBarSymbolName)
+                    .symbolEffect(.pulse, isActive: !store.activeSessions.isEmpty)
                 if let text = store.menuBarText {
                     Text(text)
                         .font(.system(.caption, design: .default).monospacedDigit())

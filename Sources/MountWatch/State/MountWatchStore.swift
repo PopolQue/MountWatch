@@ -17,10 +17,21 @@ final class MountWatchStore {
     var activeSessions: [ActiveCheckSession] = []
     var externalVolumes: [DiskVolumeInfo] = []
     var externalDiskStats: [String: IOBlockStorageStats] = [:]
+    var externalDiskLinks: [String: DiskLinkInfo] = [:]
+    var volumeBaselines: [String: VolumeCheckBaseline] = [:]
     var recentHistory: [CompletedCheckRecord] = []
     var isSleepPrevented: Bool = false
     var isSimulationActive: Bool = false
     var simulatedScenario: SimulationScenario = .healthyExFAT
+
+    var logsByDisk: [String: [SystemLogEntry]] = [:]
+    var loadingLogsForDisk: Set<String> = []
+    var ejectingVolumeIDs: Set<String> = []
+    var ejectBlockersByVolume: [String: (message: String, blockers: [EjectBlocker])] = [:]
+    var mountingReadOnlyIDs: Set<String> = []
+    var readOnlyMountMessageByVolume: [String: String] = [:]
+    var smartResultsByDisk: [String: SmartCtlResult] = [:]
+    var loadingSmartForDisk: Set<String> = []
 
     var preventSleepWhileChecking: Bool {
         didSet {
@@ -48,6 +59,10 @@ final class MountWatchStore {
 
     private let diskMonitor = DiskArbitrationMonitor()
     private let sleepPreventer = SystemSleepPreventer()
+    private let historyStore = FileCheckHistoryStore()
+    private let logReader = SystemLogReader()
+    private let smartReader = SmartCtlReader()
+    private let diskActions = DiskActionService()
     private let coordinator: CheckCoordinator
     private let simulator = CheckSimulator()
     private let notificationService = NotificationService()
@@ -56,6 +71,7 @@ final class MountWatchStore {
     private var loopTask: Task<Void, Never>?
     private var sleepTask: Task<Void, Never>?
     private var copiedClearTask: Task<Void, Never>?
+    private var unmountObserver: NSObjectProtocol?
 
     init() {
         let defaults = UserDefaults.standard
@@ -77,9 +93,13 @@ final class MountWatchStore {
             processScanner: SystemProcessScanner(),
             diskCatalog: diskMonitor,
             statsReader: IOKitDiskStatsReader(),
-            sleepPreventer: sleepPreventer
+            sleepPreventer: sleepPreventer,
+            usbLinkReader: IOKitUSBLinkReader(),
+            historyStore: historyStore
         )
         self.coordinator.preventSleepEnabled = self.preventSleepWhileChecking
+        self.recentHistory = historyStore.loadRecords()
+        self.volumeBaselines = historyStore.loadBaselines()
         self.launchAtLogin = loginItemService.isEnabled
         self.loginItemNote = loginItemService.statusMessage
     }
@@ -139,6 +159,17 @@ final class MountWatchStore {
             }
         }
 
+        unmountObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.willUnmountNotification,
+            object: nil,
+            queue: nil
+        ) { [weak self] notification in
+            let volumeURL = notification.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL
+            Task { @MainActor [weak self] in
+                self?.coordinator.markExpectedUnmount(bsdName: nil, volumePath: volumeURL)
+            }
+        }
+
         loopTask = Task { [weak self] in
             guard let self else { return }
             while !Task.isCancelled {
@@ -158,6 +189,10 @@ final class MountWatchStore {
         loopTask = nil
         sleepTask?.cancel()
         sleepTask = nil
+        if let unmountObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(unmountObserver)
+            self.unmountObserver = nil
+        }
         diskMonitor.stop()
         sleepPreventer.setActive(false, reason: "MountWatch stopped")
     }
@@ -224,6 +259,93 @@ final class MountWatchStore {
 
     func clearHistory() {
         recentHistory.removeAll()
+        coordinator.clearHistory()
+    }
+
+    func loadSystemLogs(partitionBSDName: String, wholeDiskBSDName: String, isSimulated: Bool) {
+        if isSimulated {
+            logsByDisk[partitionBSDName] = CheckSimulator.simulatedLogs(for: simulatedScenario)
+            return
+        }
+        guard !loadingLogsForDisk.contains(partitionBSDName) else { return }
+        loadingLogsForDisk.insert(partitionBSDName)
+
+        Task { [weak self] in
+            guard let self else { return }
+            let entries = await self.logReader.fetchRecentLogs(
+                partitionBSDName: partitionBSDName,
+                wholeDiskBSDName: wholeDiskBSDName
+            )
+            self.logsByDisk[partitionBSDName] = entries
+            self.loadingLogsForDisk.remove(partitionBSDName)
+        }
+    }
+
+    func eject(_ volume: DiskVolumeInfo) {
+        guard let volumePath = volume.volumePath else { return }
+        guard !ejectingVolumeIDs.contains(volume.bsdName) else { return }
+
+        ejectingVolumeIDs.insert(volume.bsdName)
+        ejectBlockersByVolume.removeValue(forKey: volume.bsdName)
+        coordinator.markExpectedUnmount(bsdName: volume.bsdName, volumePath: volumePath)
+
+        Task { [weak self] in
+            guard let self else { return }
+            let result = await self.diskActions.ejectVolume(at: volumePath)
+            self.ejectingVolumeIDs.remove(volume.bsdName)
+            switch result {
+            case .ejected:
+                self.refreshNow()
+            case .blocked(let message, let blockers):
+                self.ejectBlockersByVolume[volume.bsdName] = (message, blockers)
+            }
+        }
+    }
+
+    func dismissEjectBlockers(for bsdName: String) {
+        ejectBlockersByVolume.removeValue(forKey: bsdName)
+    }
+
+    func revealBlockerApp(pid: Int32) {
+        diskActions.revealProcess(pid: pid)
+    }
+
+    func mountReadOnly(_ volume: DiskVolumeInfo) {
+        guard !mountingReadOnlyIDs.contains(volume.bsdName) else { return }
+        mountingReadOnlyIDs.insert(volume.bsdName)
+        readOnlyMountMessageByVolume.removeValue(forKey: volume.bsdName)
+
+        Task { [weak self] in
+            guard let self else { return }
+            let result = await self.diskActions.mountReadOnly(bsdName: volume.bsdName)
+            self.mountingReadOnlyIDs.remove(volume.bsdName)
+            switch result {
+            case .mounted(let message), .failed(let message):
+                self.readOnlyMountMessageByVolume[volume.bsdName] = message
+            }
+            self.refreshNow()
+        }
+    }
+
+    func inspectSmart(forWholeDisk wholeDiskBSDName: String) {
+        guard !loadingSmartForDisk.contains(wholeDiskBSDName) else { return }
+        loadingSmartForDisk.insert(wholeDiskBSDName)
+
+        Task { [weak self] in
+            guard let self else { return }
+            let result = await self.smartReader.readSmartHealth(forWholeDiskBSDName: wholeDiskBSDName)
+            self.loadingSmartForDisk.remove(wholeDiskBSDName)
+            self.smartResultsByDisk[wholeDiskBSDName] = result
+        }
+    }
+
+    func dismissSmart(forWholeDisk wholeDiskBSDName: String) {
+        smartResultsByDisk.removeValue(forKey: wholeDiskBSDName)
+    }
+
+    func baseline(for volume: DiskVolumeInfo) -> VolumeCheckBaseline? {
+        let key = CheckHistoryKeys.volumeKey(for: volume, fallbackBSDName: volume.bsdName)
+        return volumeBaselines[key]
     }
 
     func quit() {
@@ -236,6 +358,8 @@ final class MountWatchStore {
         let realTick = coordinator.tick()
         externalVolumes = realTick.externalVolumes
         externalDiskStats = realTick.externalDiskStats
+        externalDiskLinks = realTick.externalDiskLinks
+        volumeBaselines = realTick.volumeBaselines
 
         if !realTick.recentHistory.isEmpty {
             let realIDs = Set(recentHistory.map(\.id))

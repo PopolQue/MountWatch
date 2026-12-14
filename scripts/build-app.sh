@@ -25,6 +25,11 @@ mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 cp "$BIN_PATH" "${MACOS_DIR}/${APP_NAME}"
 chmod +x "${MACOS_DIR}/${APP_NAME}"
 
+if [[ ! -f "Resources/AppIcon.icns" ]]; then
+    swift scripts/generate-icon.swift
+fi
+cp "Resources/AppIcon.icns" "${RESOURCES_DIR}/AppIcon.icns"
+
 cat > "${CONTENTS_DIR}/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -36,6 +41,8 @@ cat > "${CONTENTS_DIR}/Info.plist" <<'PLIST'
     <string>MountWatch</string>
     <key>CFBundleExecutable</key>
     <string>MountWatch</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
     <string>com.davidcutura.MountWatch</string>
     <key>CFBundleInfoDictionaryVersion</key>
@@ -45,9 +52,9 @@ cat > "${CONTENTS_DIR}/Info.plist" <<'PLIST'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.1.0</string>
+    <string>0.2.0</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>2</string>
     <key>LSMinimumSystemVersion</key>
     <string>15.0</string>
     <key>LSUIElement</key>

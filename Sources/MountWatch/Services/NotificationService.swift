@@ -80,6 +80,10 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
             case .failedToMount:
                 content.title = "\(record.volumeName) Did Not Mount"
                 content.body = "Check finished after \(duration), but the volume has not mounted. Open MountWatch for safe read-only recovery options."
+
+            case .unexpectedDisconnect:
+                content.title = "\(record.volumeName) Disconnected Unexpectedly"
+                content.body = "Reconnecting this \(record.filesystem) drive will likely trigger a background fsck check."
             }
         }
 

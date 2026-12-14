@@ -1,0 +1,149 @@
+import Foundation
+
+public enum SmartCtlResult: Sendable, Equatable {
+    case report(SmartHealthReport)
+    case notInstalled
+    case unsupported(String)
+}
+
+public enum SmartCtlParser {
+    public static func parse(jsonData: Data, wholeDiskBSDName: String) -> SmartHealthReport? {
+        guard let root = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any] else {
+            return nil
+        }
+
+        let modelName = root["model_name"] as? String
+        let smartStatusDict = root["smart_status"] as? [String: Any]
+        let passed = smartStatusDict?["passed"] as? Bool
+
+        let tempDict = root["temperature"] as? [String: Any]
+        var temperature = tempDict?["current"] as? Int
+
+        let powerDict = root["power_on_time"] as? [String: Any]
+        let powerOnHours = powerDict?["hours"] as? Int
+
+        var reallocated: Int?
+        var pending: Int?
+
+        if let ataAttrs = root["ata_smart_attributes"] as? [String: Any],
+           let table = ataAttrs["table"] as? [[String: Any]] {
+            for row in table {
+                guard let id = row["id"] as? Int,
+                      let raw = row["raw"] as? [String: Any],
+                      let rawVal = raw["value"] as? Int
+                else {
+                    continue
+                }
+                if id == 5 {
+                    reallocated = rawVal
+                } else if id == 197 {
+                    pending = rawVal
+                }
+            }
+        }
+
+        if let nvme = root["nvme_smart_health_information_log"] as? [String: Any] {
+            if temperature == nil {
+                temperature = nvme["temperature"] as? Int
+            }
+            if reallocated == nil, let mediaErrors = nvme["media_errors"] as? Int {
+                reallocated = mediaErrors
+            }
+        }
+
+        // If smartctl returned no useful SMART fields at all, treat as unsupported.
+        if passed == nil && temperature == nil && powerOnHours == nil && reallocated == nil && pending == nil {
+            return nil
+        }
+
+        var summaryParts: [String] = []
+        if let passed {
+            summaryParts.append(passed ? "PASSED" : "FAILED")
+        }
+        if let temperature {
+            summaryParts.append("\(temperature)°C")
+        }
+        if let powerOnHours {
+            summaryParts.append("\(powerOnHours)h")
+        }
+        if let reallocated, reallocated > 0 {
+            summaryParts.append("\(reallocated) reallocated")
+        }
+        if let pending, pending > 0 {
+            summaryParts.append("\(pending) pending")
+        }
+
+        return SmartHealthReport(
+            wholeDiskBSDName: wholeDiskBSDName,
+            passed: passed,
+            temperatureCelsius: temperature,
+            powerOnHours: powerOnHours,
+            reallocatedSectors: reallocated,
+            pendingSectors: pending,
+            modelName: modelName,
+            summary: summaryParts.isEmpty ? "S.M.A.R.T. data available" : summaryParts.joined(separator: " · ")
+        )
+    }
+}
+
+public protocol SmartHealthReading: Sendable {
+    func readSmartHealth(forWholeDiskBSDName wholeDiskBSDName: String) async -> SmartCtlResult
+}
+
+public final class SmartCtlReader: SmartHealthReading {
+    private static let candidatePaths = [
+        "/opt/homebrew/bin/smartctl",
+        "/usr/local/bin/smartctl",
+        "/opt/local/bin/smartctl",
+    ]
+
+    public init() {}
+
+    public func readSmartHealth(forWholeDiskBSDName wholeDiskBSDName: String) async -> SmartCtlResult {
+        guard let executablePath = Self.candidatePaths.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
+            return .notInstalled
+        }
+
+        let normalized = MountWatchFormatters.extractWholeDiskBSDName(from: wholeDiskBSDName)
+        return await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let devicePath = "/dev/\(normalized)"
+                if let data = Self.runSmartCtl(executablePath: executablePath, arguments: ["-j", "-a", devicePath]),
+                   let report = SmartCtlParser.parse(jsonData: data, wholeDiskBSDName: normalized) {
+                    continuation.resume(returning: .report(report))
+                    return
+                }
+
+                // USB-SATA bridges frequently require -d sat.
+                if let satData = Self.runSmartCtl(executablePath: executablePath, arguments: ["-j", "-a", "-d", "sat", devicePath]),
+                   let satReport = SmartCtlParser.parse(jsonData: satData, wholeDiskBSDName: normalized) {
+                    continuation.resume(returning: .report(satReport))
+                    return
+                }
+
+                continuation.resume(returning: .unsupported("USB enclosure did not expose S.M.A.R.T. attributes"))
+            }
+        }
+    }
+
+    private static func runSmartCtl(executablePath: String, arguments: [String]) -> Data? {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: executablePath)
+        process.arguments = arguments
+
+        let stdoutPipe = Pipe()
+        let stderrPipe = Pipe()
+        process.standardOutput = stdoutPipe
+        process.standardError = stderrPipe
+
+        do {
+            try process.run()
+        } catch {
+            return nil
+        }
+
+        let data = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return data.isEmpty ? nil : data
+    }
+}

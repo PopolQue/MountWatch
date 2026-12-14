@@ -109,6 +109,7 @@ public final class DiskArbitrationMonitor: DiskCatalogProviding, @unchecked Send
         let isMountable = (description[kDADiskDescriptionVolumeMountableKey as String] as? NSNumber)?.boolValue ?? false
         let isWholeDisk = (description[kDADiskDescriptionMediaWholeKey as String] as? NSNumber)?.boolValue ?? false
         let isWritable = (description[kDADiskDescriptionMediaWritableKey as String] as? NSNumber)?.boolValue ?? false
+        let protocolName = description[kDADiskDescriptionDeviceProtocolKey as String] as? String
 
         var volumeUUID: String?
         if let rawUUID = description[kDADiskDescriptionVolumeUUIDKey as String] {
@@ -131,7 +132,8 @@ public final class DiskArbitrationMonitor: DiskCatalogProviding, @unchecked Send
             isInternal: isInternal,
             isMountable: isMountable,
             isWholeDisk: isWholeDisk,
-            isWritable: isWritable
+            isWritable: isWritable,
+            protocolName: protocolName
         )
 
         let callback: (@Sendable () -> Void)? = lock.withLock {

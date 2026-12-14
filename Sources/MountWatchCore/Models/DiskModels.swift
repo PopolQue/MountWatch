@@ -76,6 +76,7 @@ public struct DiskVolumeInfo: Identifiable, Sendable, Equatable {
     public let isMountable: Bool
     public let isWholeDisk: Bool
     public let isWritable: Bool
+    public let protocolName: String?
 
     public init(
         bsdName: String,
@@ -90,7 +91,8 @@ public struct DiskVolumeInfo: Identifiable, Sendable, Equatable {
         isInternal: Bool,
         isMountable: Bool,
         isWholeDisk: Bool,
-        isWritable: Bool
+        isWritable: Bool,
+        protocolName: String? = nil
     ) {
         self.bsdName = bsdName
         self.wholeDiskBSDName = wholeDiskBSDName
@@ -105,6 +107,7 @@ public struct DiskVolumeInfo: Identifiable, Sendable, Equatable {
         self.isMountable = isMountable
         self.isWholeDisk = isWholeDisk
         self.isWritable = isWritable
+        self.protocolName = protocolName
     }
 
     public var displayName: String {
@@ -135,6 +138,105 @@ public struct DiskVolumeInfo: Identifiable, Sendable, Equatable {
 
     public var isExternalUnmountedPartition: Bool {
         !isInternal && !isWholeDisk && isMountable && !isMounted
+    }
+
+    public var isNonJournaled: Bool {
+        let lower = (filesystemKind ?? "").lowercased()
+        return lower == "exfat" || lower == "msdos" || lower == "fat32" || lower == "fat16"
+    }
+}
+
+public struct DiskLinkInfo: Sendable, Equatable {
+    public let wholeDiskBSDName: String
+    public let protocolName: String?
+    public let usbSpeedLabel: String?
+    public let isDegradedUSB2: Bool
+    public let isUSB4Tunnel: Bool
+    public let busCurrentMilliAmps: Int?
+
+    public init(
+        wholeDiskBSDName: String,
+        protocolName: String?,
+        usbSpeedLabel: String?,
+        isDegradedUSB2: Bool,
+        isUSB4Tunnel: Bool,
+        busCurrentMilliAmps: Int?
+    ) {
+        self.wholeDiskBSDName = wholeDiskBSDName
+        self.protocolName = protocolName
+        self.usbSpeedLabel = usbSpeedLabel
+        self.isDegradedUSB2 = isDegradedUSB2
+        self.isUSB4Tunnel = isUSB4Tunnel
+        self.busCurrentMilliAmps = busCurrentMilliAmps
+    }
+
+    public var badgeText: String {
+        var parts: [String] = []
+        if isUSB4Tunnel {
+            parts.append("USB4 Tunnel")
+        } else if let usbSpeedLabel {
+            if isDegradedUSB2 {
+                parts.append("USB 2.0 (\(usbSpeedLabel))")
+            } else {
+                parts.append("USB 3 (\(usbSpeedLabel))")
+            }
+        } else if let protocolName, !protocolName.isEmpty {
+            parts.append(protocolName)
+        }
+        if let mA = busCurrentMilliAmps, mA > 0 {
+            parts.append("\(mA) mA")
+        }
+        return parts.isEmpty ? "External" : parts.joined(separator: " · ")
+    }
+}
+
+public struct VolumeCheckBaseline: Codable, Sendable, Equatable {
+    public let volumeKey: String
+    public let volumeName: String
+    public let lastBytesScanned: UInt64
+    public let lastDurationSeconds: TimeInterval
+    public let checkCount: Int
+    public let totalHistoricalErrors: UInt64
+    public let totalHistoricalRetries: UInt64
+    public let lastCheckedAt: Date
+
+    public init(
+        volumeKey: String,
+        volumeName: String,
+        lastBytesScanned: UInt64,
+        lastDurationSeconds: TimeInterval,
+        checkCount: Int,
+        totalHistoricalErrors: UInt64,
+        totalHistoricalRetries: UInt64,
+        lastCheckedAt: Date
+    ) {
+        self.volumeKey = volumeKey
+        self.volumeName = volumeName
+        self.lastBytesScanned = lastBytesScanned
+        self.lastDurationSeconds = lastDurationSeconds
+        self.checkCount = checkCount
+        self.totalHistoricalErrors = totalHistoricalErrors
+        self.totalHistoricalRetries = totalHistoricalRetries
+        self.lastCheckedAt = lastCheckedAt
+    }
+}
+
+public struct EstimatedProgress: Sendable, Equatable {
+    public let fraction: Double
+    public let expectedTotalBytes: UInt64
+    public let estimatedRemainingSeconds: TimeInterval?
+    public let basedOnCheckCount: Int
+
+    public init(
+        fraction: Double,
+        expectedTotalBytes: UInt64,
+        estimatedRemainingSeconds: TimeInterval?,
+        basedOnCheckCount: Int
+    ) {
+        self.fraction = min(0.99, max(0.0, fraction))
+        self.expectedTotalBytes = expectedTotalBytes
+        self.estimatedRemainingSeconds = estimatedRemainingSeconds
+        self.basedOnCheckCount = basedOnCheckCount
     }
 }
 
@@ -283,6 +385,8 @@ public struct ActiveCheckSession: Identifiable, Sendable, Equatable {
     public let health: DriveHealthStatus
     public let lastIOActivityAt: Date
     public let isSimulated: Bool
+    public let linkInfo: DiskLinkInfo?
+    public let estimatedProgress: EstimatedProgress?
 
     public init(
         process: FsckProcessInfo,
@@ -295,7 +399,9 @@ public struct ActiveCheckSession: Identifiable, Sendable, Equatable {
         throughputHistory: [ThroughputSample],
         health: DriveHealthStatus,
         lastIOActivityAt: Date,
-        isSimulated: Bool = false
+        isSimulated: Bool = false,
+        linkInfo: DiskLinkInfo? = nil,
+        estimatedProgress: EstimatedProgress? = nil
     ) {
         self.process = process
         self.volume = volume
@@ -308,6 +414,8 @@ public struct ActiveCheckSession: Identifiable, Sendable, Equatable {
         self.health = health
         self.lastIOActivityAt = lastIOActivityAt
         self.isSimulated = isSimulated
+        self.linkInfo = linkInfo
+        self.estimatedProgress = estimatedProgress
     }
 
     public var displayVolumeName: String {
@@ -355,10 +463,12 @@ public struct ActiveCheckSession: Identifiable, Sendable, Equatable {
             statsLine = "IOKit statistics unavailable"
         }
 
+        let linkLine = linkInfo.map { "\nLink: \($0.badgeText)" } ?? ""
+
         return """
         MountWatch Diagnostic Summary
         Volume: \(displayVolumeName) (/dev/\(partitionBSDName), whole disk \(wholeDiskBSDName))
-        Filesystem: \(filesystemLabel) | Capacity: \(sizeStr)
+        Filesystem: \(filesystemLabel) | Capacity: \(sizeStr)\(linkLine)
         Process: \(process.executableName) (PID \(process.pid), \(process.mode.displayLabel), CPU \(String(format: "%.1f%%", process.cpuPercent)), elapsed \(MountWatchFormatters.formatElapsed(process.elapsedSeconds)))
         Command: \(process.rawCommand)
         Throughput: \(MountWatchFormatters.formatSpeed(readBytesPerSecond)) read, \(MountWatchFormatters.formatSpeed(writeBytesPerSecond)) write (\(Int(iops.rounded())) IOPS)
@@ -368,13 +478,14 @@ public struct ActiveCheckSession: Identifiable, Sendable, Equatable {
     }
 }
 
-public enum CheckOutcome: Sendable, Equatable {
+public enum CheckOutcome: Codable, Sendable, Equatable {
     case mounted(URL)
     case interrupted
     case failedToMount
+    case unexpectedDisconnect
 }
 
-public struct CompletedCheckRecord: Identifiable, Sendable, Equatable {
+public struct CompletedCheckRecord: Identifiable, Codable, Sendable, Equatable {
     public let id: UUID
     public let volumeName: String
     public let bsdName: String
@@ -389,6 +500,7 @@ public struct CompletedCheckRecord: Identifiable, Sendable, Equatable {
     public let writeErrors: UInt64
     public let readRetries: UInt64
     public let isSimulated: Bool
+    public let volumeKey: String?
 
     public init(
         id: UUID = UUID(),
@@ -404,7 +516,8 @@ public struct CompletedCheckRecord: Identifiable, Sendable, Equatable {
         readErrors: UInt64,
         writeErrors: UInt64,
         readRetries: UInt64,
-        isSimulated: Bool = false
+        isSimulated: Bool = false,
+        volumeKey: String? = nil
     ) {
         self.id = id
         self.volumeName = volumeName
@@ -420,6 +533,73 @@ public struct CompletedCheckRecord: Identifiable, Sendable, Equatable {
         self.writeErrors = writeErrors
         self.readRetries = readRetries
         self.isSimulated = isSimulated
+        self.volumeKey = volumeKey
+    }
+}
+
+public struct SystemLogEntry: Identifiable, Sendable, Equatable {
+    public let id: UUID
+    public let timestamp: String
+    public let level: String
+    public let process: String
+    public let message: String
+
+    public init(
+        id: UUID = UUID(),
+        timestamp: String,
+        level: String,
+        process: String,
+        message: String
+    ) {
+        self.id = id
+        self.timestamp = timestamp
+        self.level = level
+        self.process = process
+        self.message = message
+    }
+}
+
+public struct EjectBlocker: Identifiable, Sendable, Equatable {
+    public var id: Int32 { pid }
+    public let pid: Int32
+    public let processName: String
+    public let openPaths: [String]
+
+    public init(pid: Int32, processName: String, openPaths: [String]) {
+        self.pid = pid
+        self.processName = processName
+        self.openPaths = openPaths
+    }
+}
+
+public struct SmartHealthReport: Sendable, Equatable {
+    public let wholeDiskBSDName: String
+    public let passed: Bool?
+    public let temperatureCelsius: Int?
+    public let powerOnHours: Int?
+    public let reallocatedSectors: Int?
+    public let pendingSectors: Int?
+    public let modelName: String?
+    public let summary: String
+
+    public init(
+        wholeDiskBSDName: String,
+        passed: Bool?,
+        temperatureCelsius: Int?,
+        powerOnHours: Int?,
+        reallocatedSectors: Int?,
+        pendingSectors: Int?,
+        modelName: String?,
+        summary: String
+    ) {
+        self.wholeDiskBSDName = wholeDiskBSDName
+        self.passed = passed
+        self.temperatureCelsius = temperatureCelsius
+        self.powerOnHours = powerOnHours
+        self.reallocatedSectors = reallocatedSectors
+        self.pendingSectors = pendingSectors
+        self.modelName = modelName
+        self.summary = summary
     }
 }
 

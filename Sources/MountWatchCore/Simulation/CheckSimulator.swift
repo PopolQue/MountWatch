@@ -174,10 +174,37 @@ public final class CheckSimulator: @unchecked Sendable {
             isInternal: false,
             isMountable: true,
             isWholeDisk: false,
-            isWritable: true
+            isWritable: true,
+            protocolName: "USB"
+        )
+
+        let linkInfo = DiskLinkInfo(
+            wholeDiskBSDName: "disk4",
+            protocolName: "USB",
+            usbSpeedLabel: scenario == .hardwareErrors ? "480 Mbps" : "5 Gbps",
+            isDegradedUSB2: scenario == .hardwareErrors,
+            isUSB4Tunnel: false,
+            busCurrentMilliAmps: 896
+        )
+
+        let simulatedBaseline = VolumeCheckBaseline(
+            volumeKey: "1D82CE02-3E17-34F0-8FA3-48549D6A6E10",
+            volumeName: "LaCie",
+            lastBytesScanned: 25_900_000_000,
+            lastDurationSeconds: 960,
+            checkCount: 3,
+            totalHistoricalErrors: 0,
+            totalHistoricalRetries: 0,
+            lastCheckedAt: now
         )
 
         let elapsed = 420.0 + TimeInterval(tickCount)
+        let estimated = CheckHistoryKeys.estimateProgress(
+            bytesScanned: bytesRead,
+            elapsedSeconds: elapsed,
+            readBytesPerSecond: readBps,
+            baseline: simulatedBaseline
+        )
         let process = FsckProcessInfo(
             pid: 99_410,
             ppid: 125,
@@ -217,7 +244,60 @@ public final class CheckSimulator: @unchecked Sendable {
             throughputHistory: history,
             health: health,
             lastIOActivityAt: lastIOActivityAt,
-            isSimulated: true
+            isSimulated: true,
+            linkInfo: linkInfo,
+            estimatedProgress: estimated
         )
+    }
+
+    public static func simulatedLogs(for scenario: SimulationScenario) -> [SystemLogEntry] {
+        var entries = [
+            SystemLogEntry(
+                timestamp: "09:31:52.779",
+                level: "Df",
+                process: "kernel",
+                message: "enumerated 0x059f/10ff/0001 (Rugged USB-C) at \(scenario == .hardwareErrors ? "480 Mbps" : "5 Gbps")"
+            ),
+            SystemLogEntry(
+                timestamp: "09:31:58.849",
+                level: "Df",
+                process: "diskarbitrationd",
+                message: "probed disk, id = /dev/disk4s1, with exfat, ongoing."
+            ),
+            SystemLogEntry(
+                timestamp: "09:31:58.893",
+                level: "Df",
+                process: "diskarbitrationd",
+                message: "fsck status -56 /dev/rdisk4s1 (dirty bit set — auto-repair required)"
+            ),
+            SystemLogEntry(
+                timestamp: "09:31:59.032",
+                level: "Df",
+                process: "diskarbitrationd",
+                message: "repaired disk, id = /dev/disk4s1, ongoing."
+            ),
+        ]
+
+        if scenario == .hardwareErrors {
+            entries.append(
+                SystemLogEntry(
+                    timestamp: "09:32:14.112",
+                    level: "E",
+                    process: "kernel",
+                    message: "disk4: I/O error on read (retries exceeded, check USB-C cable/enclosure)"
+                )
+            )
+        } else if scenario == .stalledIO {
+            entries.append(
+                SystemLogEntry(
+                    timestamp: "09:32:44.008",
+                    level: "E",
+                    process: "kernel",
+                    message: "AppleUSBXHCIStream: abortGated device 1 (Rugged USB-C) endpoint 0x81"
+                )
+            )
+        }
+
+        return entries
     }
 }

@@ -32,7 +32,20 @@ make app
 
 # Build and launch MountWatch.app
 make run
+
+# Install into /Applications/MountWatch.app (recommended for Launch at Login)
+make install
 ```
+
+## Features (v0.2)
+
+- **Live `fsck_*` Visibility**: Throughput (MB/s), 60-second sparkline, bytes scanned, CPU/elapsed time, and `IOKit` read/write error & retry counters.
+- **Learned ETA & Persistent History**: Saves per-volume check baselines in `~/Library/Application Support/MountWatch/history.json` to estimate progress and time remaining on future checks.
+- **USB Link & Power Diagnostics**: Shows negotiated USB speed (`5 Gbps`, `480 Mbps` degraded cable warning, `USB4 Tunnel`) and bus current (`mA`).
+- **On-Demand System Log Tail**: Inspects `diskarbitrationd` and kernel storage/USB logs for any active or unmounted volume.
+- **Safe Eject + Blocker Detection**: Ejects mounted external drives and uses `lsof` to reveal which app/file is blocking an eject.
+- **One-Click Read-Only Mount**: Runs `diskutil mount readOnly` directly for volumes that fail to mount.
+- **Unexpected Disconnect Alerts & Optional S.M.A.R.T.**: Warns when a mounted external volume drops unexpectedly, and reads `smartctl` metrics if `smartmontools` is installed (`brew install smartmontools`).
 
 ## Demo / Simulation Mode
 

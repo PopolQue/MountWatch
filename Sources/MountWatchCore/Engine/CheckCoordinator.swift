@@ -4,6 +4,8 @@ public struct TickResult: Sendable {
     public let activeSessions: [ActiveCheckSession]
     public let externalVolumes: [DiskVolumeInfo]
     public let externalDiskStats: [String: IOBlockStorageStats]
+    public let externalDiskLinks: [String: DiskLinkInfo]
+    public let volumeBaselines: [String: VolumeCheckBaseline]
     public let recentHistory: [CompletedCheckRecord]
     public let events: [CheckEvent]
     public let isSleepPrevented: Bool
@@ -13,6 +15,8 @@ public struct TickResult: Sendable {
         activeSessions: [ActiveCheckSession],
         externalVolumes: [DiskVolumeInfo],
         externalDiskStats: [String: IOBlockStorageStats],
+        externalDiskLinks: [String: DiskLinkInfo] = [:],
+        volumeBaselines: [String: VolumeCheckBaseline] = [:],
         recentHistory: [CompletedCheckRecord],
         events: [CheckEvent],
         isSleepPrevented: Bool,
@@ -21,6 +25,8 @@ public struct TickResult: Sendable {
         self.activeSessions = activeSessions
         self.externalVolumes = externalVolumes
         self.externalDiskStats = externalDiskStats
+        self.externalDiskLinks = externalDiskLinks
+        self.volumeBaselines = volumeBaselines
         self.recentHistory = recentHistory
         self.events = events
         self.isSleepPrevented = isSleepPrevented
@@ -35,6 +41,8 @@ public final class CheckCoordinator: @unchecked Sendable {
     private let diskCatalog: any DiskCatalogProviding
     private let statsReader: any DiskStatsReading
     private let sleepPreventer: any SleepPreventing
+    private let usbLinkReader: (any USBLinkReading)?
+    private let historyStore: (any CheckHistoryStoring)?
     private let completionGracePeriod: TimeInterval
     private let stallThresholdSeconds: TimeInterval
     private let maxHistorySamples: Int
@@ -43,6 +51,9 @@ public final class CheckCoordinator: @unchecked Sendable {
     private var activeSessionsByKey: [String: ActiveCheckSession] = [:]
     private var pendingCompletions: [String: PendingCompletion] = [:]
     private var recentHistory: [CompletedCheckRecord] = []
+    private var previouslyMountedExternal: [String: DiskVolumeInfo] = [:]
+    private var expectedCleanUnmountPaths: Set<String> = []
+    private var expectedCleanUnmountBSDNames: Set<String> = []
 
     private struct PendingCompletion {
         let session: ActiveCheckSession
@@ -54,6 +65,8 @@ public final class CheckCoordinator: @unchecked Sendable {
         diskCatalog: any DiskCatalogProviding,
         statsReader: any DiskStatsReading,
         sleepPreventer: any SleepPreventing,
+        usbLinkReader: (any USBLinkReading)? = nil,
+        historyStore: (any CheckHistoryStoring)? = nil,
         completionGracePeriod: TimeInterval = 5.0,
         stallThresholdSeconds: TimeInterval = 45.0,
         maxHistorySamples: Int = 60,
@@ -63,10 +76,29 @@ public final class CheckCoordinator: @unchecked Sendable {
         self.diskCatalog = diskCatalog
         self.statsReader = statsReader
         self.sleepPreventer = sleepPreventer
+        self.usbLinkReader = usbLinkReader
+        self.historyStore = historyStore
         self.completionGracePeriod = completionGracePeriod
         self.stallThresholdSeconds = stallThresholdSeconds
         self.maxHistorySamples = maxHistorySamples
         self.maxCompletedHistory = maxCompletedHistory
+        if let loaded = historyStore?.loadRecords() {
+            self.recentHistory = Array(loaded.prefix(maxCompletedHistory))
+        }
+    }
+
+    public func markExpectedUnmount(bsdName: String?, volumePath: URL?) {
+        if let bsdName, !bsdName.isEmpty {
+            expectedCleanUnmountBSDNames.insert(bsdName)
+        }
+        if let path = volumePath?.standardizedFileURL.path, !path.isEmpty {
+            expectedCleanUnmountPaths.insert(path)
+        }
+    }
+
+    public func clearHistory() {
+        recentHistory.removeAll()
+        historyStore?.clearRecords()
     }
 
     public func tick(now: Date = Date()) -> TickResult {
@@ -77,6 +109,7 @@ public final class CheckCoordinator: @unchecked Sendable {
         var events: [CheckEvent] = []
         var nextSessionsByKey: [String: ActiveCheckSession] = [:]
         var diskStatsCache: [String: IOBlockStorageStats] = [:]
+        var diskLinksCache: [String: DiskLinkInfo] = [:]
 
         func cachedStats(forWholeDisk wholeDisk: String) -> IOBlockStorageStats? {
             if let existing = diskStatsCache[wholeDisk] {
@@ -89,8 +122,20 @@ public final class CheckCoordinator: @unchecked Sendable {
             return nil
         }
 
+        func cachedLink(forWholeDisk wholeDisk: String, protocolHint: String?) -> DiskLinkInfo? {
+            if let existing = diskLinksCache[wholeDisk] {
+                return existing
+            }
+            if let fetched = usbLinkReader?.readLinkInfo(forWholeDiskBSDName: wholeDisk, protocolHint: protocolHint) {
+                diskLinksCache[wholeDisk] = fetched
+                return fetched
+            }
+            return nil
+        }
+
         for volume in externalVolumes {
             _ = cachedStats(forWholeDisk: volume.wholeDiskBSDName)
+            _ = cachedLink(forWholeDisk: volume.wholeDiskBSDName, protocolHint: volume.protocolName)
         }
 
         for process in processes {
@@ -100,6 +145,13 @@ public final class CheckCoordinator: @unchecked Sendable {
                 ?? matchedVolume?.wholeDiskBSDName
                 ?? process.targetPartitionBSDName.map { MountWatchFormatters.extractWholeDiskBSDName(from: $0) }
             let currentStats = wholeDisk.flatMap { cachedStats(forWholeDisk: $0) }
+            let linkInfo = wholeDisk.flatMap { cachedLink(forWholeDisk: $0, protocolHint: matchedVolume?.protocolName) }
+
+            let volumeKey = CheckHistoryKeys.volumeKey(
+                for: matchedVolume,
+                fallbackBSDName: process.targetPartitionBSDName ?? wholeDisk ?? "unknown"
+            )
+            let baseline = historyStore?.baseline(forVolumeKey: volumeKey)
 
             if let previous = activeSessionsByKey[key] {
                 let updated = updateSession(
@@ -107,6 +159,8 @@ public final class CheckCoordinator: @unchecked Sendable {
                     process: process,
                     volume: matchedVolume ?? previous.volume,
                     currentStats: currentStats,
+                    linkInfo: linkInfo ?? previous.linkInfo,
+                    baseline: baseline,
                     now: now
                 )
                 nextSessionsByKey[key] = updated
@@ -122,6 +176,14 @@ public final class CheckCoordinator: @unchecked Sendable {
                     lastIOActivityAt: now,
                     now: now
                 )
+                let initialEstimate = baseline.flatMap {
+                    CheckHistoryKeys.estimateProgress(
+                        bytesScanned: currentStats?.bytesRead ?? 0,
+                        elapsedSeconds: process.elapsedSeconds,
+                        readBytesPerSecond: 0,
+                        baseline: $0
+                    )
+                }
                 let session = ActiveCheckSession(
                     process: process,
                     volume: matchedVolume,
@@ -135,7 +197,9 @@ public final class CheckCoordinator: @unchecked Sendable {
                     ],
                     health: initialHealth,
                     lastIOActivityAt: now,
-                    isSimulated: false
+                    isSimulated: false,
+                    linkInfo: linkInfo,
+                    estimatedProgress: initialEstimate
                 )
                 nextSessionsByKey[key] = session
                 events.append(.started(session))
@@ -156,6 +220,10 @@ public final class CheckCoordinator: @unchecked Sendable {
             }
 
             if let outcome = resolveOutcome(for: pending, volumes: volumes, now: now) {
+                let volumeKey = CheckHistoryKeys.volumeKey(
+                    for: pending.session.volume,
+                    fallbackBSDName: pending.session.partitionBSDName
+                )
                 let record = CompletedCheckRecord(
                     volumeName: pending.session.displayVolumeName,
                     bsdName: pending.session.partitionBSDName,
@@ -169,12 +237,10 @@ public final class CheckCoordinator: @unchecked Sendable {
                     readErrors: pending.session.latestStats?.readErrors ?? 0,
                     writeErrors: pending.session.latestStats?.writeErrors ?? 0,
                     readRetries: pending.session.latestStats?.readRetries ?? 0,
-                    isSimulated: false
+                    isSimulated: false,
+                    volumeKey: volumeKey
                 )
-                recentHistory.insert(record, at: 0)
-                if recentHistory.count > maxCompletedHistory {
-                    recentHistory.removeLast(recentHistory.count - maxCompletedHistory)
-                }
+                appendRecord(record)
                 events.append(.completed(record))
             } else {
                 remainingPending[key] = pending
@@ -183,6 +249,62 @@ public final class CheckCoordinator: @unchecked Sendable {
 
         pendingCompletions = remainingPending
         activeSessionsByKey = nextSessionsByKey
+
+        // Detect unexpected disconnects of previously mounted external partitions.
+        let activePartitionNames = Set(nextSessionsByKey.values.map(\.partitionBSDName))
+        let pendingPartitionNames = Set(remainingPending.values.map { $0.session.partitionBSDName })
+        let currentVolumeByBSD = Dictionary(uniqueKeysWithValues: externalVolumes.map { ($0.bsdName, $0) })
+
+        for (bsdName, prevVolume) in previouslyMountedExternal {
+            let stillPresentAndMounted = currentVolumeByBSD[bsdName]?.isMounted == true
+            if stillPresentAndMounted { continue }
+
+            let wholeDiskStillPresent = externalVolumes.contains {
+                $0.bsdName == prevVolume.wholeDiskBSDName || $0.wholeDiskBSDName == prevVolume.wholeDiskBSDName
+            }
+            if wholeDiskStillPresent && currentVolumeByBSD[bsdName] != nil {
+                // Partition unmounted cleanly or is still attached.
+                continue
+            }
+
+            let prevPath = prevVolume.volumePath?.standardizedFileURL.path
+            let wasExpected = expectedCleanUnmountBSDNames.remove(bsdName) != nil
+                || (prevPath != nil && expectedCleanUnmountPaths.remove(prevPath!) != nil)
+            if wasExpected {
+                continue
+            }
+
+            if activePartitionNames.contains(bsdName) || pendingPartitionNames.contains(bsdName) {
+                continue
+            }
+
+            let volumeKey = CheckHistoryKeys.volumeKey(for: prevVolume, fallbackBSDName: bsdName)
+            let stats = diskStatsCache[prevVolume.wholeDiskBSDName]
+            let record = CompletedCheckRecord(
+                volumeName: prevVolume.displayName,
+                bsdName: bsdName,
+                filesystem: (prevVolume.filesystemKind ?? "Disk").uppercased(),
+                startedAt: now,
+                finishedAt: now,
+                durationSeconds: 0,
+                outcome: .unexpectedDisconnect,
+                totalBytesRead: stats?.bytesRead ?? 0,
+                totalBytesWritten: stats?.bytesWritten ?? 0,
+                readErrors: stats?.readErrors ?? 0,
+                writeErrors: stats?.writeErrors ?? 0,
+                readRetries: stats?.readRetries ?? 0,
+                isSimulated: false,
+                volumeKey: volumeKey
+            )
+            appendRecord(record)
+            events.append(.completed(record))
+        }
+
+        previouslyMountedExternal = Dictionary(
+            uniqueKeysWithValues: externalVolumes
+                .filter { !$0.isWholeDisk && $0.isMounted }
+                .map { ($0.bsdName, $0) }
+        )
 
         let activeSessions = nextSessionsByKey.values.sorted { lhs, rhs in
             lhs.detectedAt < rhs.detectedAt
@@ -201,11 +323,21 @@ public final class CheckCoordinator: @unchecked Sendable {
             activeSessions: activeSessions,
             externalVolumes: externalVolumes,
             externalDiskStats: diskStatsCache,
+            externalDiskLinks: diskLinksCache,
+            volumeBaselines: historyStore?.loadBaselines() ?? [:],
             recentHistory: recentHistory,
             events: events,
             isSleepPrevented: sleepPreventer.isAssertionActive,
             recommendedPollInterval: recommendedInterval
         )
+    }
+
+    private func appendRecord(_ record: CompletedCheckRecord) {
+        recentHistory.insert(record, at: 0)
+        if recentHistory.count > maxCompletedHistory {
+            recentHistory.removeLast(recentHistory.count - maxCompletedHistory)
+        }
+        historyStore?.recordCompletion(record)
     }
 
     private func sessionKey(for process: FsckProcessInfo) -> String {
@@ -229,6 +361,8 @@ public final class CheckCoordinator: @unchecked Sendable {
         process: FsckProcessInfo,
         volume: DiskVolumeInfo?,
         currentStats: IOBlockStorageStats?,
+        linkInfo: DiskLinkInfo?,
+        baseline: VolumeCheckBaseline?,
         now: Date
     ) -> ActiveCheckSession {
         var readBps = 0.0
@@ -285,6 +419,15 @@ public final class CheckCoordinator: @unchecked Sendable {
             now: now
         )
 
+        let estimated = baseline.flatMap {
+            CheckHistoryKeys.estimateProgress(
+                bytesScanned: currentStats?.bytesRead ?? previous.latestStats?.bytesRead ?? 0,
+                elapsedSeconds: process.elapsedSeconds,
+                readBytesPerSecond: readBps,
+                baseline: $0
+            )
+        }
+
         return ActiveCheckSession(
             process: process,
             volume: volume,
@@ -296,7 +439,9 @@ public final class CheckCoordinator: @unchecked Sendable {
             throughputHistory: history,
             health: health,
             lastIOActivityAt: lastIOActivityAt,
-            isSimulated: false
+            isSimulated: false,
+            linkInfo: linkInfo,
+            estimatedProgress: estimated
         )
     }
 
