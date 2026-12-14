@@ -6,6 +6,7 @@ struct PopoverRootView: View {
     @State private var showSettings = false
     @State private var expandedLogDisks: Set<String> = []
     @State private var refreshRotation: Double = 0
+    @State private var pendingReadOnlyMountVolume: DiskVolumeInfo?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openWindow) private var openWindow
 
@@ -66,9 +67,30 @@ struct PopoverRootView: View {
         .padding(14)
         .frame(width: 376)
         .fixedSize(horizontal: false, vertical: true)
+        .alert(
+            "Mount \(pendingReadOnlyMountVolume?.displayName ?? "Volume") Read-Only?",
+            isPresented: Binding(
+                get: { pendingReadOnlyMountVolume != nil },
+                set: { if !$0 { pendingReadOnlyMountVolume = nil } }
+            ),
+            presenting: pendingReadOnlyMountVolume
+        ) { volume in
+            Button("Mount Read-Only") {
+                pendingReadOnlyMountVolume = nil
+                store.mountReadOnly(volume)
+            }
+            Button("Cancel", role: .cancel) {
+                pendingReadOnlyMountVolume = nil
+            }
+        } message: { volume in
+            Text("MountWatch will run diskutil mount readOnly on /dev/\(volume.bsdName) and check for any active fsck pass on /dev/\(volume.wholeDiskBSDName) first. If macOS is still holding or repairing the volume, wait until the check finishes before forcing a mount.")
+        }
     }
 
     private func openAdvancedSettings() {
+        if NSEvent.modifierFlags.contains(.option) {
+            store.revealDemoSectionInSettings = true
+        }
         openWindow(id: "settings")
         NSApplication.shared.activate()
     }
@@ -76,7 +98,7 @@ struct PopoverRootView: View {
     private var settingsAccordionSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             AccordionRowButton(
-                title: "Quick Settings & Demo",
+                title: "Quick Settings",
                 isExpanded: $showSettings,
                 onToggle: nil
             ) {
@@ -87,10 +109,6 @@ struct PopoverRootView: View {
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .background(Capsule().fill(.purple.opacity(0.14)))
-                } else {
-                    Text("Demo")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
                 }
             }
 
@@ -242,6 +260,17 @@ struct PopoverRootView: View {
                         }
                     }
 
+                    let blockingFsck = store.activeFsckBlocking(volume)
+                    if let blockingFsck {
+                        Label(
+                            "\(blockingFsck.executableName) (PID \(blockingFsck.pid)) is active on /dev/\(volume.wholeDiskBSDName) — wait before mounting.",
+                            systemImage: "exclamationmark.triangle.fill"
+                        )
+                        .font(.caption2)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                    }
+
                     if let roMessage = store.readOnlyMountMessageByVolume[volume.bsdName] {
                         Text(roMessage)
                             .font(.caption2)
@@ -251,7 +280,7 @@ struct PopoverRootView: View {
                     VStack(alignment: .leading, spacing: 5) {
                         HStack(spacing: 6) {
                             Button {
-                                store.mountReadOnly(volume)
+                                pendingReadOnlyMountVolume = volume
                             } label: {
                                 if isMounting {
                                     ProgressView().controlSize(.mini)
@@ -261,7 +290,7 @@ struct PopoverRootView: View {
                             }
                             .buttonStyle(.borderedProminent)
                             .controlSize(.mini)
-                            .disabled(isMounting)
+                            .disabled(isMounting || blockingFsck != nil)
 
                             let cmdID = "ro-\(volume.bsdName)"
                             Button(store.copiedFeedbackID == cmdID ? "Copied" : "Copy Cmd") {

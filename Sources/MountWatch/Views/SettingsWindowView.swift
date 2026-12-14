@@ -5,6 +5,7 @@ struct SettingsWindowView: View {
     @Bindable var store: MountWatchStore
     @State private var newIgnoredVolume = ""
     @State private var showResetConfirmation = false
+    @State private var showDemoMode = false
 
     var body: some View {
         TabView {
@@ -29,6 +30,18 @@ struct SettingsWindowView: View {
                 }
         }
         .frame(width: 560, height: 480)
+        .onAppear {
+            if store.revealDemoSectionInSettings || store.isSimulationActive {
+                showDemoMode = true
+                store.revealDemoSectionInSettings = false
+            }
+        }
+        .onChange(of: store.revealDemoSectionInSettings) { _, shouldReveal in
+            if shouldReveal {
+                showDemoMode = true
+                store.revealDemoSectionInSettings = false
+            }
+        }
         .alert("Reset All Settings?", isPresented: $showResetConfirmation) {
             Button("Reset to Defaults", role: .destructive) {
                 store.resetSettingsToDefaults()
@@ -70,23 +83,28 @@ struct SettingsWindowView: View {
             }
 
             Section {
-                HStack(spacing: 8) {
-                    ForEach(SimulationScenario.allCases) { scenario in
-                        Button(shortDemoLabel(for: scenario)) {
-                            store.startSimulation(scenario)
+                DisclosureGroup("Developer & Demo Mode", isExpanded: $showDemoMode) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 8) {
+                            ForEach(SimulationScenario.allCases) { scenario in
+                                Button(shortDemoLabel(for: scenario)) {
+                                    store.startSimulation(scenario)
+                                }
+                            }
+                            Spacer()
+                            if store.isSimulationActive {
+                                Button("Stop Demo") {
+                                    store.stopSimulation()
+                                }
+                            }
                         }
+
+                        Text("Preview active check cards, health warnings, and notifications without a dirty drive.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
-                    Spacer()
-                    if store.isSimulationActive {
-                        Button("Stop Demo") {
-                            store.stopSimulation()
-                        }
-                    }
+                    .padding(.top, 4)
                 }
-            } header: {
-                Text("Demo / Simulation")
-            } footer: {
-                Text("Preview active check cards, health warnings, and notifications without a dirty drive.")
             }
 
             Section {

@@ -238,4 +238,43 @@ struct SettingsTests {
         store.setMaxRecords(10)
         #expect(store.loadRecords().count == 10)
     }
+
+    @Test("MountSafetyGuard blocks active fsck on same partition or sibling partition on same physical disk")
+    func mountSafetyGuardBlocksSameOrSiblingPartition() {
+        let activeExFAT = FsckProcessInfo(
+            pid: 4201,
+            ppid: 1,
+            executableName: "fsck_exfat",
+            filesystemDisplayName: "exFAT",
+            mode: .autoRepair,
+            targetPartitionBSDName: "disk4s1",
+            wholeDiskBSDName: "disk4",
+            cpuPercent: 12.0,
+            elapsedSeconds: 15,
+            processState: "R",
+            rawCommand: "/System/Library/Filesystems/exfat.fs/Contents/Resources/fsck_exfat -y /dev/rdisk4s1",
+            isSystemTriggered: true
+        )
+
+        let samePartition = MountSafetyGuard.blockingFsckProcess(
+            forPartitionBSDName: "disk4s1",
+            wholeDiskBSDName: "disk4",
+            activeProcesses: [activeExFAT]
+        )
+        #expect(samePartition?.pid == 4201)
+
+        let siblingPartition = MountSafetyGuard.blockingFsckProcess(
+            forPartitionBSDName: "disk4s2",
+            wholeDiskBSDName: "disk4",
+            activeProcesses: [activeExFAT]
+        )
+        #expect(siblingPartition?.pid == 4201)
+
+        let unrelatedDisk = MountSafetyGuard.blockingFsckProcess(
+            forPartitionBSDName: "disk5s1",
+            wholeDiskBSDName: "disk5",
+            activeProcesses: [activeExFAT]
+        )
+        #expect(unrelatedDisk == nil)
+    }
 }

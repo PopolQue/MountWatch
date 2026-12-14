@@ -25,6 +25,7 @@ final class MountWatchStore {
     var isSleepPrevented: Bool = false
     var isSimulationActive: Bool = false
     var simulatedScenario: SimulationScenario = .healthyExFAT
+    var revealDemoSectionInSettings: Bool = false
 
     var logsByDisk: [String: [SystemLogEntry]] = [:]
     var loadingLogsForDisk: Set<String> = []
@@ -327,13 +328,41 @@ final class MountWatchStore {
         diskActions.revealProcess(pid: pid)
     }
 
+    func activeFsckBlocking(_ volume: DiskVolumeInfo) -> FsckProcessInfo? {
+        MountSafetyGuard.blockingFsckProcess(
+            forPartitionBSDName: volume.bsdName,
+            wholeDiskBSDName: volume.wholeDiskBSDName,
+            activeProcesses: activeSessions.filter { !$0.isSimulated }.map(\.process)
+        )
+    }
+
     func mountReadOnly(_ volume: DiskVolumeInfo) {
         guard !mountingReadOnlyIDs.contains(volume.bsdName) else { return }
+        if let blocking = activeFsckBlocking(volume) {
+            readOnlyMountMessageByVolume[volume.bsdName] =
+                "Blocked: \(blocking.executableName) (PID \(blocking.pid)) is active on /dev/\(volume.wholeDiskBSDName). Wait for it to finish before mounting."
+            return
+        }
+
         mountingReadOnlyIDs.insert(volume.bsdName)
         readOnlyMountMessageByVolume.removeValue(forKey: volume.bsdName)
 
         Task { [weak self] in
             guard let self else { return }
+            let liveProcesses = await Task.detached(priority: .userInitiated) {
+                SystemProcessScanner().scanFsckProcesses()
+            }.value
+            if let blocking = MountSafetyGuard.blockingFsckProcess(
+                forPartitionBSDName: volume.bsdName,
+                wholeDiskBSDName: volume.wholeDiskBSDName,
+                activeProcesses: liveProcesses
+            ) {
+                self.mountingReadOnlyIDs.remove(volume.bsdName)
+                self.readOnlyMountMessageByVolume[volume.bsdName] =
+                    "Blocked: \(blocking.executableName) (PID \(blocking.pid)) is active on /dev/\(volume.wholeDiskBSDName). Wait for it to finish before mounting."
+                return
+            }
+
             let result = await self.diskActions.mountReadOnly(bsdName: volume.bsdName)
             self.mountingReadOnlyIDs.remove(volume.bsdName)
             switch result {

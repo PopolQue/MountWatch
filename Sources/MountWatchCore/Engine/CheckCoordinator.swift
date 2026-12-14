@@ -536,3 +536,16 @@ public final class CheckCoordinator: @unchecked Sendable {
         return nil
     }
 }
+
+public enum MountSafetyGuard: Sendable {
+    public static func blockingFsckProcess(
+        forPartitionBSDName partitionBSDName: String,
+        wholeDiskBSDName: String,
+        activeProcesses: [FsckProcessInfo]
+    ) -> FsckProcessInfo? {
+        activeProcesses.first { process in
+            process.targetPartitionBSDName == partitionBSDName ||
+            process.wholeDiskBSDName == wholeDiskBSDName
+        }
+    }
+}

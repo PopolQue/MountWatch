@@ -91,7 +91,7 @@ open /Applications/MountWatch.app
 You can preview every UI state and macOS notification without a dirty drive:
 
 1. Click the **MountWatch** menu bar icon.
-2. Expand **Settings & Simulation** (or click the gear icon).
+2. Open **Settings (`⌘,`) → General → Developer & Demo Mode** (or Option-click the top-right gear icon in the popover to jump straight to it).
 3. Trigger **Healthy**, **Read Errors**, or **Stalled** scenarios, inspect the simulated **System Log**, and test **Mount**, **Unplug**, or **Fail Mount** outcomes.
 
 ---
