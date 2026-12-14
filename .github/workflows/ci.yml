@@ -25,5 +25,5 @@ jobs:
       - name: Verify Universal architectures and signature
         run: |
           lipo -info dist/MountWatch.app/Contents/MacOS/MountWatch
-          lipo -verify_arch arm64 x86_64 dist/MountWatch.app/Contents/MacOS/MountWatch
+          lipo dist/MountWatch.app/Contents/MacOS/MountWatch -verify_arch arm64 x86_64
           codesign --verify --verbose dist/MountWatch.app
