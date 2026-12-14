@@ -6,6 +6,7 @@ struct StorageTopologyTreeView: View {
     let rootNodes: [StorageTreeNode]
     @Binding var expandedLogDisks: Set<String>
     let onRequestReadOnlyMount: (DiskVolumeInfo) -> Void
+    let onRequestRename: (RenameTarget) -> Void
 
     @State private var expandedSubHubIDs: Set<String> = []
     @State private var collapsedSubHubIDs: Set<String> = []
@@ -196,6 +197,8 @@ struct StorageTopologyTreeView: View {
         case .hubEnclosure(let report):
             let showFindings = expandedHubFindingIDs.contains(report.id)
             let badgeColor = severityColor(for: report.overallSeverity)
+            let resolvedHubName = store.displayName(for: report)
+            let hubAlias = store.customAlias(for: report)
 
             Button {
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
@@ -207,7 +210,7 @@ struct StorageTopologyTreeView: View {
                 }
             } label: {
                 HStack(spacing: 5) {
-                    Text(report.displayName)
+                    Text(resolvedHubName)
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
@@ -233,6 +236,28 @@ struct StorageTopologyTreeView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(TactileButtonStyle())
+            .help(hubAlias != nil ? "OEM hardware: \(report.displayName)" : report.displayName)
+            .contextMenu {
+                Button("Rename Hub…") {
+                    onRequestRename(
+                        RenameTarget(
+                            id: "hub-\(report.effectiveHardwareKey)",
+                            kind: .hub(hardwareKey: report.effectiveHardwareKey),
+                            originalName: report.displayName,
+                            currentAlias: hubAlias
+                        )
+                    )
+                }
+                if hubAlias != nil {
+                    Button("Reset Name") {
+                        store.removeCustomHubName(forHardwareKey: report.effectiveHardwareKey)
+                    }
+                }
+                Divider()
+                Button("Copy Hub Report") {
+                    store.copyHubReport(report)
+                }
+            }
 
         case .usbRootLane(let label, _):
             Text(label)
@@ -348,6 +373,8 @@ struct StorageTopologyTreeView: View {
         activeSession: ActiveCheckSession?
     ) -> some View {
         let singleVolume = volumes.count == 1 ? volumes[0] : nil
+        let resolvedName = singleVolume.map { store.displayName(for: $0) } ?? displayName
+        let driveAlias = singleVolume.flatMap { store.customAlias(for: $0) }
         let smartResult = store.smartResultsByDisk[wholeDiskBSDName]
         let isLoadingSmart = store.loadingSmartForDisk.contains(wholeDiskBSDName)
 
@@ -358,10 +385,11 @@ struct StorageTopologyTreeView: View {
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
 
-                Text(displayName)
+                Text(resolvedName)
                     .font(.caption.weight(.semibold))
                     .lineLimit(1)
                     .truncationMode(.middle)
+                    .help(driveAlias != nil && singleVolume != nil ? "Volume: \(singleVolume!.displayName) (/dev/\(singleVolume!.bsdName))" : resolvedName)
 
                 if let speedLabel {
                     Text("· \(speedLabel)")
@@ -481,6 +509,27 @@ struct StorageTopologyTreeView: View {
                         )
                     }
                 )
+            }
+        }
+        .contextMenu {
+            if let vol = singleVolume {
+                let volKey = store.driveAliasKey(for: vol)
+                let alias = store.customAlias(for: vol)
+                Button("Rename Drive…") {
+                    onRequestRename(
+                        RenameTarget(
+                            id: "drive-\(volKey)",
+                            kind: .drive(volumeKey: volKey),
+                            originalName: vol.displayName,
+                            currentAlias: alias
+                        )
+                    )
+                }
+                if alias != nil {
+                    Button("Reset Name") {
+                        store.removeCustomDriveName(forVolumeKey: volKey)
+                    }
+                }
             }
         }
     }
@@ -607,15 +656,19 @@ struct StorageTopologyTreeView: View {
         let isEjecting = store.ejectingVolumeIDs.contains(volume.bsdName)
         let isMounting = store.mountingReadOnlyIDs.contains(volume.bsdName)
         let blockingFsck = store.activeFsckBlocking(volume)
+        let resolvedVolName = store.displayName(for: volume)
+        let volAlias = store.customAlias(for: volume)
+        let volKey = store.driveAliasKey(for: volume)
 
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 5) {
                 Text("[\(volume.bsdName)]")
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
-                Text(volume.displayName)
+                Text(resolvedVolName)
                     .font(.caption2.weight(.medium))
                     .lineLimit(1)
+                    .help(volAlias != nil ? "Volume: \(volume.displayName) (/dev/\(volume.bsdName))" : resolvedVolName)
                 Text("· \((volume.filesystemKind ?? "disk").uppercased())")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
@@ -672,6 +725,23 @@ struct StorageTopologyTreeView: View {
                     message: blockerInfo.message,
                     blockers: blockerInfo.blockers
                 )
+            }
+        }
+        .contextMenu {
+            Button("Rename Drive…") {
+                onRequestRename(
+                    RenameTarget(
+                        id: "drive-\(volKey)",
+                        kind: .drive(volumeKey: volKey),
+                        originalName: volume.displayName,
+                        currentAlias: volAlias
+                    )
+                )
+            }
+            if volAlias != nil {
+                Button("Reset Name") {
+                    store.removeCustomDriveName(forVolumeKey: volKey)
+                }
             }
         }
     }

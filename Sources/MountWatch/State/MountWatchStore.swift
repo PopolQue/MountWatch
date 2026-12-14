@@ -500,7 +500,61 @@ final class MountWatchStore {
     }
 
     func copyHubReport(_ report: USBHubReport) {
-        copyToClipboard(report.diagnosticText, feedbackID: "hub-\(report.id)")
+        copyToClipboard(
+            report.diagnosticText(alias: customAlias(for: report)),
+            feedbackID: "hub-\(report.id)"
+        )
+    }
+
+    func customAlias(for hub: USBHubReport) -> String? {
+        settings.customHubNames[hub.effectiveHardwareKey]
+    }
+
+    func displayName(for hub: USBHubReport) -> String {
+        settings.resolvedHubName(hardwareKey: hub.effectiveHardwareKey, fallback: hub.displayName)
+    }
+
+    func setCustomHubName(_ name: String, forHardwareKey key: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            settings.customHubNames.removeValue(forKey: key)
+        } else {
+            settings.customHubNames[key] = trimmed
+        }
+    }
+
+    func removeCustomHubName(forHardwareKey key: String) {
+        settings.customHubNames.removeValue(forKey: key)
+    }
+
+    func driveAliasKey(for volume: DiskVolumeInfo) -> String {
+        CheckHistoryKeys.volumeKey(for: volume, fallbackBSDName: volume.bsdName)
+    }
+
+    func customAlias(for volume: DiskVolumeInfo) -> String? {
+        settings.customDriveNames[driveAliasKey(for: volume)]
+    }
+
+    func displayName(for volume: DiskVolumeInfo) -> String {
+        settings.resolvedDriveName(volumeKey: driveAliasKey(for: volume), fallback: volume.displayName)
+    }
+
+    func setCustomDriveName(_ name: String, forVolumeKey key: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            settings.customDriveNames.removeValue(forKey: key)
+        } else {
+            settings.customDriveNames[key] = trimmed
+        }
+    }
+
+    func removeCustomDriveName(forVolumeKey key: String) {
+        settings.customDriveNames.removeValue(forKey: key)
+    }
+
+    func clearAllCustomNames() {
+        settings.customHubNames.removeAll()
+        settings.customDriveNames.removeAll()
     }
 
     func quit() {

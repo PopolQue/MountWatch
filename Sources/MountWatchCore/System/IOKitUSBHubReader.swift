@@ -36,6 +36,7 @@ public final class IOKitUSBHubReader: USBHubReading {
         let displayPortActive: Bool
         let powerInActive: Bool?
         let ccVendorID: Int?
+        let ccProductID: Int?
     }
 
     public init() {}
@@ -147,8 +148,15 @@ public final class IOKitUSBHubReader: USBHubReading {
             let powerMode = derivePowerMode(rootNodes: rootNodes, usbcMeta: usbcMeta)
             let hasActiveFsckOnHub = !group.diskBSDNames.isDisjoint(with: activeFsckWholeDisks)
 
+            let hardwareKey = deriveHardwareKey(
+                rootNodes: rootNodes,
+                usbcMeta: usbcMeta,
+                fallbackID: group.id
+            )
+
             let snapshot = USBHubSnapshot(
                 id: group.id,
+                hardwareKey: hardwareKey,
                 displayName: displayName,
                 macPortLabel: macPortLabel,
                 usbCPortNumber: group.usbCPortNumber,
@@ -513,6 +521,7 @@ public final class IOKitUSBHubReader: USBHubReading {
             var dpActive = false
             var powerInActive: Bool?
             var ccVendorID: Int?
+            var ccProductID: Int?
 
             var childIter: io_iterator_t = IO_OBJECT_NULL
             if IORegistryEntryGetChildIterator(ioPort, kIOServicePlane, &childIter) == KERN_SUCCESS {
@@ -525,6 +534,7 @@ public final class IOKitUSBHubReader: USBHubReading {
                         dpActive = readOptionalBoolProperty("Active", from: child) ?? false
                     } else if IOObjectConformsTo(child, "IOPortTransportStateCC") != 0 {
                         ccVendorID = readIntProperty("Vendor ID (SOP)", from: child)
+                        ccProductID = readIntProperty("Product ID (SOP)", from: child)
                     }
                 }
             }
@@ -536,7 +546,8 @@ public final class IOKitUSBHubReader: USBHubReading {
                 displayPortCapable: dpCapable,
                 displayPortActive: dpActive,
                 powerInActive: powerInActive,
-                ccVendorID: ccVendorID
+                ccVendorID: ccVendorID,
+                ccProductID: ccProductID
             )
         }
 
@@ -544,6 +555,38 @@ public final class IOKitUSBHubReader: USBHubReading {
     }
 
     // MARK: - Naming & Power Classification
+
+    private func deriveHardwareKey(
+        rootNodes: [USBHubDeviceNode],
+        usbcMeta: USBCControllerMetadata?,
+        fallbackID: String
+    ) -> String {
+        let hubVIDPIDs = collectHubVIDPIDs(in: rootNodes).sorted()
+        if let ccVID = usbcMeta?.ccVendorID {
+            let ccPID = usbcMeta?.ccProductID ?? 0
+            let ccPart = String(format: "%04x:%04x", ccVID, ccPID)
+            if hubVIDPIDs.isEmpty {
+                return "hub-cc-\(ccPart)"
+            }
+            return "hub-cc-\(ccPart)-\(hubVIDPIDs.joined(separator: "-"))"
+        }
+        if !hubVIDPIDs.isEmpty {
+            return "hub-vid-\(hubVIDPIDs.joined(separator: "-"))"
+        }
+        return fallbackID
+    }
+
+    private func collectHubVIDPIDs(in nodes: [USBHubDeviceNode]) -> [String] {
+        var pairs: [String] = []
+        for node in nodes {
+            if node.isHub || node.isBillboard, let vid = node.vendorID {
+                let pid = node.productID ?? 0
+                pairs.append(String(format: "%04x:%04x", vid, pid))
+            }
+            pairs.append(contentsOf: collectHubVIDPIDs(in: node.children))
+        }
+        return pairs
+    }
 
     private func deriveHubDisplayName(
         rootNodes: [USBHubDeviceNode],

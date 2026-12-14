@@ -68,6 +68,8 @@ public struct MountWatchSettings: Codable, Sendable, Equatable {
     public var includeMountedDiskImages: Bool
     public var ignoredVolumeIdentifiers: [String]
     public var customSmartCtlPath: String
+    public var customHubNames: [String: String]
+    public var customDriveNames: [String: String]
 
     public static let defaultValue = MountWatchSettings()
 
@@ -85,7 +87,9 @@ public struct MountWatchSettings: Codable, Sendable, Equatable {
         notifications: NotificationPreferences = .init(),
         includeMountedDiskImages: Bool = false,
         ignoredVolumeIdentifiers: [String] = [],
-        customSmartCtlPath: String = ""
+        customSmartCtlPath: String = "",
+        customHubNames: [String: String] = [:],
+        customDriveNames: [String: String] = [:]
     ) {
         self.preventSleepWhileChecking = preventSleepWhileChecking
         self.autoOpenFinderOnMount = autoOpenFinderOnMount
@@ -101,6 +105,29 @@ public struct MountWatchSettings: Codable, Sendable, Equatable {
         self.includeMountedDiskImages = includeMountedDiskImages
         self.ignoredVolumeIdentifiers = ignoredVolumeIdentifiers
         self.customSmartCtlPath = customSmartCtlPath
+        self.customHubNames = customHubNames
+        self.customDriveNames = customDriveNames
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = MountWatchSettings.defaultValue
+        self.preventSleepWhileChecking = try c.decodeIfPresent(Bool.self, forKey: .preventSleepWhileChecking) ?? d.preventSleepWhileChecking
+        self.autoOpenFinderOnMount = try c.decodeIfPresent(Bool.self, forKey: .autoOpenFinderOnMount) ?? d.autoOpenFinderOnMount
+        self.menuBarReadoutMode = try c.decodeIfPresent(MenuBarReadoutMode.self, forKey: .menuBarReadoutMode) ?? d.menuBarReadoutMode
+        self.showNonJournaledReminder = try c.decodeIfPresent(Bool.self, forKey: .showNonJournaledReminder) ?? d.showNonJournaledReminder
+        self.activePollIntervalSeconds = try c.decodeIfPresent(Double.self, forKey: .activePollIntervalSeconds) ?? d.activePollIntervalSeconds
+        self.idlePollIntervalSeconds = try c.decodeIfPresent(Double.self, forKey: .idlePollIntervalSeconds) ?? d.idlePollIntervalSeconds
+        self.stallThresholdSeconds = try c.decodeIfPresent(Double.self, forKey: .stallThresholdSeconds) ?? d.stallThresholdSeconds
+        self.completionGracePeriodSeconds = try c.decodeIfPresent(Double.self, forKey: .completionGracePeriodSeconds) ?? d.completionGracePeriodSeconds
+        self.systemLogLookbackMinutes = try c.decodeIfPresent(Int.self, forKey: .systemLogLookbackMinutes) ?? d.systemLogLookbackMinutes
+        self.historyRetentionLimit = try c.decodeIfPresent(Int.self, forKey: .historyRetentionLimit) ?? d.historyRetentionLimit
+        self.notifications = try c.decodeIfPresent(NotificationPreferences.self, forKey: .notifications) ?? d.notifications
+        self.includeMountedDiskImages = try c.decodeIfPresent(Bool.self, forKey: .includeMountedDiskImages) ?? d.includeMountedDiskImages
+        self.ignoredVolumeIdentifiers = try c.decodeIfPresent([String].self, forKey: .ignoredVolumeIdentifiers) ?? d.ignoredVolumeIdentifiers
+        self.customSmartCtlPath = try c.decodeIfPresent(String.self, forKey: .customSmartCtlPath) ?? d.customSmartCtlPath
+        self.customHubNames = try c.decodeIfPresent([String: String].self, forKey: .customHubNames) ?? [:]
+        self.customDriveNames = try c.decodeIfPresent([String: String].self, forKey: .customDriveNames) ?? [:]
     }
 
     public func sanitized() -> MountWatchSettings {
@@ -124,7 +151,34 @@ public struct MountWatchSettings: Codable, Sendable, Equatable {
             }
         }
         copy.ignoredVolumeIdentifiers = cleanedIgnored
+        copy.customHubNames = Self.sanitizeAliasMap(customHubNames)
+        copy.customDriveNames = Self.sanitizeAliasMap(customDriveNames)
         return copy
+    }
+
+    public func resolvedHubName(hardwareKey: String, fallback: String) -> String {
+        if let alias = customHubNames[hardwareKey], !alias.isEmpty {
+            return alias
+        }
+        return fallback
+    }
+
+    public func resolvedDriveName(volumeKey: String, fallback: String) -> String {
+        if let alias = customDriveNames[volumeKey], !alias.isEmpty {
+            return alias
+        }
+        return fallback
+    }
+
+    private static func sanitizeAliasMap(_ map: [String: String]) -> [String: String] {
+        var result: [String: String] = [:]
+        for (rawKey, rawValue) in map {
+            let key = rawKey.trimmingCharacters(in: .whitespacesAndNewlines)
+            let value = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !key.isEmpty, !value.isEmpty else { continue }
+            result[key] = value
+        }
+        return result
     }
 
     public func isVolumeIgnored(_ volume: DiskVolumeInfo) -> Bool {

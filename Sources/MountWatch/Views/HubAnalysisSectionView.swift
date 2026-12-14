@@ -3,6 +3,7 @@ import SwiftUI
 
 struct HubAnalysisSectionView: View {
     @Bindable var store: MountWatchStore
+    var onRequestRename: ((RenameTarget) -> Void)? = nil
     @State private var expandedHubIDs: Set<String> = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -38,10 +39,13 @@ struct HubAnalysisSectionView: View {
                                 .foregroundStyle(accent)
 
                             VStack(alignment: .leading, spacing: 1) {
-                                Text(report.displayName)
+                                let resolvedName = store.displayName(for: report)
+                                let alias = store.customAlias(for: report)
+                                Text(resolvedName)
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(.primary)
                                     .lineLimit(1)
+                                    .help(alias != nil ? "OEM hardware: \(report.displayName)" : report.displayName)
 
                                 let driveCount = report.attachedWholeDiskBSDNames.count
                                 let driveWord = driveCount == 1 ? "drive" : "drives"
@@ -63,6 +67,29 @@ struct HubAnalysisSectionView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(TactileButtonStyle())
+                    .contextMenu {
+                        if let onRequestRename {
+                            Button("Rename Hub…") {
+                                onRequestRename(
+                                    RenameTarget(
+                                        id: "hub-\(report.effectiveHardwareKey)",
+                                        kind: .hub(hardwareKey: report.effectiveHardwareKey),
+                                        originalName: report.displayName,
+                                        currentAlias: store.customAlias(for: report)
+                                    )
+                                )
+                            }
+                        }
+                        if store.customAlias(for: report) != nil {
+                            Button("Reset Name") {
+                                store.removeCustomHubName(forHardwareKey: report.effectiveHardwareKey)
+                            }
+                        }
+                        Divider()
+                        Button("Copy Hub Report") {
+                            store.copyHubReport(report)
+                        }
+                    }
 
                     if !isExpanded && report.overallSeverity == .critical,
                        let criticalFinding = report.findings.first(where: { $0.severity == .critical }) {

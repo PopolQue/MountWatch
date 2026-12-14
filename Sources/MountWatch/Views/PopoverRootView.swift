@@ -13,6 +13,7 @@ struct PopoverRootView: View {
     @State private var expandedLogDisks: Set<String> = []
     @State private var refreshRotation: Double = 0
     @State private var pendingReadOnlyMountVolume: DiskVolumeInfo?
+    @State private var activeRenameTarget: RenameTarget?
     @State private var middleContentHeight: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openWindow) private var openWindow
@@ -35,6 +36,34 @@ struct PopoverRootView: View {
             if store.activeSessions.isEmpty {
                 compactIdleStatusBar
                     .padding(.horizontal, 14)
+            }
+
+            if let renameTarget = activeRenameTarget {
+                InlineRenameBannerView(
+                    target: renameTarget,
+                    onSave: { newName in
+                        switch renameTarget.kind {
+                        case .hub(let key):
+                            store.setCustomHubName(newName, forHardwareKey: key)
+                        case .drive(let key):
+                            store.setCustomDriveName(newName, forVolumeKey: key)
+                        }
+                        activeRenameTarget = nil
+                    },
+                    onReset: {
+                        switch renameTarget.kind {
+                        case .hub(let key):
+                            store.removeCustomHubName(forHardwareKey: key)
+                        case .drive(let key):
+                            store.removeCustomDriveName(forVolumeKey: key)
+                        }
+                        activeRenameTarget = nil
+                    },
+                    onCancel: {
+                        activeRenameTarget = nil
+                    }
+                )
+                .padding(.horizontal, 14)
             }
 
             ScrollView(.vertical) {
@@ -103,8 +132,11 @@ struct PopoverRootView: View {
                         },
                         onCopyDiagnostics: {
                             var summary = session.diagnosticSummary
+                            if let vol = session.volume, let alias = store.customAlias(for: vol) {
+                                summary += "\nDrive Alias: \(alias)"
+                            }
                             if let matchedHub {
-                                summary += "\n\n" + matchedHub.diagnosticText
+                                summary += "\n\n" + matchedHub.diagnosticText(alias: store.customAlias(for: matchedHub))
                             }
                             store.copyToClipboard(
                                 summary,
@@ -282,8 +314,11 @@ struct PopoverRootView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(volume.displayName)
+                            let resolvedName = store.displayName(for: volume)
+                            let alias = store.customAlias(for: volume)
+                            Text(resolvedName)
                                 .font(.subheadline.weight(.medium))
+                                .help(alias != nil ? "Volume: \(volume.displayName) (/dev/\(volume.bsdName))" : resolvedName)
                             Text("\(volume.hardwareSubtitle) · \((volume.filesystemKind ?? "unknown").uppercased()) · /dev/\(volume.bsdName)")
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
@@ -407,6 +442,23 @@ struct PopoverRootView: View {
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .strokeBorder(Color.orange.opacity(0.25), lineWidth: 0.5)
                 )
+                .contextMenu {
+                    let volKey = store.driveAliasKey(for: volume)
+                    let alias = store.customAlias(for: volume)
+                    Button("Rename Drive…") {
+                        activeRenameTarget = RenameTarget(
+                            id: "drive-\(volKey)",
+                            kind: .drive(volumeKey: volKey),
+                            originalName: volume.displayName,
+                            currentAlias: alias
+                        )
+                    }
+                    if alias != nil {
+                        Button("Reset Name") {
+                            store.removeCustomDriveName(forVolumeKey: volKey)
+                        }
+                    }
+                }
             }
         }
     }
@@ -432,10 +484,11 @@ struct PopoverRootView: View {
                         Image(systemName: "externaldrive.fill")
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                        Text(volume.displayName)
+                        Text(store.displayName(for: volume))
                             .font(.caption.weight(.semibold))
                             .lineLimit(1)
                             .truncationMode(.middle)
+                            .help(store.customAlias(for: volume) != nil ? "Volume: \(volume.displayName) (/dev/\(volume.bsdName))" : store.displayName(for: volume))
                         if volume.isNonJournaled && store.settings.showNonJournaledReminder {
                             Text("eject safely")
                                 .font(.caption2)
@@ -550,6 +603,23 @@ struct PopoverRootView: View {
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.5)
                 )
+                .contextMenu {
+                    let volKey = store.driveAliasKey(for: volume)
+                    let alias = store.customAlias(for: volume)
+                    Button("Rename Drive…") {
+                        activeRenameTarget = RenameTarget(
+                            id: "drive-\(volKey)",
+                            kind: .drive(volumeKey: volKey),
+                            originalName: volume.displayName,
+                            currentAlias: alias
+                        )
+                    }
+                    if alias != nil {
+                        Button("Reset Name") {
+                            store.removeCustomDriveName(forVolumeKey: volKey)
+                        }
+                    }
+                }
             }
         }
     }
@@ -676,7 +746,8 @@ struct PopoverRootView: View {
                     store: store,
                     rootNodes: treeNodes,
                     expandedLogDisks: $expandedLogDisks,
-                    onRequestReadOnlyMount: { pendingReadOnlyMountVolume = $0 }
+                    onRequestReadOnlyMount: { pendingReadOnlyMountVolume = $0 },
+                    onRequestRename: { activeRenameTarget = $0 }
                 )
             } else {
                 if !store.unmountedExternalVolumes.isEmpty {
@@ -686,7 +757,10 @@ struct PopoverRootView: View {
                     mountedVolumesSection
                 }
                 if !store.hubReports.isEmpty {
-                    HubAnalysisSectionView(store: store)
+                    HubAnalysisSectionView(
+                        store: store,
+                        onRequestRename: { activeRenameTarget = $0 }
+                    )
                 }
             }
         }

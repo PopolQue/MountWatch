@@ -208,3 +208,109 @@ struct SmartResultBannerView: View {
         )
     }
 }
+
+struct RenameTarget: Identifiable, Equatable {
+    enum Kind: Equatable {
+        case hub(hardwareKey: String)
+        case drive(volumeKey: String)
+    }
+
+    let id: String
+    let kind: Kind
+    let originalName: String
+    let currentAlias: String?
+
+    var title: String {
+        switch kind {
+        case .hub:
+            return "Rename Hub"
+        case .drive:
+            return "Rename Drive"
+        }
+    }
+}
+
+struct InlineRenameBannerView: View {
+    let target: RenameTarget
+    let onSave: (String) -> Void
+    let onReset: () -> Void
+    let onCancel: () -> Void
+
+    @State private var draftName: String
+    @FocusState private var isFieldFocused: Bool
+
+    init(
+        target: RenameTarget,
+        onSave: @escaping (String) -> Void,
+        onReset: @escaping () -> Void,
+        onCancel: @escaping () -> Void
+    ) {
+        self.target = target
+        self.onSave = onSave
+        self.onReset = onReset
+        self.onCancel = onCancel
+        self._draftName = State(initialValue: target.currentAlias ?? target.originalName)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(target.title)
+                    .font(.caption.weight(.semibold))
+                Spacer()
+                Text("Original: \(target.originalName)")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+
+            HStack(spacing: 6) {
+                TextField(target.originalName, text: $draftName)
+                    .textFieldStyle(.roundedBorder)
+                    .controlSize(.small)
+                    .focused($isFieldFocused)
+                    .onSubmit {
+                        onSave(draftName)
+                    }
+
+                Button("Save") {
+                    onSave(draftName)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+
+                if target.currentAlias != nil {
+                    Button("Reset") {
+                        onReset()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+
+                Button("Cancel") {
+                    onCancel()
+                }
+                .buttonStyle(.borderless)
+                .font(.caption2)
+                .keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(8)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(.quaternary.opacity(0.4))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(Color.accentColor.opacity(0.35), lineWidth: 0.5)
+        )
+        .onAppear {
+            isFieldFocused = true
+        }
+        .onChange(of: target.id) { _, _ in
+            draftName = target.currentAlias ?? target.originalName
+            isFieldFocused = true
+        }
+    }
+}

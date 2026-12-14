@@ -199,6 +199,7 @@ public struct USBHubFinding: Identifiable, Sendable, Equatable {
 
 public struct USBHubReport: Identifiable, Sendable, Equatable {
     public let id: String
+    public let hardwareKey: String?
     public let displayName: String
     public let macPortLabel: String?
     public let usbCPortNumber: Int?
@@ -218,6 +219,7 @@ public struct USBHubReport: Identifiable, Sendable, Equatable {
 
     public init(
         id: String,
+        hardwareKey: String? = nil,
         displayName: String,
         macPortLabel: String? = nil,
         usbCPortNumber: Int? = nil,
@@ -236,6 +238,7 @@ public struct USBHubReport: Identifiable, Sendable, Equatable {
         overallSeverity: DriveHealthStatus.Severity = .ok
     ) {
         self.id = id
+        self.hardwareKey = hardwareKey
         self.displayName = displayName
         self.macPortLabel = macPortLabel
         self.usbCPortNumber = usbCPortNumber
@@ -252,6 +255,10 @@ public struct USBHubReport: Identifiable, Sendable, Equatable {
         self.rootNodes = rootNodes
         self.findings = findings
         self.overallSeverity = overallSeverity
+    }
+
+    public var effectiveHardwareKey: String {
+        hardwareKey ?? id
     }
 
     public var powerUtilizationFraction: Double? {
@@ -279,9 +286,20 @@ public struct USBHubReport: Identifiable, Sendable, Equatable {
     }
 
     public var diagnosticText: String {
+        diagnosticText(alias: nil)
+    }
+
+    public func diagnosticText(alias: String?) -> String {
         var lines: [String] = []
         lines.append("MountWatch USB Hub Report")
-        lines.append("Hub: \(displayName)\(macPortLabel.map { " (\($0))" } ?? "")")
+        let trimmedAlias = alias?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hubHeader: String
+        if let trimmedAlias, !trimmedAlias.isEmpty, trimmedAlias != displayName {
+            hubHeader = "\(trimmedAlias) [OEM: \(displayName)]"
+        } else {
+            hubHeader = displayName
+        }
+        lines.append("Hub: \(hubHeader)\(macPortLabel.map { " (\($0))" } ?? "")")
         lines.append("Power: \(powerMode.detailLabel) — \(powerSummaryText)")
         lines.append("Faults: \(totalFaults.compactSummary)")
         if displayPortCapable {

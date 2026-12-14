@@ -277,4 +277,57 @@ struct SettingsTests {
         )
         #expect(unrelatedDisk == nil)
     }
+
+    @Test("MountWatchSettings decodes legacy JSON without alias maps and sanitizes custom names")
+    func settingsBackwardCompatibleDecodingAndAliasSanitization() throws {
+        let legacyJSON = """
+        {
+          "preventSleepWhileChecking": false,
+          "autoOpenFinderOnMount": true,
+          "menuBarReadoutMode": "eta",
+          "showNonJournaledReminder": false,
+          "activePollIntervalSeconds": 2.0,
+          "idlePollIntervalSeconds": 5.0,
+          "stallThresholdSeconds": 60.0,
+          "completionGracePeriodSeconds": 6.0,
+          "systemLogLookbackMinutes": 15,
+          "historyRetentionLimit": 100,
+          "notifications": {
+            "enabled": true,
+            "playSound": false,
+            "onCheckStarted": true,
+            "onMountedCleanly": true,
+            "onHealthWarning": true,
+            "onUnexpectedDisconnect": true,
+            "onFailedToMount": true
+          },
+          "includeMountedDiskImages": false,
+          "ignoredVolumeIdentifiers": ["Backup"],
+          "customSmartCtlPath": ""
+        }
+        """
+
+        let decoded = try JSONDecoder().decode(MountWatchSettings.self, from: Data(legacyJSON.utf8))
+        #expect(decoded.preventSleepWhileChecking == false)
+        #expect(decoded.autoOpenFinderOnMount == true)
+        #expect(decoded.customHubNames.isEmpty)
+        #expect(decoded.customDriveNames.isEmpty)
+
+        var withAliases = decoded
+        withAliases.customHubNames = [
+            " hub-cc-3679:0001 ": " Hama Desk Hub ",
+            "empty-hub": "   ",
+        ]
+        withAliases.customDriveNames = [
+            "UUID-1": " DJ Backup ",
+            " ": "Ignored",
+        ]
+        let clean = withAliases.sanitized()
+        #expect(clean.customHubNames == ["hub-cc-3679:0001": "Hama Desk Hub"])
+        #expect(clean.customDriveNames == ["UUID-1": "DJ Backup"])
+        #expect(clean.resolvedHubName(hardwareKey: "hub-cc-3679:0001", fallback: "GsCooLink") == "Hama Desk Hub")
+        #expect(clean.resolvedHubName(hardwareKey: "unknown", fallback: "GsCooLink") == "GsCooLink")
+        #expect(clean.resolvedDriveName(volumeKey: "UUID-1", fallback: "USBDRIVE") == "DJ Backup")
+        #expect(clean.resolvedDriveName(volumeKey: "UUID-2", fallback: "USB128") == "USB128")
+    }
 }

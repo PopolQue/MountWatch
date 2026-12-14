@@ -1108,4 +1108,23 @@ struct HubAnalysisTests {
         }
         #expect(subHub.children[0].pipeStyle == .bottleneck)
     }
+
+    @Test("USBHubReport preserves OEM name in diagnosticText when custom alias is set")
+    func hubReportDiagnosticTextIncludesAliasAndOEM() {
+        let report = HubHealthEvaluator.evaluate(
+            USBHubSnapshot(
+                id: "usbc-port-3",
+                hardwareKey: "hub-cc-3679:0001-1a40:0101",
+                displayName: "GsCooLink USB-C Hub",
+                macPortLabel: "Port-USB-C@3",
+                powerMode: .busPoweredNoPD,
+                rootNodes: []
+            )
+        )
+
+        #expect(report.effectiveHardwareKey == "hub-cc-3679:0001-1a40:0101")
+        let aliasedText = report.diagnosticText(alias: "Hama USB-C Hub")
+        #expect(aliasedText.contains("Hub: Hama USB-C Hub [OEM: GsCooLink USB-C Hub] (Port-USB-C@3)"))
+        #expect(report.diagnosticText.contains("Hub: GsCooLink USB-C Hub (Port-USB-C@3)"))
+    }
 }

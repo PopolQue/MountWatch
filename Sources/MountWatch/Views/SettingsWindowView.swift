@@ -240,6 +240,8 @@ struct SettingsWindowView: View {
 
     private var drivesAndToolsTab: some View {
         Form {
+            customNamesSection
+
             Section {
                 Toggle("Show mounted .dmg Disk Images", isOn: $store.settings.includeMountedDiskImages)
 
@@ -369,6 +371,136 @@ struct SettingsWindowView: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    private var customNamesSection: some View {
+        let connectedHubKeys = Set(store.hubReports.map(\.effectiveHardwareKey))
+        let connectedVolumes = store.externalVolumes.filter { !$0.isWholeDisk && !$0.isNonMountableContainerOrScheme }
+        let connectedDriveKeys = Set(connectedVolumes.map { store.driveAliasKey(for: $0) })
+
+        let disconnectedHubAliases = store.settings.customHubNames
+            .filter { !connectedHubKeys.contains($0.key) }
+            .sorted { $0.value.localizedCaseInsensitiveCompare($1.value) == .orderedAscending }
+        let disconnectedDriveAliases = store.settings.customDriveNames
+            .filter { !connectedDriveKeys.contains($0.key) }
+            .sorted { $0.value.localizedCaseInsensitiveCompare($1.value) == .orderedAscending }
+
+        let hasAnyAliases = !store.settings.customHubNames.isEmpty || !store.settings.customDriveNames.isEmpty
+
+        return Section {
+            if store.hubReports.isEmpty && connectedVolumes.isEmpty && !hasAnyAliases {
+                Text("Right-click any hub or drive in the popover to assign a local nickname, or connect a drive here.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            ForEach(store.hubReports) { report in
+                let key = report.effectiveHardwareKey
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(report.displayName)
+                            .font(.callout.weight(.medium))
+                        Text(report.macPortLabel ?? "USB Hub")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 8)
+                    TextField(
+                        "Custom hub name",
+                        text: Binding(
+                            get: { store.customAlias(for: report) ?? "" },
+                            set: { store.setCustomHubName($0, forHardwareKey: key) }
+                        )
+                    )
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 190)
+
+                    if store.customAlias(for: report) != nil {
+                        Button("Reset") {
+                            store.removeCustomHubName(forHardwareKey: key)
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                }
+            }
+
+            ForEach(connectedVolumes) { volume in
+                let key = store.driveAliasKey(for: volume)
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(volume.displayName)
+                            .font(.callout.weight(.medium))
+                        Text("/dev/\(volume.bsdName) · \((volume.filesystemKind ?? "disk").uppercased())")
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 8)
+                    TextField(
+                        "Custom drive name",
+                        text: Binding(
+                            get: { store.customAlias(for: volume) ?? "" },
+                            set: { store.setCustomDriveName($0, forVolumeKey: key) }
+                        )
+                    )
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 190)
+
+                    if store.customAlias(for: volume) != nil {
+                        Button("Reset") {
+                            store.removeCustomDriveName(forVolumeKey: key)
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                }
+            }
+
+            ForEach(disconnectedHubAliases, id: \.key) { entry in
+                HStack {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(entry.value)
+                            .font(.callout.weight(.medium))
+                        Text("Saved Hub · \(entry.key)")
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Reset") {
+                        store.removeCustomHubName(forHardwareKey: entry.key)
+                    }
+                    .buttonStyle(.borderless)
+                }
+            }
+
+            ForEach(disconnectedDriveAliases, id: \.key) { entry in
+                HStack {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(entry.value)
+                            .font(.callout.weight(.medium))
+                        Text("Saved Drive · \(entry.key)")
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Reset") {
+                        store.removeCustomDriveName(forVolumeKey: entry.key)
+                    }
+                    .buttonStyle(.borderless)
+                }
+            }
+
+            if hasAnyAliases {
+                HStack {
+                    Spacer()
+                    Button("Clear All Custom Names", role: .destructive) {
+                        store.clearAllCustomNames()
+                    }
+                }
+            }
+        } header: {
+            Text("Custom Names")
+        } footer: {
+            Text("Local display nicknames only — MountWatch never modifies disk labels or firmware.")
+        }
     }
 
     private var appVersion: String {

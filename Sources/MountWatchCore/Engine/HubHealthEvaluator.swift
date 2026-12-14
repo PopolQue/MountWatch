@@ -30,6 +30,7 @@ public enum USBVendorCatalog: Sendable {
 
 public struct USBHubSnapshot: Sendable, Equatable {
     public let id: String
+    public let hardwareKey: String?
     public let displayName: String
     public let macPortLabel: String?
     public let usbCPortNumber: Int?
@@ -44,6 +45,7 @@ public struct USBHubSnapshot: Sendable, Equatable {
 
     public init(
         id: String,
+        hardwareKey: String? = nil,
         displayName: String,
         macPortLabel: String? = nil,
         usbCPortNumber: Int? = nil,
@@ -57,6 +59,7 @@ public struct USBHubSnapshot: Sendable, Equatable {
         hasActiveFsckOnHub: Bool = false
     ) {
         self.id = id
+        self.hardwareKey = hardwareKey
         self.displayName = displayName
         self.macPortLabel = macPortLabel
         self.usbCPortNumber = usbCPortNumber
@@ -217,6 +220,7 @@ public enum HubHealthEvaluator: Sendable {
 
         return USBHubReport(
             id: snapshot.id,
+            hardwareKey: snapshot.hardwareKey,
             displayName: snapshot.displayName,
             macPortLabel: snapshot.macPortLabel,
             usbCPortNumber: snapshot.usbCPortNumber,
