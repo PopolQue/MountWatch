@@ -87,7 +87,13 @@ public enum SmartCtlParser {
 }
 
 public protocol SmartHealthReading: Sendable {
-    func readSmartHealth(forWholeDiskBSDName wholeDiskBSDName: String) async -> SmartCtlResult
+    func readSmartHealth(forWholeDiskBSDName wholeDiskBSDName: String, customPath: String?) async -> SmartCtlResult
+}
+
+public extension SmartHealthReading {
+    func readSmartHealth(forWholeDiskBSDName wholeDiskBSDName: String) async -> SmartCtlResult {
+        await readSmartHealth(forWholeDiskBSDName: wholeDiskBSDName, customPath: nil)
+    }
 }
 
 public final class SmartCtlReader: SmartHealthReading {
@@ -99,8 +105,22 @@ public final class SmartCtlReader: SmartHealthReading {
 
     public init() {}
 
-    public func readSmartHealth(forWholeDiskBSDName wholeDiskBSDName: String) async -> SmartCtlResult {
-        guard let executablePath = Self.candidatePaths.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
+    public static func detectExecutablePath(customPath: String? = nil) -> String? {
+        if let customPath {
+            let trimmed = customPath.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                return FileManager.default.isExecutableFile(atPath: trimmed) ? trimmed : nil
+            }
+        }
+        return candidatePaths.first(where: { FileManager.default.isExecutableFile(atPath: $0) })
+    }
+
+    public func readSmartHealth(forWholeDiskBSDName wholeDiskBSDName: String, customPath: String? = nil) async -> SmartCtlResult {
+        let trimmedCustom = customPath?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard let executablePath = Self.detectExecutablePath(customPath: customPath) else {
+            if !trimmedCustom.isEmpty {
+                return .unsupported("Custom smartctl binary not found or not executable at: \(trimmedCustom)")
+            }
             return .notInstalled
         }
 

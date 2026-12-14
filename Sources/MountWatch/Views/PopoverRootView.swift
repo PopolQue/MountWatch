@@ -6,6 +6,7 @@ struct PopoverRootView: View {
     @State private var showSettings = false
     @State private var expandedLogDisks: Set<String> = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -319,7 +320,7 @@ struct PopoverRootView: View {
                             HStack(spacing: 5) {
                                 Text(volume.displayName)
                                     .font(.caption.weight(.medium))
-                                if volume.isNonJournaled {
+                                if volume.isNonJournaled && store.settings.showNonJournaledReminder {
                                     Text("eject safely")
                                         .font(.caption2)
                                         .foregroundStyle(.orange)
@@ -599,6 +600,17 @@ struct PopoverRootView: View {
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
             Spacer()
+            Button("Settings…") {
+                openWindow(id: "settings")
+                NSApplication.shared.activate()
+            }
+            .buttonStyle(.borderless)
+            .font(.caption)
+
+            Text("·")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+
             Button("Quit") {
                 store.quit()
             }

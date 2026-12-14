@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Advanced Settings Window:** Added a dedicated 4-tab macOS Settings window (*General*, *Monitoring*, *Notifications*, *Drives & Tools*) with configurable poll intervals, stall/mount thresholds, menu bar readout modes, auto-open Finder, per-event notification toggles, `.dmg` & ignored-volume filters, learned ETA baseline management, custom `smartctl` path, and `history.json` export.
+
 ### Changed
 - Prepared project for open-source release under the MIT License (`io.github.popolque.MountWatch`).
 - Added Universal binary (`arm64` + `x86_64`) build support, `.dmg`/`.zip` release packager, and GitHub Actions CI/Release workflows.

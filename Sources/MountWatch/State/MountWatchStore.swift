@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import MountWatchCore
 import Observation
+import UniformTypeIdentifiers
 
 @MainActor
 @Observable
@@ -9,6 +10,7 @@ final class MountWatchStore {
     static let shared = MountWatchStore()
 
     private enum DefaultsKey {
+        static let settingsV1 = "MountWatch.settings.v1"
         static let preventSleep = "MountWatch.preventSleepWhileChecking"
         static let notifications = "MountWatch.notificationsEnabled"
         static let showSpeedInMenuBar = "MountWatch.showSpeedInMenuBar"
@@ -33,24 +35,33 @@ final class MountWatchStore {
     var smartResultsByDisk: [String: SmartCtlResult] = [:]
     var loadingSmartForDisk: Set<String> = []
 
-    var preventSleepWhileChecking: Bool {
+    var settings: MountWatchSettings {
         didSet {
-            UserDefaults.standard.set(preventSleepWhileChecking, forKey: DefaultsKey.preventSleep)
-            coordinator.preventSleepEnabled = preventSleepWhileChecking
+            let clean = settings.sanitized()
+            if clean != settings {
+                settings = clean
+                return
+            }
+            Self.saveSettings(clean)
+            coordinator.applySettings(clean)
+            sleepTask?.cancel()
             refreshNow()
         }
     }
 
+    var preventSleepWhileChecking: Bool {
+        get { settings.preventSleepWhileChecking }
+        set { settings.preventSleepWhileChecking = newValue }
+    }
+
     var notificationsEnabled: Bool {
-        didSet {
-            UserDefaults.standard.set(notificationsEnabled, forKey: DefaultsKey.notifications)
-        }
+        get { settings.notifications.enabled }
+        set { settings.notifications.enabled = newValue }
     }
 
     var showSpeedInMenuBar: Bool {
-        didSet {
-            UserDefaults.standard.set(showSpeedInMenuBar, forKey: DefaultsKey.showSpeedInMenuBar)
-        }
+        get { settings.menuBarReadoutMode != .iconOnly }
+        set { settings.menuBarReadoutMode = newValue ? .speed : .iconOnly }
     }
 
     var launchAtLogin: Bool = false
@@ -74,20 +85,8 @@ final class MountWatchStore {
     private var unmountObserver: NSObjectProtocol?
 
     init() {
-        let defaults = UserDefaults.standard
-        if defaults.object(forKey: DefaultsKey.preventSleep) == nil {
-            defaults.set(true, forKey: DefaultsKey.preventSleep)
-        }
-        if defaults.object(forKey: DefaultsKey.notifications) == nil {
-            defaults.set(true, forKey: DefaultsKey.notifications)
-        }
-        if defaults.object(forKey: DefaultsKey.showSpeedInMenuBar) == nil {
-            defaults.set(true, forKey: DefaultsKey.showSpeedInMenuBar)
-        }
-
-        self.preventSleepWhileChecking = defaults.bool(forKey: DefaultsKey.preventSleep)
-        self.notificationsEnabled = defaults.bool(forKey: DefaultsKey.notifications)
-        self.showSpeedInMenuBar = defaults.bool(forKey: DefaultsKey.showSpeedInMenuBar)
+        let initialSettings = Self.loadSettings()
+        self.settings = initialSettings
 
         self.coordinator = CheckCoordinator(
             processScanner: SystemProcessScanner(),
@@ -97,7 +96,7 @@ final class MountWatchStore {
             usbLinkReader: IOKitUSBLinkReader(),
             historyStore: historyStore
         )
-        self.coordinator.preventSleepEnabled = self.preventSleepWhileChecking
+        self.coordinator.applySettings(initialSettings)
         self.recentHistory = historyStore.loadRecords()
         self.volumeBaselines = historyStore.loadBaselines()
         self.launchAtLogin = loginItemService.isEnabled
@@ -137,16 +136,28 @@ final class MountWatchStore {
     }
 
     var menuBarText: String? {
-        guard showSpeedInMenuBar, let primary = primarySession else {
+        guard let primary = primarySession else {
             return nil
         }
-        if primary.readBytesPerSecond > 0 {
-            return MountWatchFormatters.formatSpeed(primary.readBytesPerSecond)
+        switch settings.menuBarReadoutMode {
+        case .iconOnly:
+            return nil
+        case .speed:
+            if primary.readBytesPerSecond > 0 {
+                return MountWatchFormatters.formatSpeed(primary.readBytesPerSecond)
+            }
+            if primary.writeBytesPerSecond > 0 {
+                return MountWatchFormatters.formatSpeed(primary.writeBytesPerSecond)
+            }
+            return MountWatchFormatters.formatElapsed(primary.process.elapsedSeconds)
+        case .eta:
+            if let rem = primary.estimatedProgress?.estimatedRemainingSeconds {
+                return "~\(MountWatchFormatters.formatElapsed(rem))"
+            }
+            return MountWatchFormatters.formatElapsed(primary.process.elapsedSeconds)
+        case .elapsed:
+            return MountWatchFormatters.formatElapsed(primary.process.elapsedSeconds)
         }
-        if primary.writeBytesPerSecond > 0 {
-            return MountWatchFormatters.formatSpeed(primary.writeBytesPerSecond)
-        }
-        return MountWatchFormatters.formatElapsed(primary.process.elapsedSeconds)
     }
 
     func start() {
@@ -211,7 +222,7 @@ final class MountWatchStore {
         simulatedScenario = scenario
         isSimulationActive = true
         let started = simulator.start(scenario: scenario)
-        notificationService.handle(started.event, enabled: notificationsEnabled)
+        notificationService.handle(started.event, preferences: settings.notifications)
         _ = performTick()
     }
 
@@ -222,7 +233,7 @@ final class MountWatchStore {
             if recentHistory.count > 10 {
                 recentHistory.removeLast(recentHistory.count - 10)
             }
-            notificationService.handle(result.event, enabled: notificationsEnabled)
+            notificationService.handle(result.event, preferences: settings.notifications)
         }
         isSimulationActive = false
         _ = performTick()
@@ -274,7 +285,8 @@ final class MountWatchStore {
             guard let self else { return }
             let entries = await self.logReader.fetchRecentLogs(
                 partitionBSDName: partitionBSDName,
-                wholeDiskBSDName: wholeDiskBSDName
+                wholeDiskBSDName: wholeDiskBSDName,
+                lookbackMinutes: self.settings.systemLogLookbackMinutes
             )
             self.logsByDisk[partitionBSDName] = entries
             self.loadingLogsForDisk.remove(partitionBSDName)
@@ -333,7 +345,10 @@ final class MountWatchStore {
 
         Task { [weak self] in
             guard let self else { return }
-            let result = await self.smartReader.readSmartHealth(forWholeDiskBSDName: wholeDiskBSDName)
+            let result = await self.smartReader.readSmartHealth(
+                forWholeDiskBSDName: wholeDiskBSDName,
+                customPath: self.settings.customSmartCtlPath
+            )
             self.loadingSmartForDisk.remove(wholeDiskBSDName)
             self.smartResultsByDisk[wholeDiskBSDName] = result
         }
@@ -346,6 +361,77 @@ final class MountWatchStore {
     func baseline(for volume: DiskVolumeInfo) -> VolumeCheckBaseline? {
         let key = CheckHistoryKeys.volumeKey(for: volume, fallbackBSDName: volume.bsdName)
         return volumeBaselines[key]
+    }
+
+    var isNotificationsAvailable: Bool {
+        notificationService.isAvailable
+    }
+
+    func resolvedSmartCtlPath() -> String? {
+        SmartCtlReader.detectExecutablePath(customPath: settings.customSmartCtlPath)
+    }
+
+    func sendTestNotification() {
+        notificationService.sendTestNotification(playSound: settings.notifications.playSound)
+    }
+
+    func addIgnoredVolume(_ identifier: String) {
+        let trimmed = identifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        settings.ignoredVolumeIdentifiers.append(trimmed)
+    }
+
+    func removeIgnoredVolume(_ identifier: String) {
+        settings.ignoredVolumeIdentifiers.removeAll { $0.caseInsensitiveCompare(identifier) == .orderedSame }
+    }
+
+    func removeBaseline(forVolumeKey key: String) {
+        historyStore.removeBaseline(forVolumeKey: key)
+        volumeBaselines = historyStore.loadBaselines()
+        refreshNow()
+    }
+
+    func clearAllBaselines() {
+        historyStore.clearBaselines()
+        volumeBaselines = [:]
+        refreshNow()
+    }
+
+    func resetSettingsToDefaults() {
+        settings = .defaultValue
+    }
+
+    func revealHistoryFile() {
+        guard let url = historyStore.storageFileURL else { return }
+        if FileManager.default.fileExists(atPath: url.path) {
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        } else {
+            let dir = url.deletingLastPathComponent()
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            NSWorkspace.shared.open(dir)
+        }
+    }
+
+    func exportHistoryJSON() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = "MountWatch-history.json"
+        panel.canCreateDirectories = true
+
+        guard panel.runModal() == .OK, let destination = panel.url else { return }
+
+        if let sourceURL = historyStore.storageFileURL,
+           let rawData = try? Data(contentsOf: sourceURL) {
+            try? rawData.write(to: destination, options: .atomic)
+            return
+        }
+
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        if let data = try? encoder.encode(recentHistory) {
+            try? data.write(to: destination, options: .atomic)
+        }
     }
 
     func quit() {
@@ -373,21 +459,55 @@ final class MountWatchStore {
         }
 
         for event in realTick.events {
-            notificationService.handle(event, enabled: notificationsEnabled)
+            notificationService.handle(event, preferences: settings.notifications)
+            if settings.autoOpenFinderOnMount,
+               case .completed(let record) = event,
+               !record.isSimulated,
+               case .mounted(let url) = record.outcome {
+                openInFinder(url)
+            }
         }
 
         if isSimulationActive, let simStep = simulator.step() {
             for event in simStep.events {
-                notificationService.handle(event, enabled: notificationsEnabled)
+                notificationService.handle(event, preferences: settings.notifications)
             }
             activeSessions = [simStep.session] + realTick.activeSessions
             sleepPreventer.setActive(preventSleepWhileChecking, reason: "MountWatch: simulated check in progress")
             isSleepPrevented = sleepPreventer.isAssertionActive
-            return 1.0
+            return settings.activePollIntervalSeconds
         }
 
         activeSessions = realTick.activeSessions
         isSleepPrevented = realTick.isSleepPrevented
         return realTick.recommendedPollInterval
+    }
+
+    private static func loadSettings() -> MountWatchSettings {
+        let defaults = UserDefaults.standard
+        if let data = defaults.data(forKey: DefaultsKey.settingsV1),
+           let decoded = try? JSONDecoder().decode(MountWatchSettings.self, from: data) {
+            return decoded.sanitized()
+        }
+
+        // Migrate legacy v0.1/v0.2 toggles if present.
+        var migrated = MountWatchSettings.defaultValue
+        if defaults.object(forKey: DefaultsKey.preventSleep) != nil {
+            migrated.preventSleepWhileChecking = defaults.bool(forKey: DefaultsKey.preventSleep)
+        }
+        if defaults.object(forKey: DefaultsKey.notifications) != nil {
+            migrated.notifications.enabled = defaults.bool(forKey: DefaultsKey.notifications)
+        }
+        if defaults.object(forKey: DefaultsKey.showSpeedInMenuBar) != nil {
+            migrated.menuBarReadoutMode = defaults.bool(forKey: DefaultsKey.showSpeedInMenuBar) ? .speed : .iconOnly
+        }
+        saveSettings(migrated)
+        return migrated
+    }
+
+    private static func saveSettings(_ settings: MountWatchSettings) {
+        if let data = try? JSONEncoder().encode(settings) {
+            UserDefaults.standard.set(data, forKey: DefaultsKey.settingsV1)
+        }
     }
 }

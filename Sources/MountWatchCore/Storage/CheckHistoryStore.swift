@@ -1,10 +1,13 @@
 import Foundation
 
 public protocol CheckHistoryStoring: Sendable {
+    var storageFileURL: URL? { get }
     func loadRecords() -> [CompletedCheckRecord]
     func loadBaselines() -> [String: VolumeCheckBaseline]
     func baseline(forVolumeKey key: String) -> VolumeCheckBaseline?
     func recordCompletion(_ record: CompletedCheckRecord)
+    func removeBaseline(forVolumeKey key: String)
+    func clearBaselines()
     func clearRecords()
 }
 
@@ -71,6 +74,10 @@ public final class FileCheckHistoryStore: CheckHistoryStoring, @unchecked Sendab
                 .appendingPathComponent("history.json")
         }
         self.maxRecords = maxRecords
+    }
+
+    public var storageFileURL: URL? {
+        fileURL
     }
 
     public func loadRecords() -> [CompletedCheckRecord] {
@@ -149,6 +156,22 @@ public final class FileCheckHistoryStore: CheckHistoryStoring, @unchecked Sendab
         lock.withLock {
             var snapshot = readSnapshot()
             snapshot.records.removeAll()
+            writeSnapshot(snapshot)
+        }
+    }
+
+    public func removeBaseline(forVolumeKey key: String) {
+        lock.withLock {
+            var snapshot = readSnapshot()
+            snapshot.baselines.removeValue(forKey: key)
+            writeSnapshot(snapshot)
+        }
+    }
+
+    public func clearBaselines() {
+        lock.withLock {
+            var snapshot = readSnapshot()
+            snapshot.baselines.removeAll()
             writeSnapshot(snapshot)
         }
     }

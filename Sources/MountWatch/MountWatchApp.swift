@@ -31,5 +31,10 @@ struct MountWatchApp: App {
             }
         }
         .menuBarExtraStyle(.window)
+
+        Window("MountWatch Settings", id: "settings") {
+            SettingsWindowView(store: store)
+        }
+        .windowResizability(.contentSize)
     }
 }

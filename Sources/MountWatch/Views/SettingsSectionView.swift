@@ -3,6 +3,7 @@ import SwiftUI
 
 struct SettingsSectionView: View {
     @Bindable var store: MountWatchStore
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -67,6 +68,18 @@ struct SettingsSectionView: View {
                         .controlSize(.mini)
                     }
                 }
+            }
+            Divider()
+
+            HStack {
+                Button("Advanced Settings…") {
+                    openWindow(id: "settings")
+                    NSApplication.shared.activate()
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+
+                Spacer()
             }
         }
         .padding(10)

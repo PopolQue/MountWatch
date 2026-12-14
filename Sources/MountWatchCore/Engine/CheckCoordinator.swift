@@ -43,8 +43,12 @@ public final class CheckCoordinator: @unchecked Sendable {
     private let sleepPreventer: any SleepPreventing
     private let usbLinkReader: (any USBLinkReading)?
     private let historyStore: (any CheckHistoryStoring)?
-    private let completionGracePeriod: TimeInterval
-    private let stallThresholdSeconds: TimeInterval
+    private var completionGracePeriod: TimeInterval
+    private var stallThresholdSeconds: TimeInterval
+    private var activePollInterval: TimeInterval = 1.0
+    private var idlePollInterval: TimeInterval = 3.0
+    private var includeMountedDiskImages: Bool = false
+    private var ignoredVolumeIdentifiers: [String] = []
     private let maxHistorySamples: Int
     private let maxCompletedHistory: Int
 
@@ -101,9 +105,24 @@ public final class CheckCoordinator: @unchecked Sendable {
         historyStore?.clearRecords()
     }
 
+    public func applySettings(_ settings: MountWatchSettings) {
+        let clean = settings.sanitized()
+        preventSleepEnabled = clean.preventSleepWhileChecking
+        activePollInterval = clean.activePollIntervalSeconds
+        idlePollInterval = clean.idlePollIntervalSeconds
+        stallThresholdSeconds = clean.stallThresholdSeconds
+        completionGracePeriod = clean.completionGracePeriodSeconds
+        includeMountedDiskImages = clean.includeMountedDiskImages
+        ignoredVolumeIdentifiers = clean.ignoredVolumeIdentifiers
+    }
+
     public func tick(now: Date = Date()) -> TickResult {
         let volumes = diskCatalog.currentVolumes()
-        let externalVolumes = volumes.filter { $0.isUserExternalVolume }
+        let externalVolumes = volumes.filter { volume in
+            guard !volume.isInternal, !volume.isSystemHiddenMount else { return false }
+            if volume.isVirtualDiskImage && !includeMountedDiskImages { return false }
+            return !isIgnored(volume)
+        }
         let processes = processScanner.scanFsckProcesses()
 
         var events: [CheckEvent] = []
@@ -317,7 +336,9 @@ public final class CheckCoordinator: @unchecked Sendable {
         )
 
         let hasUnmountedExternalPartition = externalVolumes.contains { $0.isExternalUnmountedPartition }
-        let recommendedInterval: TimeInterval = (!activeSessions.isEmpty || !pendingCompletions.isEmpty || hasUnmountedExternalPartition) ? 1.0 : 3.0
+        let recommendedInterval: TimeInterval = (!activeSessions.isEmpty || !pendingCompletions.isEmpty || hasUnmountedExternalPartition)
+            ? activePollInterval
+            : idlePollInterval
 
         return TickResult(
             activeSessions: activeSessions,
@@ -330,6 +351,21 @@ public final class CheckCoordinator: @unchecked Sendable {
             isSleepPrevented: sleepPreventer.isAssertionActive,
             recommendedPollInterval: recommendedInterval
         )
+    }
+
+    private func isIgnored(_ volume: DiskVolumeInfo) -> Bool {
+        guard !ignoredVolumeIdentifiers.isEmpty else { return false }
+        let needles = Set(ignoredVolumeIdentifiers.map { $0.lowercased() })
+        let candidates = [
+            volume.displayName,
+            volume.volumeName,
+            volume.volumeUUID,
+            volume.bsdName,
+            volume.wholeDiskBSDName,
+        ]
+        .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+        .filter { !$0.isEmpty }
+        return candidates.contains { needles.contains($0) }
     }
 
     private func appendRecord(_ record: CompletedCheckRecord) {

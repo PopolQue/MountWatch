@@ -47,18 +47,20 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    func handle(_ event: CheckEvent, enabled: Bool) {
-        guard enabled, let center else { return }
+    func handle(_ event: CheckEvent, preferences: NotificationPreferences) {
+        guard preferences.enabled, let center else { return }
 
         let content = UNMutableNotificationContent()
-        content.sound = .default
+        content.sound = preferences.playSound ? .default : nil
 
         switch event {
         case .started(let session):
+            guard preferences.onCheckStarted else { return }
             content.title = "Checking \(session.displayVolumeName)"
             content.body = "macOS is running \(session.process.executableName) (\(session.filesystemLabel)) on /dev/\(session.partitionBSDName). Do not unplug the drive."
 
         case .healthDegraded(let session, _):
+            guard preferences.onHealthWarning else { return }
             content.title = "Drive Attention: \(session.displayVolumeName)"
             content.body = "\(session.health.headline) — \(session.health.detail)"
 
@@ -68,20 +70,24 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
 
             switch record.outcome {
             case .mounted(let url):
+                guard preferences.onMountedCleanly else { return }
                 content.title = "\(record.volumeName) Mounted"
                 content.body = "\(record.filesystem) check finished in \(duration) (\(readStr) scanned). Safe to use."
                 content.categoryIdentifier = Self.mountedCategoryID
                 content.userInfo = ["volumePath": url.path]
 
             case .interrupted:
+                guard preferences.onHealthWarning else { return }
                 content.title = "\(record.volumeName) Disconnected"
                 content.body = "The drive was disconnected before \(record.filesystem) check completed."
 
             case .failedToMount:
+                guard preferences.onFailedToMount else { return }
                 content.title = "\(record.volumeName) Did Not Mount"
                 content.body = "Check finished after \(duration), but the volume has not mounted. Open MountWatch for safe read-only recovery options."
 
             case .unexpectedDisconnect:
+                guard preferences.onUnexpectedDisconnect else { return }
                 content.title = "\(record.volumeName) Disconnected Unexpectedly"
                 content.body = "Reconnecting this \(record.filesystem) drive will likely trigger a background fsck check."
             }
@@ -89,6 +95,21 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
 
         let request = UNNotificationRequest(
             identifier: "mountwatch-\(UUID().uuidString)",
+            content: content,
+            trigger: nil
+        )
+        center.add(request)
+    }
+
+    func sendTestNotification(playSound: Bool) {
+        guard let center else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "MountWatch Notifications Active"
+        content.body = "This is how MountWatch alerts you when a background filesystem check starts or finishes."
+        content.sound = playSound ? .default : nil
+
+        let request = UNNotificationRequest(
+            identifier: "mountwatch-test-\(UUID().uuidString)",
             content: content,
             trigger: nil
         )
