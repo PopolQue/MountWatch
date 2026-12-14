@@ -21,7 +21,6 @@ public final class IOKitDiskStatsReader: DiskStatsReading {
         }
 
         guard let driverService = findBlockStorageDriverParent(startingAt: mediaService) else {
-            IOObjectRelease(mediaService)
             return nil
         }
         defer { IOObjectRelease(driverService) }
@@ -57,6 +56,7 @@ public final class IOKitDiskStatsReader: DiskStatsReading {
         )
     }
 
+    /// Consumes ownership of `mediaService` and returns a retained `IOBlockStorageDriver` entry on success.
     private func findBlockStorageDriverParent(startingAt mediaService: io_object_t) -> io_object_t? {
         var current = mediaService
 

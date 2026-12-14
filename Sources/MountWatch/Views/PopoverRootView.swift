@@ -38,7 +38,7 @@ struct PopoverRootView: View {
     }
 
     private var maxMiddleContentHeight: CGFloat {
-        let visibleHeight = NSScreen.main?.visibleFrame.height ?? 900
+        let visibleHeight = store.popoverScreenVisibleHeight ?? NSScreen.main?.visibleFrame.height ?? 900
         return min(640, max(320, visibleHeight - 200))
     }
 

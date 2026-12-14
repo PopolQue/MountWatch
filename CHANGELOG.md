@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Fixed an IOKit `io_object_t` double-release in `IOKitDiskStatsReader` when a media node has no `IOBlockStorageDriver` parent (e.g., virtual disk images).
+- Fixed `diskarbitrationd` detection in `SystemProcessScanner` (handling Darwin's 16-char `MAXCOMLEN` `p_comm` truncation and confirming via `proc_name`) so system-triggered `fsck` checks report accurately.
+- Added `SubprocessRunner` with concurrent stdout/stderr draining and timeouts across `ps`, `smartctl`, `diskutil`, `lsof`, and `log show` to prevent 64 KB pipe deadlocks or hung USB bridge queries.
+- Set `fetch-depth: 0` in CI and Release workflows so `CFBundleVersion` increments monotonically, and declared `NSPrivacyAccessedAPICategoryDiskSpace` (`E174.1`) in `PrivacyInfo.xcprivacy`.
+- Moved `CheckCoordinator.tick()` off the main actor, enabled `applicationSupportsSecureRestorableState`, added right-click status bar menu + multi-display popover height, persisted Settings window frame, refreshed Launch-at-Login status on open, and replaced deprecated `NSApp.activate(ignoringOtherApps:)`.
+
 ## [0.2.2] - 2026-12-14
 
 ### Added

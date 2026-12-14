@@ -66,6 +66,7 @@ public final class CheckCoordinator: @unchecked Sendable {
     private var previouslyMountedExternal: [String: DiskVolumeInfo] = [:]
     private var expectedCleanUnmountPaths: Set<String> = []
     private var expectedCleanUnmountBSDNames: Set<String> = []
+    private let lock = NSLock()
 
     private struct PendingCompletion {
         let session: ActiveCheckSession
@@ -102,32 +103,44 @@ public final class CheckCoordinator: @unchecked Sendable {
     }
 
     public func markExpectedUnmount(bsdName: String?, volumePath: URL?) {
-        if let bsdName, !bsdName.isEmpty {
-            expectedCleanUnmountBSDNames.insert(bsdName)
-        }
-        if let path = volumePath?.standardizedFileURL.path, !path.isEmpty {
-            expectedCleanUnmountPaths.insert(path)
+        lock.withLock {
+            if let bsdName, !bsdName.isEmpty {
+                expectedCleanUnmountBSDNames.insert(bsdName)
+            }
+            if let path = volumePath?.standardizedFileURL.path, !path.isEmpty {
+                expectedCleanUnmountPaths.insert(path)
+            }
         }
     }
 
     public func clearHistory() {
-        recentHistory.removeAll()
-        historyStore?.clearRecords()
+        lock.withLock {
+            recentHistory.removeAll()
+            historyStore?.clearRecords()
+        }
     }
 
     public func applySettings(_ settings: MountWatchSettings) {
-        let clean = settings.sanitized()
-        preventSleepEnabled = clean.preventSleepWhileChecking
-        activePollInterval = clean.activePollIntervalSeconds
-        idlePollInterval = clean.idlePollIntervalSeconds
-        stallThresholdSeconds = clean.stallThresholdSeconds
-        completionGracePeriod = clean.completionGracePeriodSeconds
-        includeMountedDiskImages = clean.includeMountedDiskImages
-        ignoredVolumeIdentifiers = clean.ignoredVolumeIdentifiers
-        knownUSB3DriveKeys = Set(clean.knownUSB3DriveKeys)
+        lock.withLock {
+            let clean = settings.sanitized()
+            preventSleepEnabled = clean.preventSleepWhileChecking
+            activePollInterval = clean.activePollIntervalSeconds
+            idlePollInterval = clean.idlePollIntervalSeconds
+            stallThresholdSeconds = clean.stallThresholdSeconds
+            completionGracePeriod = clean.completionGracePeriodSeconds
+            includeMountedDiskImages = clean.includeMountedDiskImages
+            ignoredVolumeIdentifiers = clean.ignoredVolumeIdentifiers
+            knownUSB3DriveKeys = Set(clean.knownUSB3DriveKeys)
+        }
     }
 
     public func tick(now: Date = Date()) -> TickResult {
+        lock.withLock {
+            tickLocked(now: now)
+        }
+    }
+
+    private func tickLocked(now: Date) -> TickResult {
         let volumes = diskCatalog.currentVolumes()
         let externalVolumes = volumes.filter { volume in
             guard !volume.isInternal, !volume.isSystemHiddenMount, !volume.isNonMountableContainerOrScheme else { return false }

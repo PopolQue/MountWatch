@@ -75,41 +75,21 @@ public final class SystemLogReader: SystemLogReading {
                 (process == "diskarbitrationd" AND (eventMessage CONTAINS "\(partitionBSDName)" OR eventMessage CONTAINS "\(wholeDiskBSDName)" OR eventMessage CONTAINS "fsck" OR eventMessage CONTAINS "unable to mount")) OR (process == "kernel" AND (eventMessage CONTAINS "\(partitionBSDName)" OR eventMessage CONTAINS "\(wholeDiskBSDName)" OR eventMessage CONTAINS[c] "I/O error" OR eventMessage CONTAINS[c] "abortGated"))
                 """
 
-                let process = Process()
-                process.executableURL = URL(fileURLWithPath: "/usr/bin/log")
-                process.arguments = [
-                    "show",
-                    "--last", "\(max(1, lookbackMinutes))m",
-                    "--predicate", predicate,
-                    "--style", "compact",
-                ]
-
-                let stdoutPipe = Pipe()
-                let stderrPipe = Pipe()
-                process.standardOutput = stdoutPipe
-                process.standardError = stderrPipe
-
-                do {
-                    try process.run()
-                } catch {
+                guard let result = SubprocessRunner.run(
+                    executableURL: URL(fileURLWithPath: "/usr/bin/log"),
+                    arguments: [
+                        "show",
+                        "--last", "\(max(1, lookbackMinutes))m",
+                        "--predicate", predicate,
+                        "--style", "compact",
+                    ],
+                    timeoutSeconds: 10.0
+                ) else {
                     continuation.resume(returning: [])
                     return
                 }
 
-                let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .utility))
-                timer.schedule(deadline: .now() + .seconds(10))
-                timer.setEventHandler {
-                    if process.isRunning {
-                        process.terminate()
-                    }
-                }
-                timer.resume()
-
-                let data = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
-                process.waitUntilExit()
-                timer.cancel()
-
-                let text = String(data: data, encoding: .utf8) ?? ""
+                let text = String(data: result.stdout, encoding: .utf8) ?? ""
                 continuation.resume(returning: SystemLogParser.parse(output: text, maxEntries: 25))
             }
         }

@@ -76,6 +76,7 @@ final class MountWatchStore {
     var copiedFeedbackID: String?
     var notificationPermissionStatus: NotificationPermissionStatus = .unknown
     var testNotificationSentFeedback: Bool = false
+    var popoverScreenVisibleHeight: CGFloat?
 
     private let diskMonitor = DiskArbitrationMonitor()
     private let sleepPreventer = SystemSleepPreventer()
@@ -84,6 +85,7 @@ final class MountWatchStore {
     private let smartReader = SmartCtlReader()
     private let diskActions = DiskActionService()
     private let coordinator: CheckCoordinator
+    private let coordinatorQueue = DispatchQueue(label: "io.github.popolque.MountWatch.coordinator", qos: .utility)
     private let notificationService = NotificationService()
     private let loginItemService = LoginItemService()
 
@@ -93,6 +95,8 @@ final class MountWatchStore {
     private var unmountObserver: NSObjectProtocol?
     private var wakeObserver: NSObjectProtocol?
     private var testFeedbackClearTask: Task<Void, Never>?
+    private var isTickInFlight = false
+    private var pendingRefresh = false
 
     init() {
         let initialSettings = Self.loadSettings()
@@ -225,7 +229,7 @@ final class MountWatchStore {
         loopTask = Task { [weak self] in
             guard let self else { return }
             while !Task.isCancelled {
-                let interval = self.performTick()
+                let interval = await self.performTick()
                 let sleeper = Task<Void, Never> {
                     _ = try? await Task.sleep(for: .seconds(interval))
                 }
@@ -254,7 +258,15 @@ final class MountWatchStore {
     }
 
     func refreshNow() {
-        _ = performTick()
+        sleepTask?.cancel()
+        Task { @MainActor [weak self] in
+            _ = await self?.performTick()
+        }
+    }
+
+    func refreshLoginItemStatus() {
+        launchAtLogin = loginItemService.isEnabled
+        loginItemNote = loginItemService.statusMessage
     }
 
     func toggleLaunchAtLogin(_ enabled: Bool) {
@@ -682,45 +694,66 @@ final class MountWatchStore {
     }
 
     @discardableResult
-    private func performTick() -> TimeInterval {
-        let realTick = coordinator.tick()
-        externalVolumes = realTick.externalVolumes
-        externalDiskStats = realTick.externalDiskStats
-        externalDiskLinks = realTick.externalDiskLinks
-        volumeBaselines = realTick.volumeBaselines
-        hubReports = realTick.hubReports
-
-        if !realTick.discoveredUSB3DriveKeys.isEmpty {
-            let existing = Set(settings.knownUSB3DriveKeys)
-            let newKeys = realTick.discoveredUSB3DriveKeys.subtracting(existing)
-            if !newKeys.isEmpty {
-                settings.knownUSB3DriveKeys.append(contentsOf: newKeys.sorted())
-            }
+    private func performTick() async -> TimeInterval {
+        if isTickInFlight {
+            pendingRefresh = true
+            return settings.idlePollIntervalSeconds
         }
 
-        if !realTick.recentHistory.isEmpty {
-            let realIDs = Set(recentHistory.map(\.id))
-            let newReal = realTick.recentHistory.filter { !realIDs.contains($0.id) }
-            if !newReal.isEmpty {
-                recentHistory.insert(contentsOf: newReal, at: 0)
-                if recentHistory.count > settings.historyRetentionLimit {
-                    recentHistory.removeLast(recentHistory.count - settings.historyRetentionLimit)
+        isTickInFlight = true
+        defer { isTickInFlight = false }
+
+        var lastInterval: TimeInterval = settings.idlePollIntervalSeconds
+        repeat {
+            pendingRefresh = false
+            let coordinator = self.coordinator
+            let queue = self.coordinatorQueue
+            let realTick = await withCheckedContinuation { continuation in
+                queue.async {
+                    continuation.resume(returning: coordinator.tick())
                 }
             }
-        }
 
-        for event in realTick.events {
-            notificationService.handle(event, preferences: settings.notifications)
-            if settings.autoOpenFinderOnMount,
-               case .completed(let record) = event,
-               case .mounted(let url) = record.outcome {
-                openInFinder(url)
+            externalVolumes = realTick.externalVolumes
+            externalDiskStats = realTick.externalDiskStats
+            externalDiskLinks = realTick.externalDiskLinks
+            volumeBaselines = realTick.volumeBaselines
+            hubReports = realTick.hubReports
+
+            if !realTick.discoveredUSB3DriveKeys.isEmpty {
+                let existing = Set(settings.knownUSB3DriveKeys)
+                let newKeys = realTick.discoveredUSB3DriveKeys.subtracting(existing)
+                if !newKeys.isEmpty {
+                    settings.knownUSB3DriveKeys.append(contentsOf: newKeys.sorted())
+                }
             }
-        }
 
-        activeSessions = realTick.activeSessions
-        isSleepPrevented = realTick.isSleepPrevented
-        return realTick.recommendedPollInterval
+            if !realTick.recentHistory.isEmpty {
+                let realIDs = Set(recentHistory.map(\.id))
+                let newReal = realTick.recentHistory.filter { !realIDs.contains($0.id) }
+                if !newReal.isEmpty {
+                    recentHistory.insert(contentsOf: newReal, at: 0)
+                    if recentHistory.count > settings.historyRetentionLimit {
+                        recentHistory.removeLast(recentHistory.count - settings.historyRetentionLimit)
+                    }
+                }
+            }
+
+            for event in realTick.events {
+                notificationService.handle(event, preferences: settings.notifications)
+                if settings.autoOpenFinderOnMount,
+                   case .completed(let record) = event,
+                   case .mounted(let url) = record.outcome {
+                    openInFinder(url)
+                }
+            }
+
+            activeSessions = realTick.activeSessions
+            isSleepPrevented = realTick.isSleepPrevented
+            lastInterval = realTick.recommendedPollInterval
+        } while pendingRefresh && !Task.isCancelled
+
+        return lastInterval
     }
 
     private static func loadSettings() -> MountWatchSettings {

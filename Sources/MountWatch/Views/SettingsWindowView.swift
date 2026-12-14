@@ -58,9 +58,11 @@ struct SettingsWindowView: View {
         .frame(width: 660, height: 500)
         .onAppear {
             store.refreshNotificationPermissionStatus()
+            store.refreshLoginItemStatus()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             store.refreshNotificationPermissionStatus()
+            store.refreshLoginItemStatus()
         }
         .alert("Reset All Settings?", isPresented: $showResetConfirmation) {
             Button("Reset to Defaults", role: .destructive) {

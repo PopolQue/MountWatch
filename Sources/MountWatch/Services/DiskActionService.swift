@@ -47,33 +47,29 @@ final class DiskActionService: Sendable {
 
         return await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
-                let process = Process()
-                process.executableURL = URL(fileURLWithPath: "/usr/sbin/diskutil")
-                process.arguments = ["unmount", "/dev/\(normalized)"]
-
-                let stdoutPipe = Pipe()
-                let stderrPipe = Pipe()
-                process.standardOutput = stdoutPipe
-                process.standardError = stderrPipe
-
-                do {
-                    try process.run()
-                } catch {
-                    MountWatchLog.actions.error("Failed to launch diskutil unmount for /dev/\(normalized, privacy: .public): \(error.localizedDescription, privacy: .public)")
-                    continuation.resume(returning: .blocked(message: error.localizedDescription, blockers: []))
+                guard let result = SubprocessRunner.run(
+                    executableURL: URL(fileURLWithPath: "/usr/sbin/diskutil"),
+                    arguments: ["unmount", "/dev/\(normalized)"],
+                    timeoutSeconds: 15.0
+                ) else {
+                    MountWatchLog.actions.error("Failed to launch diskutil unmount for /dev/\(normalized, privacy: .public)")
+                    continuation.resume(returning: .blocked(message: "Unable to run diskutil unmount.", blockers: []))
                     return
                 }
 
-                let outData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
-                let errData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
-                process.waitUntilExit()
+                if result.timedOut {
+                    MountWatchLog.actions.warning("diskutil unmount timed out for /dev/\(normalized, privacy: .public)")
+                    let blockers = url.map { Self.findBlockers(at: $0) } ?? []
+                    continuation.resume(returning: .blocked(message: "diskutil timed out — the drive may still be busy or unresponsive.", blockers: blockers))
+                    return
+                }
 
-                if process.terminationStatus == 0 {
+                if result.exitCode == 0 {
                     continuation.resume(returning: .ejected)
                 } else {
-                    let outText = String(data: outData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                    let errText = String(data: errData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                    let raw = errText.isEmpty ? (outText.isEmpty ? "diskutil exited with \(process.terminationStatus)" : outText) : errText
+                    let outText = String(data: result.stdout, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    let errText = String(data: result.stderr, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    let raw = errText.isEmpty ? (outText.isEmpty ? "diskutil exited with \(result.exitCode)" : outText) : errText
                     let blockers = url.map { Self.findBlockers(at: $0) } ?? []
                     let lower = raw.lowercased()
 
@@ -104,37 +100,34 @@ final class DiskActionService: Sendable {
 
         return await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
-                let process = Process()
-                process.executableURL = URL(fileURLWithPath: "/usr/sbin/diskutil")
-                process.arguments = readOnly
+                let arguments = readOnly
                     ? ["mount", "readOnly", "/dev/\(normalized)"]
                     : ["mount", "/dev/\(normalized)"]
 
-                let stdoutPipe = Pipe()
-                let stderrPipe = Pipe()
-                process.standardOutput = stdoutPipe
-                process.standardError = stderrPipe
-
-                do {
-                    try process.run()
-                } catch {
-                    MountWatchLog.actions.error("Failed to launch diskutil for /dev/\(normalized, privacy: .public): \(error.localizedDescription, privacy: .public)")
-                    continuation.resume(returning: .failed(message: error.localizedDescription))
+                guard let result = SubprocessRunner.run(
+                    executableURL: URL(fileURLWithPath: "/usr/sbin/diskutil"),
+                    arguments: arguments,
+                    timeoutSeconds: 20.0
+                ) else {
+                    MountWatchLog.actions.error("Failed to launch diskutil for /dev/\(normalized, privacy: .public)")
+                    continuation.resume(returning: .failed(message: "Unable to run diskutil."))
                     return
                 }
 
-                let outData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
-                let errData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
-                process.waitUntilExit()
+                if result.timedOut {
+                    MountWatchLog.actions.warning("diskutil mount timed out for /dev/\(normalized, privacy: .public)")
+                    continuation.resume(returning: .failed(message: "diskutil timed out — the drive may still be busy or unresponsive."))
+                    return
+                }
 
-                let outText = String(data: outData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                let errText = String(data: errData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let outText = String(data: result.stdout, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let errText = String(data: result.stderr, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 
-                if process.terminationStatus == 0 {
+                if result.exitCode == 0 {
                     let fallback = readOnly ? "Mounted read-only" : "Mounted"
                     continuation.resume(returning: .mounted(message: outText.isEmpty ? fallback : outText))
                 } else {
-                    let raw = errText.isEmpty ? (outText.isEmpty ? "diskutil exited with \(process.terminationStatus)" : outText) : errText
+                    let raw = errText.isEmpty ? (outText.isEmpty ? "diskutil exited with \(result.exitCode)" : outText) : errText
                     let msg = DiskUtilMessageFormatter.conciseError(from: raw)
                     let actionLabel = readOnly ? "Read-only mount" : "Mount"
                     MountWatchLog.actions.warning("\(actionLabel, privacy: .public) failed for /dev/\(normalized, privacy: .public): \(msg, privacy: .public)")
@@ -155,26 +148,20 @@ final class DiskActionService: Sendable {
     }
 
     private static func findBlockers(at url: URL) -> [EjectBlocker] {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
-        process.arguments = ["-F", "pcn", "-n", "-P", "--", url.path]
-
-        let stdoutPipe = Pipe()
-        let stderrPipe = Pipe()
-        process.standardOutput = stdoutPipe
-        process.standardError = stderrPipe
-
-        do {
-            try process.run()
-        } catch {
-            MountWatchLog.actions.error("Failed to launch lsof for \(url.path, privacy: .public): \(error.localizedDescription, privacy: .public)")
+        guard let result = SubprocessRunner.run(
+            executableURL: URL(fileURLWithPath: "/usr/sbin/lsof"),
+            arguments: ["-F", "pcn", "-n", "-P", "--", url.path],
+            timeoutSeconds: 6.0
+        ) else {
+            MountWatchLog.actions.error("Failed to launch lsof for \(url.path, privacy: .public)")
             return []
         }
 
-        let data = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
+        if result.timedOut {
+            MountWatchLog.actions.warning("lsof timed out for \(url.path, privacy: .public)")
+        }
 
-        guard let output = String(data: data, encoding: .utf8), !output.isEmpty else {
+        guard let output = String(data: result.stdout, encoding: .utf8), !output.isEmpty else {
             return []
         }
         return LsofParser.parse(output: output, excludingPID: ProcessInfo.processInfo.processIdentifier)

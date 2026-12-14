@@ -124,14 +124,57 @@ final class StatusBarController: NSObject {
     }
 
     @objc private func togglePopover(_ sender: Any?) {
+        if let event = NSApp.currentEvent,
+           event.type == .rightMouseUp || (event.type == .leftMouseUp && event.modifierFlags.contains(.control)) {
+            showStatusMenu()
+            return
+        }
+
         if popover.isShown {
             popover.performClose(sender)
             return
         }
         guard let button = statusItem?.button else { return }
-        NSApp.activate(ignoringOtherApps: true)
+        store.popoverScreenVisibleHeight = button.window?.screen?.visibleFrame.height
+        NSApp.activate()
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
+    }
+
+    private func showStatusMenu() {
+        if popover.isShown {
+            popover.performClose(nil)
+        }
+        guard let button = statusItem?.button else { return }
+
+        let menu = NSMenu()
+        let refreshItem = NSMenuItem(title: "Refresh Now", action: #selector(refreshMenuAction(_:)), keyEquivalent: "r")
+        refreshItem.target = self
+        menu.addItem(refreshItem)
+
+        let settingsItem = NSMenuItem(title: "Settings…", action: #selector(settingsMenuAction(_:)), keyEquivalent: ",")
+        settingsItem.target = self
+        menu.addItem(settingsItem)
+
+        menu.addItem(.separator())
+
+        let quitItem = NSMenuItem(title: "Quit MountWatch", action: #selector(quitMenuAction(_:)), keyEquivalent: "q")
+        quitItem.target = self
+        menu.addItem(quitItem)
+
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height + 4), in: button)
+    }
+
+    @objc private func refreshMenuAction(_ sender: Any?) {
+        store.refreshNow()
+    }
+
+    @objc private func settingsMenuAction(_ sender: Any?) {
+        openSettingsWindow()
+    }
+
+    @objc private func quitMenuAction(_ sender: Any?) {
+        store.quit()
     }
 
     func openSettingsWindow() {
@@ -144,7 +187,7 @@ final class StatusBarController: NSObject {
             hosting.sizingOptions = [.preferredContentSize, .intrinsicContentSize]
             let window = NSWindow(
                 contentRect: NSRect(x: 0, y: 0, width: 660, height: 500),
-                styleMask: [.titled, .closable, .miniaturizable],
+                styleMask: [.titled, .closable],
                 backing: .buffered,
                 defer: false
             )
@@ -152,11 +195,14 @@ final class StatusBarController: NSObject {
             window.titlebarAppearsTransparent = false
             window.isReleasedWhenClosed = false
             window.contentViewController = hosting
-            window.center()
+            window.setFrameAutosaveName("MountWatchSettingsWindow")
+            if !window.setFrameUsingName("MountWatchSettingsWindow") {
+                window.center()
+            }
             settingsWindow = window
         }
 
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
         settingsWindow?.makeKeyAndOrderFront(nil)
     }
 }

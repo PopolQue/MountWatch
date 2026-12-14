@@ -363,4 +363,43 @@ struct V02FeatureTests {
         )
         #expect(realUnmounted.isUserExternalVolume)
     }
+
+    @Test("SystemProcessScanner.isDiskArbitrationProcessName handles MAXCOMLEN 16-char truncation")
+    func matchesTruncatedDiskArbitrationName() {
+        #expect(SystemProcessScanner.isDiskArbitrationProcessName("diskarbitrationd"))
+        #expect(SystemProcessScanner.isDiskArbitrationProcessName("diskarbitration"))
+        #expect(!SystemProcessScanner.isDiskArbitrationProcessName("diskutility"))
+        #expect(!SystemProcessScanner.isDiskArbitrationProcessName("diskarbitrationd-helper"))
+    }
+
+    @Test("SubprocessRunner drains large concurrent stdout and stderr without pipe deadlock")
+    func subprocessRunnerDrainsLargeStdoutAndStderr() {
+        let script = """
+        /usr/bin/awk 'BEGIN { for (i = 0; i < 90000; i++) { printf "A"; } for (i = 0; i < 90000; i++) { printf "B" > "/dev/stderr"; } }'
+        """
+        let result = SubprocessRunner.run(
+            executableURL: URL(fileURLWithPath: "/bin/sh"),
+            arguments: ["-c", script],
+            timeoutSeconds: 5.0
+        )
+        #expect(result != nil)
+        #expect(result?.timedOut == false)
+        #expect(result?.exitCode == 0)
+        #expect((result?.stdout.count ?? 0) >= 90_000)
+        #expect((result?.stderr.count ?? 0) >= 90_000)
+    }
+
+    @Test("SubprocessRunner terminates hung subprocesses after timeout")
+    func subprocessRunnerEnforcesTimeout() {
+        let start = Date()
+        let result = SubprocessRunner.run(
+            executableURL: URL(fileURLWithPath: "/bin/sleep"),
+            arguments: ["10"],
+            timeoutSeconds: 0.35
+        )
+        let elapsed = Date().timeIntervalSince(start)
+        #expect(result != nil)
+        #expect(result?.timedOut == true)
+        #expect(elapsed < 3.0)
+    }
 }

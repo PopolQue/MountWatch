@@ -139,42 +139,42 @@ public final class SmartCtlReader: SmartHealthReading {
         return await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 let devicePath = "/dev/\(normalized)"
-                if let data = Self.runSmartCtl(executablePath: executablePath, arguments: ["-j", "-a", devicePath]),
+                let direct = Self.runSmartCtl(executablePath: executablePath, arguments: ["-j", "-a", devicePath])
+                if let data = direct.data,
                    let report = SmartCtlParser.parse(jsonData: data, wholeDiskBSDName: normalized) {
                     continuation.resume(returning: .report(report))
                     return
                 }
 
                 // USB-SATA bridges frequently require -d sat.
-                if let satData = Self.runSmartCtl(executablePath: executablePath, arguments: ["-j", "-a", "-d", "sat", devicePath]),
+                let sat = Self.runSmartCtl(executablePath: executablePath, arguments: ["-j", "-a", "-d", "sat", devicePath])
+                if let satData = sat.data,
                    let satReport = SmartCtlParser.parse(jsonData: satData, wholeDiskBSDName: normalized) {
                     continuation.resume(returning: .report(satReport))
                     return
                 }
 
-                continuation.resume(returning: .unsupported("USB enclosure did not expose S.M.A.R.T. attributes (macOS blocks SAT pass-through on most USB drives)"))
+                if direct.timedOut || sat.timedOut {
+                    continuation.resume(returning: .unsupported("S.M.A.R.T. query timed out — this USB bridge may be unresponsive."))
+                } else {
+                    continuation.resume(returning: .unsupported("USB enclosure did not expose S.M.A.R.T. attributes (macOS blocks SAT pass-through on most USB drives)"))
+                }
             }
         }
     }
 
-    private static func runSmartCtl(executablePath: String, arguments: [String]) -> Data? {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: executablePath)
-        process.arguments = arguments
-
-        let stdoutPipe = Pipe()
-        let stderrPipe = Pipe()
-        process.standardOutput = stdoutPipe
-        process.standardError = stderrPipe
-
-        do {
-            try process.run()
-        } catch {
-            return nil
+    private static func runSmartCtl(executablePath: String, arguments: [String]) -> (data: Data?, timedOut: Bool) {
+        guard let result = SubprocessRunner.run(
+            executableURL: URL(fileURLWithPath: executablePath),
+            arguments: arguments,
+            timeoutSeconds: 8.0
+        ) else {
+            return (nil, false)
         }
-
-        let data = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        return data.isEmpty ? nil : data
+        if result.timedOut {
+            MountWatchLog.actions.warning("smartctl timed out for arguments: \(arguments.joined(separator: " "), privacy: .public)")
+            return (nil, true)
+        }
+        return (result.stdout.isEmpty ? nil : result.stdout, false)
     }
 }

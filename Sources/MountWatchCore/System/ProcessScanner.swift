@@ -8,6 +8,12 @@ public protocol ProcessScanning: Sendable {
 public final class SystemProcessScanner: ProcessScanning {
     public init() {}
 
+    public static func isDiskArbitrationProcessName(_ comm: String) -> Bool {
+        // Darwin kp_proc.p_comm is capped at MAXCOMLEN (16 chars / 15-char string + NUL),
+        // truncating "diskarbitrationd" to "diskarbitration".
+        comm == "diskarbitrationd" || comm == "diskarbitration"
+    }
+
     public func scanFsckProcesses() -> [FsckProcessInfo] {
         let snapshot = scanKernelProcessTable()
         guard !snapshot.fsckPIDs.isEmpty else {
@@ -15,29 +21,19 @@ public final class SystemProcessScanner: ProcessScanning {
         }
 
         let pidList = snapshot.fsckPIDs.map(String.init).joined(separator: ",")
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/bin/ps")
-        process.arguments = ["-p", pidList, "-o", "pid=,ppid=,pcpu=,etime=,state=,command="]
-        process.environment = [
-            "LC_ALL": "C",
-            "LANG": "C",
-        ]
-
-        let stdoutPipe = Pipe()
-        let stderrPipe = Pipe()
-        process.standardOutput = stdoutPipe
-        process.standardError = stderrPipe
-
-        do {
-            try process.run()
-        } catch {
+        guard let result = SubprocessRunner.run(
+            executableURL: URL(fileURLWithPath: "/bin/ps"),
+            arguments: ["-p", pidList, "-o", "pid=,ppid=,pcpu=,etime=,state=,command="],
+            environment: [
+                "LC_ALL": "C",
+                "LANG": "C",
+            ],
+            timeoutSeconds: 5.0
+        ), !result.timedOut else {
             return []
         }
 
-        let outputData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-
-        guard let output = String(data: outputData, encoding: .utf8), !output.isEmpty else {
+        guard let output = String(data: result.stdout, encoding: .utf8), !output.isEmpty else {
             return []
         }
 
@@ -84,13 +80,23 @@ public final class SystemProcessScanner: ProcessScanning {
                 return String(decoding: bytes, as: UTF8.self)
             }
 
-            if comm == "diskarbitrationd" {
-                snapshot.diskArbitrationPID = pid
+            if Self.isDiskArbitrationProcessName(comm) {
+                if Self.verifiedProcessName(pid: pid) == "diskarbitrationd" || comm == "diskarbitration" {
+                    snapshot.diskArbitrationPID = pid
+                }
             } else if PsOutputParser.isFsckProcessName(comm) {
                 snapshot.fsckPIDs.append(pid)
             }
         }
 
         return snapshot
+    }
+
+    private static func verifiedProcessName(pid: Int32) -> String? {
+        var buffer = [CChar](repeating: 0, count: 64)
+        let length = proc_name(pid, &buffer, UInt32(buffer.count))
+        guard length > 0 else { return nil }
+        let bytes = buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }
+        return String(decoding: bytes, as: UTF8.self)
     }
 }

@@ -34,6 +34,10 @@ final class MountWatchAppDelegate: NSObject, NSApplicationDelegate {
         MountWatchStore.shared.stop()
     }
 
+    func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool {
+        true
+    }
+
     @objc private func openSettingsMenuAction(_ sender: Any?) {
         statusBarController?.openSettingsWindow()
     }
