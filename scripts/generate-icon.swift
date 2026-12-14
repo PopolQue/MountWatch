@@ -34,22 +34,35 @@ func renderIcon(pixelSize: Int) -> NSBitmapImageRep {
     let s = CGFloat(pixelSize)
     ctx.setAllowsAntialiasing(true)
     ctx.setShouldAntialias(true)
+    ctx.interpolationQuality = .high
 
-    // macOS squircle inset (standard ~10% margin)
-    let margin = s * 0.08
+    // Standard macOS squircle inset
+    let margin = s * 0.0975
     let rect = CGRect(x: margin, y: margin, width: s - 2 * margin, height: s - 2 * margin)
-    let corner = rect.width * 0.225
+    let corner = rect.width * 0.2237
     let squircle = CGPath(roundedRect: rect, cornerWidth: corner, cornerHeight: corner, transform: nil)
 
-    // Background gradient (deep slate -> indigo)
+    // Subtle macOS drop shadow under the squircle
+    ctx.saveGState()
+    ctx.setShadow(
+        offset: CGSize(width: 0, height: -s * 0.018),
+        blur: s * 0.032,
+        color: CGColor(red: 0, green: 0, blue: 0, alpha: 0.28)
+    )
+    ctx.setFillColor(CGColor(red: 0.12, green: 0.15, blue: 0.21, alpha: 1.0))
+    ctx.addPath(squircle)
+    ctx.fillPath()
+    ctx.restoreGState()
+
+    // Background dark graphite-slate gradient + radial studio highlight
     ctx.saveGState()
     ctx.addPath(squircle)
     ctx.clip()
 
     let colorSpace = CGColorSpaceCreateDeviceRGB()
     let bgColors = [
-        CGColor(red: 0.08, green: 0.11, blue: 0.18, alpha: 1.0),
-        CGColor(red: 0.13, green: 0.19, blue: 0.30, alpha: 1.0),
+        CGColor(red: 0.17, green: 0.21, blue: 0.29, alpha: 1.0),
+        CGColor(red: 0.08, green: 0.10, blue: 0.15, alpha: 1.0),
     ] as CFArray
     let bgGradient = CGGradient(colorsSpace: colorSpace, colors: bgColors, locations: [0.0, 1.0])!
     ctx.drawLinearGradient(
@@ -59,81 +72,62 @@ func renderIcon(pixelSize: Int) -> NSBitmapImageRep {
         options: []
     )
 
-    // Subtle top rim highlight
-    ctx.setStrokeColor(CGColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 0.14))
-    ctx.setLineWidth(max(1.0, s * 0.015))
+    let highlightColors = [
+        CGColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 0.10),
+        CGColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 0.0),
+    ] as CFArray
+    let highlightGradient = CGGradient(colorsSpace: colorSpace, colors: highlightColors, locations: [0.0, 1.0])!
+    let highlightCenter = CGPoint(x: rect.midX, y: rect.maxY - rect.height * 0.18)
+    ctx.drawRadialGradient(
+        highlightGradient,
+        startCenter: highlightCenter,
+        startRadius: 0,
+        endCenter: highlightCenter,
+        endRadius: rect.width * 0.72,
+        options: [.drawsAfterEndLocation]
+    )
+
+    // Crisp inner bevel stroke
+    ctx.setStrokeColor(CGColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 0.16))
+    ctx.setLineWidth(max(1.0, s * 0.012))
     ctx.addPath(squircle)
     ctx.strokePath()
     ctx.restoreGState()
 
-    // External drive enclosure silhouette
-    let driveW = rect.width * 0.64
-    let driveH = rect.height * 0.56
-    let driveX = rect.midX - driveW / 2
-    let driveY = rect.midY - driveH / 2
-    let driveRect = CGRect(x: driveX, y: driveY, width: driveW, height: driveH)
-    let drivePath = CGPath(
-        roundedRect: driveRect,
-        cornerWidth: rect.width * 0.09,
-        cornerHeight: rect.width * 0.09,
-        transform: nil
-    )
+    // Centerpiece SF Symbol: externaldrive.badge.checkmark
+    let checkmarkColor = NSColor(calibratedRed: 0.20, green: 0.84, blue: 0.48, alpha: 1.0)
+    let driveColor = NSColor(calibratedRed: 0.94, green: 0.96, blue: 0.99, alpha: 0.98)
 
-    ctx.saveGState()
-    ctx.setFillColor(CGColor(red: 0.94, green: 0.96, blue: 0.99, alpha: 0.94))
-    ctx.addPath(drivePath)
-    ctx.fillPath()
-    ctx.restoreGState()
+    let sizeConfig = NSImage.SymbolConfiguration(pointSize: rect.width * 0.44, weight: .medium)
+    let colorConfig = NSImage.SymbolConfiguration(paletteColors: [checkmarkColor, driveColor])
+    let config = sizeConfig.applying(colorConfig)
 
-    // Drive bottom slot bar
-    let slotW = driveW * 0.62
-    let slotH = max(2.0, driveH * 0.11)
-    let slotRect = CGRect(
-        x: driveRect.midX - slotW / 2,
-        y: driveRect.minY + driveH * 0.14,
-        width: slotW,
-        height: slotH
-    )
-    let slotPath = CGPath(roundedRect: slotRect, cornerWidth: slotH / 2, cornerHeight: slotH / 2, transform: nil)
-    ctx.setFillColor(CGColor(red: 0.16, green: 0.22, blue: 0.32, alpha: 0.22))
-    ctx.addPath(slotPath)
-    ctx.fillPath()
+    if let symbol = NSImage(systemSymbolName: "externaldrive.badge.checkmark", accessibilityDescription: nil)?
+        .withSymbolConfiguration(config) {
+        let symSize = symbol.size
+        let maxW = rect.width * 0.68
+        let maxH = rect.height * 0.62
+        let scale = min(maxW / max(symSize.width, 1), maxH / max(symSize.height, 1))
+        let drawW = symSize.width * scale
+        let drawH = symSize.height * scale
+        let drawRect = CGRect(
+            x: rect.midX - drawW * 0.5,
+            y: rect.midY - drawH * 0.5,
+            width: drawW,
+            height: drawH
+        )
 
-    // Emerald activity pulse waveform across the drive face
-    let waveY = driveRect.minY + driveH * 0.57
-    let waveLeft = driveRect.minX + driveW * 0.14
-    let waveRight = driveRect.maxX - driveW * 0.14
-    let span = waveRight - waveLeft
-
-    let wave = CGMutablePath()
-    wave.move(to: CGPoint(x: waveLeft, y: waveY))
-    wave.addLine(to: CGPoint(x: waveLeft + span * 0.25, y: waveY))
-    wave.addLine(to: CGPoint(x: waveLeft + span * 0.37, y: waveY + driveH * 0.20))
-    wave.addLine(to: CGPoint(x: waveLeft + span * 0.52, y: waveY - driveH * 0.20))
-    wave.addLine(to: CGPoint(x: waveLeft + span * 0.65, y: waveY + driveH * 0.09))
-    wave.addLine(to: CGPoint(x: waveLeft + span * 0.76, y: waveY))
-    wave.addLine(to: CGPoint(x: waveRight, y: waveY))
-
-    ctx.setStrokeColor(CGColor(red: 0.10, green: 0.72, blue: 0.45, alpha: 1.0))
-    ctx.setLineWidth(max(1.5, s * 0.042))
-    ctx.setLineCap(.round)
-    ctx.setLineJoin(.round)
-    ctx.addPath(wave)
-    ctx.strokePath()
-
-    // Status LED dot on top-right of drive
-    let ledRadius = max(1.5, s * 0.028)
-    let ledCenter = CGPoint(
-        x: driveRect.maxX - driveW * 0.16,
-        y: driveRect.maxY - driveH * 0.18
-    )
-    ctx.setFillColor(CGColor(red: 0.10, green: 0.75, blue: 0.48, alpha: 1.0))
-    ctx.fillEllipse(in: CGRect(
-        x: ledCenter.x - ledRadius,
-        y: ledCenter.y - ledRadius,
-        width: ledRadius * 2,
-        height: ledRadius * 2
-    ))
+        ctx.saveGState()
+        ctx.setShadow(
+            offset: CGSize(width: 0, height: -s * 0.012),
+            blur: s * 0.025,
+            color: CGColor(red: 0, green: 0, blue: 0, alpha: 0.35)
+        )
+        symbol.draw(in: drawRect, from: .zero, operation: .sourceOver, fraction: 1.0)
+        ctx.restoreGState()
+    } else {
+        fputs("warning: failed to load SF Symbol externaldrive.badge.checkmark\n", stderr)
+    }
 
     NSGraphicsContext.restoreGraphicsState()
     return rep
