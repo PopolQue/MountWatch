@@ -163,7 +163,7 @@ struct PopoverRootView: View {
                 }
                 .buttonStyle(HoverIconButtonStyle())
                 .keyboardShortcut(",", modifiers: .command)
-                .help("Open Settings (⌘,)")
+                .help("Open Settings (⌘,) — Option-click for Demo Mode")
 
                 Button {
                     if !reduceMotion {
@@ -699,14 +699,6 @@ struct PopoverRootView: View {
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
             Spacer()
-            Button("Settings…", action: openAdvancedSettings)
-                .buttonStyle(.borderless)
-                .font(.caption)
-
-            Text("·")
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
-
             Button("Quit") {
                 store.quit()
             }

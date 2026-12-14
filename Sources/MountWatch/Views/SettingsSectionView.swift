@@ -29,6 +29,9 @@ struct SettingsSectionView: View {
             Divider()
 
             Button {
+                if NSEvent.modifierFlags.contains(.option) {
+                    store.revealDemoSectionInSettings = true
+                }
                 openWindow(id: "settings")
                 NSApplication.shared.activate()
             } label: {
