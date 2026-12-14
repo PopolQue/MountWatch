@@ -103,7 +103,7 @@ public final class CheckCoordinator: @unchecked Sendable {
 
     public func tick(now: Date = Date()) -> TickResult {
         let volumes = diskCatalog.currentVolumes()
-        let externalVolumes = volumes.filter { !$0.isInternal }
+        let externalVolumes = volumes.filter { $0.isUserExternalVolume }
         let processes = processScanner.scanFsckProcesses()
 
         var events: [CheckEvent] = []

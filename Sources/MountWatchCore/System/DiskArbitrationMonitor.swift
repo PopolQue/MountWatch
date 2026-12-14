@@ -1,3 +1,4 @@
+import Darwin
 import DiskArbitration
 import Foundation
 
@@ -111,6 +112,14 @@ public final class DiskArbitrationMonitor: DiskCatalogProviding, @unchecked Send
         let isWritable = (description[kDADiskDescriptionMediaWritableKey as String] as? NSNumber)?.boolValue ?? false
         let protocolName = description[kDADiskDescriptionDeviceProtocolKey as String] as? String
 
+        var isBrowsable = true
+        if let volumePath {
+            var st = statfs()
+            if statfs(volumePath.path, &st) == 0 {
+                isBrowsable = (st.f_flags & UInt32(MNT_DONTBROWSE)) == 0
+            }
+        }
+
         var volumeUUID: String?
         if let rawUUID = description[kDADiskDescriptionVolumeUUIDKey as String] {
             let cfUUID = rawUUID as CFTypeRef
@@ -133,7 +142,8 @@ public final class DiskArbitrationMonitor: DiskCatalogProviding, @unchecked Send
             isMountable: isMountable,
             isWholeDisk: isWholeDisk,
             isWritable: isWritable,
-            protocolName: protocolName
+            protocolName: protocolName,
+            isBrowsable: isBrowsable
         )
 
         let callback: (@Sendable () -> Void)? = lock.withLock {

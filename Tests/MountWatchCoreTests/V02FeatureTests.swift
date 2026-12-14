@@ -248,4 +248,102 @@ struct V02FeatureTests {
         let cleanTick = coordinator.tick(now: Date(timeIntervalSince1970: 203))
         #expect(cleanTick.events.isEmpty)
     }
+
+    @Test("isUserExternalVolume excludes CoreSimulator, virtual disk images, and nobrowse mounts")
+    func filtersVirtualAndSystemMounts() {
+        let simRuntime = DiskVolumeInfo(
+            bsdName: "disk8s1",
+            wholeDiskBSDName: "disk8",
+            volumeName: "iOS 18.4",
+            deviceVendor: "Apple",
+            deviceModel: "Disk Image",
+            mediaSizeBytes: 8_000_000_000,
+            filesystemKind: "apfs",
+            volumePath: URL(fileURLWithPath: "/Library/Developer/CoreSimulator/Volumes/iOS_22E238"),
+            volumeUUID: nil,
+            isInternal: false,
+            isMountable: true,
+            isWholeDisk: false,
+            isWritable: false,
+            protocolName: "Disk Image",
+            isBrowsable: false
+        )
+        #expect(!simRuntime.isUserExternalVolume)
+
+        let dmgMount = DiskVolumeInfo(
+            bsdName: "disk9s1",
+            wholeDiskBSDName: "disk9",
+            volumeName: "Installer",
+            deviceVendor: "Apple",
+            deviceModel: "Disk Image",
+            mediaSizeBytes: 100_000_000,
+            filesystemKind: "apfs",
+            volumePath: URL(fileURLWithPath: "/Volumes/Installer"),
+            volumeUUID: nil,
+            isInternal: false,
+            isMountable: true,
+            isWholeDisk: false,
+            isWritable: false,
+            protocolName: "Disk Image",
+            isBrowsable: true
+        )
+        #expect(!dmgMount.isUserExternalVolume)
+
+        let systemHidden = DiskVolumeInfo(
+            bsdName: "disk2s1",
+            wholeDiskBSDName: "disk2",
+            volumeName: "Recovery",
+            deviceVendor: nil,
+            deviceModel: nil,
+            mediaSizeBytes: 5_000_000_000,
+            filesystemKind: "apfs",
+            volumePath: URL(fileURLWithPath: "/System/Volumes/Update/SFR/mnt1"),
+            volumeUUID: nil,
+            isInternal: false,
+            isMountable: true,
+            isWholeDisk: false,
+            isWritable: false,
+            protocolName: nil,
+            isBrowsable: false
+        )
+        #expect(!systemHidden.isUserExternalVolume)
+
+        let realMounted = DiskVolumeInfo(
+            bsdName: "disk4s1",
+            wholeDiskBSDName: "disk4",
+            volumeName: "Portable 2TB",
+            deviceVendor: "Generic",
+            deviceModel: "USB-C Drive",
+            mediaSizeBytes: 2_000_000_000_000,
+            filesystemKind: "exfat",
+            volumePath: URL(fileURLWithPath: "/Volumes/Portable 2TB"),
+            volumeUUID: "00000000-1111-2222-3333-444444444444",
+            isInternal: false,
+            isMountable: true,
+            isWholeDisk: false,
+            isWritable: true,
+            protocolName: "USB",
+            isBrowsable: true
+        )
+        #expect(realMounted.isUserExternalVolume)
+
+        let realUnmounted = DiskVolumeInfo(
+            bsdName: "disk4s1",
+            wholeDiskBSDName: "disk4",
+            volumeName: "Portable 2TB",
+            deviceVendor: "Generic",
+            deviceModel: "USB-C Drive",
+            mediaSizeBytes: 2_000_000_000_000,
+            filesystemKind: "exfat",
+            volumePath: nil,
+            volumeUUID: "00000000-1111-2222-3333-444444444444",
+            isInternal: false,
+            isMountable: true,
+            isWholeDisk: false,
+            isWritable: true,
+            protocolName: "USB",
+            isBrowsable: true
+        )
+        #expect(realUnmounted.isUserExternalVolume)
+    }
 }

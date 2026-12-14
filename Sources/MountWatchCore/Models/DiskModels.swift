@@ -77,6 +77,7 @@ public struct DiskVolumeInfo: Identifiable, Sendable, Equatable {
     public let isWholeDisk: Bool
     public let isWritable: Bool
     public let protocolName: String?
+    public let isBrowsable: Bool
 
     public init(
         bsdName: String,
@@ -92,7 +93,8 @@ public struct DiskVolumeInfo: Identifiable, Sendable, Equatable {
         isMountable: Bool,
         isWholeDisk: Bool,
         isWritable: Bool,
-        protocolName: String? = nil
+        protocolName: String? = nil,
+        isBrowsable: Bool = true
     ) {
         self.bsdName = bsdName
         self.wholeDiskBSDName = wholeDiskBSDName
@@ -108,6 +110,7 @@ public struct DiskVolumeInfo: Identifiable, Sendable, Equatable {
         self.isWholeDisk = isWholeDisk
         self.isWritable = isWritable
         self.protocolName = protocolName
+        self.isBrowsable = isBrowsable
     }
 
     public var displayName: String {
@@ -143,6 +146,28 @@ public struct DiskVolumeInfo: Identifiable, Sendable, Equatable {
     public var isNonJournaled: Bool {
         let lower = (filesystemKind ?? "").lowercased()
         return lower == "exfat" || lower == "msdos" || lower == "fat32" || lower == "fat16"
+    }
+
+    public var isVirtualDiskImage: Bool {
+        deviceModel?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "disk image"
+            || protocolName?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "disk image"
+    }
+
+    public var isSystemHiddenMount: Bool {
+        guard let path = volumePath?.standardizedFileURL.path else {
+            return false
+        }
+        if !isBrowsable || path == "/" {
+            return true
+        }
+        return path.hasPrefix("/System/")
+            || path.hasPrefix("/Library/Developer/")
+            || path.hasPrefix("/private/")
+            || path.hasPrefix("/dev/")
+    }
+
+    public var isUserExternalVolume: Bool {
+        !isInternal && !isVirtualDiskImage && !isSystemHiddenMount
     }
 }
 
