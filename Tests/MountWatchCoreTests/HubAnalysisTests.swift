@@ -975,4 +975,137 @@ struct HubAnalysisTests {
         """
         #expect(DiskUtilMessageFormatter.conciseError(from: raw) == "Volume on disk5 failed to mount")
     }
+
+    @Test("Native USB 2.0 drive (bcdUSB < 0x0300) does not trigger false USB 2.0 hub bottleneck")
+    func nativeUSB2DriveDoesNotTriggerHubBottleneckWarning() {
+        let ssDrive = USBHubDeviceNode(
+            id: "0x02200000",
+            name: "SanDisk 3.2Gen1",
+            speedLabel: "5 Gbps",
+            isDegradedUSB2: false,
+            bcdUSB: 0x0320,
+            portNumber: 2,
+            allocatedMilliAmps: 896,
+            portLimitMilliAmps: 3000,
+            isStorageDrive: true,
+            wholeDiskBSDName: "disk4",
+            volumeDisplayName: "USBDRIVE"
+        )
+        let nativeUSB2Stick = USBHubDeviceNode(
+            id: "0x02130000",
+            name: "Cruzer Blade",
+            speedLabel: "480 Mbps",
+            isDegradedUSB2: true,
+            bcdUSB: 0x0210,
+            portNumber: 3,
+            allocatedMilliAmps: 224,
+            portLimitMilliAmps: 500,
+            isStorageDrive: true,
+            wholeDiskBSDName: "disk9",
+            volumeDisplayName: "USB128"
+        )
+        let usb2Hub = USBHubDeviceNode(
+            id: "0x02100000",
+            name: "USB2.0 HUB",
+            speedLabel: "480 Mbps",
+            isDegradedUSB2: true,
+            bcdUSB: 0x0200,
+            portNumber: 1,
+            allocatedMilliAmps: 100,
+            portLimitMilliAmps: 3000,
+            isHub: true,
+            hubPortCount: 4,
+            occupiedPortCount: 1,
+            children: [nativeUSB2Stick]
+        )
+
+        let report = HubHealthEvaluator.evaluate(
+            USBHubSnapshot(
+                id: "usbc-port-3",
+                displayName: "GsCooLink USB-C Hub",
+                macPortLabel: "Port-USB-C@3",
+                usbCPortNumber: 3,
+                powerMode: .busPoweredNoPD,
+                portCurrentLimitMilliAmps: 3000,
+                rootNodes: [usb2Hub, ssDrive]
+            )
+        )
+
+        let codes = Set(report.findings.map(\.code))
+        #expect(!codes.contains("usb2_hub_bottleneck"))
+        #expect(codes.contains("bus_powered_multi_drive"))
+
+        let tree = StorageTopologyTreeBuilder.buildTree(
+            hubReports: [report],
+            externalVolumes: [],
+            diskStats: [:],
+            diskLinks: [:],
+            activeSessions: []
+        )
+        let subHub = tree[0].children[0].children[1]
+        if case .subHub(_, _, _, _, let isBottleneck, _) = subHub.kind {
+            #expect(isBottleneck == false)
+        } else {
+            Issue.record("Expected subHub")
+        }
+        #expect(subHub.children[0].pipeStyle == .highSpeed)
+    }
+
+    @Test("USB 3.x drive (bcdUSB >= 0x0300) behind USB 2.0 hub triggers bottleneck warning")
+    func usb3DriveBehindUSB2HubTriggersBottleneckWarning() {
+        let throttledUSB3Drive = USBHubDeviceNode(
+            id: "0x02130000",
+            name: "Portable SSD",
+            speedLabel: "480 Mbps",
+            isDegradedUSB2: true,
+            bcdUSB: 0x0320,
+            portNumber: 3,
+            allocatedMilliAmps: 450,
+            portLimitMilliAmps: 500,
+            isStorageDrive: true,
+            wholeDiskBSDName: "disk9",
+            volumeDisplayName: "FastBackup"
+        )
+        let usb2Hub = USBHubDeviceNode(
+            id: "0x02100000",
+            name: "USB2.0 HUB",
+            speedLabel: "480 Mbps",
+            isDegradedUSB2: true,
+            bcdUSB: 0x0200,
+            portNumber: 1,
+            allocatedMilliAmps: 100,
+            portLimitMilliAmps: 3000,
+            isHub: true,
+            children: [throttledUSB3Drive]
+        )
+
+        let report = HubHealthEvaluator.evaluate(
+            USBHubSnapshot(
+                id: "usbc-port-3",
+                displayName: "GsCooLink USB-C Hub",
+                macPortLabel: "Port-USB-C@3",
+                powerMode: .usbCPDActive,
+                portCurrentLimitMilliAmps: 3000,
+                rootNodes: [usb2Hub]
+            )
+        )
+
+        let codes = Set(report.findings.map(\.code))
+        #expect(codes.contains("usb2_hub_bottleneck"))
+
+        let tree = StorageTopologyTreeBuilder.buildTree(
+            hubReports: [report],
+            externalVolumes: [],
+            diskStats: [:],
+            diskLinks: [:],
+            activeSessions: []
+        )
+        let subHub = tree[0].children[0].children[0]
+        if case .subHub(_, _, _, _, let isBottleneck, _) = subHub.kind {
+            #expect(isBottleneck == true)
+        } else {
+            Issue.record("Expected subHub")
+        }
+        #expect(subHub.children[0].pipeStyle == .bottleneck)
+    }
 }

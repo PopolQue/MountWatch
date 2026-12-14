@@ -257,7 +257,7 @@ public enum HubHealthEvaluator: Sendable {
                 acc.attachedDisks.append(bsd)
             }
             let driveLabel = node.volumeDisplayName ?? node.name
-            if let usb2HubAncestorName {
+            if let usb2HubAncestorName, !node.isNativeUSB2Only {
                 acc.usb2HubStorageDrives.append((driveLabel, usb2HubAncestorName))
             }
             if let alloc = node.allocatedMilliAmps,

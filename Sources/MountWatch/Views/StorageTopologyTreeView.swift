@@ -119,17 +119,21 @@ struct StorageTopologyTreeView: View {
         return AnyView(
             VStack(alignment: .leading, spacing: 0) {
                 rowContent(node: node, depth: depth, isExpanded: expanded)
-                    .padding(.leading, CGFloat(depth) * 14)
+                    .padding(.leading, depth == 0 ? (visibleChildren.isEmpty ? 0 : 14) : CGFloat(depth) * 14)
                     .padding(.vertical, 2)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(alignment: .leading) {
-                        SignalPipeGutter(
-                            depth: depth,
-                            ancestorPipes: ancestorPipes,
-                            nodePipe: node.pipeStyle,
-                            isLastChild: isLastChild,
-                            pulsePhase: pulsePhase
-                        )
+                        if depth == 0 && !visibleChildren.isEmpty {
+                            SignalRootAnchor(pipeStyle: node.pipeStyle, pulsePhase: pulsePhase)
+                        } else {
+                            SignalPipeGutter(
+                                depth: depth,
+                                ancestorPipes: ancestorPipes,
+                                nodePipe: node.pipeStyle,
+                                isLastChild: isLastChild,
+                                pulsePhase: pulsePhase
+                            )
+                        }
                     }
 
                 ForEach(Array(visibleChildren.enumerated()), id: \.element.id) { index, child in
@@ -139,6 +143,20 @@ struct StorageTopologyTreeView: View {
                         ancestorPipes: nextAncestorPipes,
                         isLastChild: index == visibleChildren.count - 1
                     )
+                }
+
+                if case .hubEnclosure(let report) = node.kind {
+                    if expandedHubFindingIDs.contains(report.id) {
+                        hubFindingsDrawer(for: report)
+                            .padding(.top, 6)
+                    } else if report.overallSeverity == .critical,
+                              let critical = report.findings.first(where: { $0.severity == .critical }) {
+                        Text(critical.title)
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(.red)
+                            .lineLimit(1)
+                            .padding(.top, 4)
+                    }
                 }
             }
         )
@@ -173,68 +191,48 @@ struct StorageTopologyTreeView: View {
                     }
                 }
             }
-            .padding(.leading, node.children.isEmpty ? 0 : 14)
             .padding(.bottom, 2)
-            .background(alignment: .leading) {
-                if !node.children.isEmpty {
-                    SignalRootAnchor(pipeStyle: node.pipeStyle, pulsePhase: pulsePhase)
-                }
-            }
 
         case .hubEnclosure(let report):
             let showFindings = expandedHubFindingIDs.contains(report.id)
             let badgeColor = severityColor(for: report.overallSeverity)
 
-            VStack(alignment: .leading, spacing: 4) {
-                Button {
-                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
-                        if showFindings {
-                            expandedHubFindingIDs.remove(report.id)
-                        } else {
-                            expandedHubFindingIDs.insert(report.id)
-                        }
+            Button {
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+                    if showFindings {
+                        expandedHubFindingIDs.remove(report.id)
+                    } else {
+                        expandedHubFindingIDs.insert(report.id)
                     }
-                } label: {
-                    HStack(spacing: 5) {
-                        Text(report.displayName)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-
-                        Text("[\(powerTag(for: report.powerMode))]")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-
-                        Spacer(minLength: 4)
-
-                        Text(report.statusBadgeLabel)
-                            .font(.caption2.weight(.medium))
-                            .foregroundStyle(badgeColor)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(Capsule().fill(badgeColor.opacity(0.14)))
-
-                        Image(systemName: showFindings ? "chevron.down" : "chevron.right")
-                            .font(.system(size: 8, weight: .semibold))
-                            .foregroundStyle(.tertiary)
-                    }
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(TactileButtonStyle())
-
-                if !showFindings && report.overallSeverity == .critical,
-                   let critical = report.findings.first(where: { $0.severity == .critical }) {
-                    Text(critical.title)
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(.red)
+            } label: {
+                HStack(spacing: 5) {
+                    Text(report.displayName)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.primary)
                         .lineLimit(1)
-                }
 
-                if showFindings {
-                    hubFindingsDrawer(for: report)
+                    Text("[\(powerTag(for: report.powerMode))]")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+
+                    Spacer(minLength: 4)
+
+                    Text(report.statusBadgeLabel)
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(badgeColor)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(badgeColor.opacity(0.14)))
+
+                    Image(systemName: showFindings ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 8, weight: .semibold))
+                        .foregroundStyle(.tertiary)
                 }
+                .contentShape(Rectangle())
             }
+            .buttonStyle(TactileButtonStyle())
 
         case .usbRootLane(let label, _):
             Text(label)

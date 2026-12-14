@@ -111,6 +111,7 @@ public struct USBHubDeviceNode: Identifiable, Sendable, Equatable {
     public let productID: Int?
     public let speedLabel: String?
     public let isDegradedUSB2: Bool
+    public let bcdUSB: Int?
     public let portNumber: Int?
     public let allocatedMilliAmps: Int?
     public let portLimitMilliAmps: Int?
@@ -132,6 +133,7 @@ public struct USBHubDeviceNode: Identifiable, Sendable, Equatable {
         productID: Int? = nil,
         speedLabel: String? = nil,
         isDegradedUSB2: Bool = false,
+        bcdUSB: Int? = nil,
         portNumber: Int? = nil,
         allocatedMilliAmps: Int? = nil,
         portLimitMilliAmps: Int? = nil,
@@ -152,6 +154,7 @@ public struct USBHubDeviceNode: Identifiable, Sendable, Equatable {
         self.productID = productID
         self.speedLabel = speedLabel
         self.isDegradedUSB2 = isDegradedUSB2
+        self.bcdUSB = bcdUSB
         self.portNumber = portNumber
         self.allocatedMilliAmps = allocatedMilliAmps
         self.portLimitMilliAmps = portLimitMilliAmps
@@ -164,6 +167,13 @@ public struct USBHubDeviceNode: Identifiable, Sendable, Equatable {
         self.occupiedPortCount = occupiedPortCount
         self.portFaults = portFaults
         self.children = children
+    }
+
+    /// True when the USB device descriptor reports USB 2.x or older (`bcdUSB < 0x0300`),
+    /// meaning 480 Mbps is the drive's native hardware ceiling rather than a hub bottleneck.
+    public var isNativeUSB2Only: Bool {
+        guard let bcdUSB else { return false }
+        return bcdUSB < 0x0300
     }
 }
 

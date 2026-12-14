@@ -319,7 +319,8 @@ public enum StorageTopologyTreeBuilder: Sendable {
             }
 
             let containsStorage = children.contains { containsStorageOrActive($0) }
-            let isBottleneck = deviceNode.isDegradedUSB2 && containsStorage
+            let hasBottleneckedStorage = children.contains { containsBottleneckedStorage($0) }
+            let isBottleneck = deviceNode.isDegradedUSB2 && hasBottleneckedStorage
             var pipe = maxChildPipe(children, fallback: isBottleneck ? .bottleneck : .muted)
             if deviceNode.portFaults.totalFaults > 0 {
                 pipe = .fault
@@ -350,13 +351,16 @@ public enum StorageTopologyTreeBuilder: Sendable {
             let link = diskLinks[whole] ?? session?.linkInfo
             let stats = diskStats[whole] ?? session?.latestStats
 
+            let isThrottledUSB2 = (deviceNode.isDegradedUSB2 && !deviceNode.isNativeUSB2Only)
+                || (link?.isDegradedUSB2 ?? false)
+
             return buildPhysicalDiskNode(
                 id: "\(deviceNode.id)-\(whole)",
                 wholeDiskBSDName: whole,
                 preferredName: volumes.first?.displayName ?? deviceNode.volumeDisplayName ?? deviceNode.name,
                 hardwareSubtitle: volumes.first?.hardwareSubtitle ?? deviceNode.name,
                 speedLabel: deviceNode.speedLabel ?? link?.usbSpeedLabel,
-                isDegradedUSB2: deviceNode.isDegradedUSB2 || (link?.isDegradedUSB2 ?? false),
+                isDegradedUSB2: isThrottledUSB2,
                 allocatedMilliAmps: deviceNode.allocatedMilliAmps ?? link?.busCurrentMilliAmps,
                 portLimitMilliAmps: deviceNode.portLimitMilliAmps ?? link?.portCurrentLimitMilliAmps,
                 portFaultCount: deviceNode.portFaults.totalFaults,
@@ -476,6 +480,15 @@ public enum StorageTopologyTreeBuilder: Sendable {
             return true
         default:
             return node.children.contains { containsStorageOrActive($0) }
+        }
+    }
+
+    private static func containsBottleneckedStorage(_ node: StorageTreeNode) -> Bool {
+        switch node.kind {
+        case .physicalDisk(_, _, _, _, let isDegradedUSB2, _, _, _, _, _, _, _):
+            return isDegradedUSB2
+        default:
+            return node.children.contains { containsBottleneckedStorage($0) }
         }
     }
 }

@@ -69,8 +69,10 @@ public final class IOKitUSBLinkReader: USBLinkReading {
 
         let xhciSpeed = readIntProperty("USBSpeed", from: usbDevice)
         let legacySpeed = readIntProperty("Device Speed", from: usbDevice)
+        let bcdUSB = readIntProperty("bcdUSB", from: usbDevice)
         let speedTuple = xhciSpeed.flatMap(USBLinkParser.parseXHCISpeed)
             ?? legacySpeed.flatMap(USBLinkParser.parseLegacySpeed)
+        let isDegradedUSB2 = (speedTuple?.isDegradedUSB2 ?? false) && (bcdUSB == nil || bcdUSB! >= 0x0300)
 
         let isUSB4Tunnel = readBoolProperty("UsbTunnel", from: usbDevice)
         var busCurrent = readIntProperty("kUSBWakePowerSupply", from: usbDevice)
@@ -96,7 +98,7 @@ public final class IOKitUSBLinkReader: USBLinkReading {
             wholeDiskBSDName: normalized,
             protocolName: protocolHint ?? "USB",
             usbSpeedLabel: speedTuple?.label,
-            isDegradedUSB2: speedTuple?.isDegradedUSB2 ?? false,
+            isDegradedUSB2: isDegradedUSB2,
             isUSB4Tunnel: isUSB4Tunnel,
             busCurrentMilliAmps: busCurrent,
             macPortLabel: macPortLabel,

@@ -348,6 +348,7 @@ public final class IOKitUSBHubReader: USBHubReading {
 
             let xhciSpeed = readIntProperty("USBSpeed", from: device)
             let legacySpeed = readIntProperty("Device Speed", from: device)
+            let bcdUSB = readIntProperty("bcdUSB", from: device)
             let speedTuple = xhciSpeed.flatMap(USBLinkParser.parseXHCISpeed)
                 ?? legacySpeed.flatMap(USBLinkParser.parseLegacySpeed)
 
@@ -400,6 +401,7 @@ public final class IOKitUSBHubReader: USBHubReading {
                 productID: productID,
                 speedLabel: speedTuple?.label,
                 isDegradedUSB2: speedTuple?.isDegradedUSB2 ?? false,
+                bcdUSB: bcdUSB,
                 portNumber: portNumber,
                 allocatedMilliAmps: allocatedMilliAmps,
                 portLimitMilliAmps: portLimitMilliAmps,
