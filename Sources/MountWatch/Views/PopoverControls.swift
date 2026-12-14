@@ -102,16 +102,21 @@ struct EjectBlockerBannerView: View {
     let volume: DiskVolumeInfo
     let message: String
     let blockers: [EjectBlocker]
+    var isUnmountOnly: Bool = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack {
-                Label("Eject blocked", systemImage: "exclamationmark.triangle.fill")
+                Label(isUnmountOnly ? "Unmount blocked" : "Eject blocked", systemImage: "exclamationmark.triangle.fill")
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.orange)
                 Spacer()
                 Button("Retry") {
-                    store.eject(volume)
+                    if isUnmountOnly {
+                        store.unmount(volume)
+                    } else {
+                        store.eject(volume)
+                    }
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.mini)

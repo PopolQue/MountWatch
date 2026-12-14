@@ -321,7 +321,9 @@ struct PopoverRootView: View {
             ForEach(store.unmountedExternalVolumes) { volume in
                 let stats = store.externalDiskStats[volume.wholeDiskBSDName]
                 let link = store.externalDiskLinks[volume.wholeDiskBSDName]
-                let isMounting = store.mountingReadOnlyIDs.contains(volume.bsdName)
+                let isMountingRW = store.mountingVolumeIDs.contains(volume.bsdName)
+                let isMountingRO = store.mountingReadOnlyIDs.contains(volume.bsdName)
+                let isAnyMounting = isMountingRW || isMountingRO
                 let showLog = expandedLogDisks.contains(volume.bsdName)
 
                 VStack(alignment: .leading, spacing: 6) {
@@ -371,22 +373,37 @@ struct PopoverRootView: View {
                         Text(roMessage)
                             .font(.caption2)
                             .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
 
                     VStack(alignment: .leading, spacing: 5) {
                         HStack(spacing: 6) {
                             Button {
+                                store.mount(volume)
+                            } label: {
+                                if isMountingRW {
+                                    ProgressView().controlSize(.mini)
+                                } else {
+                                    Label("Mount", systemImage: "externaldrive.badge.plus")
+                                }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.mini)
+                            .disabled(isAnyMounting || blockingFsck != nil)
+                            .help(blockingFsck != nil ? "Wait for active fsck to finish before mounting" : "Mount \(volume.displayName)")
+
+                            Button {
                                 pendingReadOnlyMountVolume = volume
                             } label: {
-                                if isMounting {
+                                if isMountingRO {
                                     ProgressView().controlSize(.mini)
                                 } else {
                                     Label("Mount Read-Only", systemImage: "lock.open")
                                 }
                             }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(.bordered)
                             .controlSize(.mini)
-                            .disabled(isMounting || blockingFsck != nil)
+                            .disabled(isAnyMounting || blockingFsck != nil)
 
                             let cmdID = "ro-\(volume.bsdName)"
                             Button(store.copiedFeedbackID == cmdID ? "Copied" : "Copy Cmd") {
@@ -457,6 +474,16 @@ struct PopoverRootView: View {
                 .contextMenu {
                     let volKey = store.driveAliasKey(for: volume)
                     let alias = store.customAlias(for: volume)
+                    let blockingFsck = store.activeFsckBlocking(volume)
+                    Button("Mount") {
+                        store.mount(volume)
+                    }
+                    .disabled(blockingFsck != nil)
+                    Button("Mount Read-Only…") {
+                        pendingReadOnlyMountVolume = volume
+                    }
+                    .disabled(blockingFsck != nil)
+                    Divider()
                     Button("Rename Drive…") {
                         activeRenameTarget = RenameTarget(
                             id: "drive-\(volKey)",
@@ -607,7 +634,8 @@ struct PopoverRootView: View {
                             store: store,
                             volume: volume,
                             message: blockerInfo.message,
-                            blockers: blockerInfo.blockers
+                            blockers: blockerInfo.blockers,
+                            isUnmountOnly: blockerInfo.isUnmountOnly
                         )
                     }
 
@@ -631,6 +659,13 @@ struct PopoverRootView: View {
                 .contextMenu {
                     let volKey = store.driveAliasKey(for: volume)
                     let alias = store.customAlias(for: volume)
+                    Button("Unmount (Keep Connected)") {
+                        store.unmount(volume)
+                    }
+                    Button("Eject Safely") {
+                        store.eject(volume)
+                    }
+                    Divider()
                     Button("Rename Drive…") {
                         activeRenameTarget = RenameTarget(
                             id: "drive-\(volKey)",

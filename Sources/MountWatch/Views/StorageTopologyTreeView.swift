@@ -455,7 +455,7 @@ struct StorageTopologyTreeView: View {
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1)
                         .background(Capsule().fill(.orange.opacity(0.14)))
-                } else if let vol = singleVolume, vol.isNonJournaled, store.settings.showNonJournaledReminder {
+                } else if let vol = singleVolume, vol.isMounted, vol.isNonJournaled, store.settings.showNonJournaledReminder {
                     Text("eject safely")
                         .font(.caption2)
                         .foregroundStyle(.orange)
@@ -523,7 +523,8 @@ struct StorageTopologyTreeView: View {
                     store: store,
                     volume: vol,
                     message: blockerInfo.message,
-                    blockers: blockerInfo.blockers
+                    blockers: blockerInfo.blockers,
+                    isUnmountOnly: blockerInfo.isUnmountOnly
                 )
             }
 
@@ -555,6 +556,26 @@ struct StorageTopologyTreeView: View {
             if let vol = singleVolume {
                 let volKey = store.driveAliasKey(for: vol)
                 let alias = store.customAlias(for: vol)
+                let blockingFsck = store.activeFsckBlocking(vol)
+                if vol.isMounted {
+                    Button("Unmount (Keep Connected)") {
+                        store.unmount(vol)
+                    }
+                    Button("Eject Safely") {
+                        store.eject(vol)
+                    }
+                    Divider()
+                } else if vol.isExternalUnmountedPartition {
+                    Button("Mount") {
+                        store.mount(vol)
+                    }
+                    .disabled(blockingFsck != nil)
+                    Button("Mount Read-Only…") {
+                        onRequestReadOnlyMount(vol)
+                    }
+                    .disabled(blockingFsck != nil)
+                    Divider()
+                }
                 Button("Rename Drive…") {
                     onRequestRename(
                         RenameTarget(
@@ -596,7 +617,9 @@ struct StorageTopologyTreeView: View {
         isLoadingSmart: Bool
     ) -> some View {
         let isEjecting = store.ejectingVolumeIDs.contains(volume.bsdName)
-        let isMounting = store.mountingReadOnlyIDs.contains(volume.bsdName)
+        let isMountingRW = store.mountingVolumeIDs.contains(volume.bsdName)
+        let isMountingRO = store.mountingReadOnlyIDs.contains(volume.bsdName)
+        let isAnyMounting = isMountingRW || isMountingRO
         let blockingFsck = store.activeFsckBlocking(volume)
         let showLog = expandedLogDisks.contains(volume.bsdName)
 
@@ -673,18 +696,34 @@ struct StorageTopologyTreeView: View {
                 HStack(spacing: 4) {
                     if volume.isExternalUnmountedPartition {
                         Button {
-                            onRequestReadOnlyMount(volume)
+                            store.mount(volume)
                         } label: {
-                            if isMounting {
+                            if isMountingRW {
                                 ProgressView().controlSize(.mini)
                             } else {
-                                Text("Mount RO")
+                                Text("Mount")
                             }
                         }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.mini)
-                        .disabled(isMounting || blockingFsck != nil)
+                        .disabled(isAnyMounting || blockingFsck != nil)
+                        .help(blockingFsck != nil ? "Wait for active fsck to finish before mounting" : "Mount \(volume.displayName)")
+                        .accessibilityLabel("Mount \(volume.displayName)")
+
+                        Button {
+                            onRequestReadOnlyMount(volume)
+                        } label: {
+                            if isMountingRO {
+                                ProgressView().controlSize(.mini)
+                            } else {
+                                Text("RO")
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                        .disabled(isAnyMounting || blockingFsck != nil)
                         .help(blockingFsck != nil ? "Wait for active fsck to finish before mounting" : "Mount \(volume.displayName) read-only")
+                        .accessibilityLabel("Mount \(volume.displayName) read-only")
                     }
 
                     Button(showLog ? "Hide Log" : "Log") {
@@ -711,13 +750,16 @@ struct StorageTopologyTreeView: View {
             Text(roMessage)
                 .font(.caption2)
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
     @ViewBuilder
     private func volumeLeafRow(volume: DiskVolumeInfo, activeSession: ActiveCheckSession?) -> some View {
         let isEjecting = store.ejectingVolumeIDs.contains(volume.bsdName)
-        let isMounting = store.mountingReadOnlyIDs.contains(volume.bsdName)
+        let isMountingRW = store.mountingVolumeIDs.contains(volume.bsdName)
+        let isMountingRO = store.mountingReadOnlyIDs.contains(volume.bsdName)
+        let isAnyMounting = isMountingRW || isMountingRO
         let blockingFsck = store.activeFsckBlocking(volume)
         let resolvedVolName = store.displayName(for: volume)
         let volAlias = store.customAlias(for: volume)
@@ -768,19 +810,45 @@ struct StorageTopologyTreeView: View {
                         .accessibilityLabel("Eject \(volume.displayName)")
                     }
                 } else if volume.isExternalUnmountedPartition {
-                    Button {
-                        onRequestReadOnlyMount(volume)
-                    } label: {
-                        if isMounting {
-                            ProgressView().controlSize(.mini)
-                        } else {
-                            Text("Mount RO")
+                    HStack(spacing: 4) {
+                        Button {
+                            store.mount(volume)
+                        } label: {
+                            if isMountingRW {
+                                ProgressView().controlSize(.mini)
+                            } else {
+                                Text("Mount")
+                            }
                         }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.mini)
+                        .disabled(isAnyMounting || blockingFsck != nil)
+                        .help(blockingFsck != nil ? "Wait for active fsck to finish before mounting" : "Mount \(volume.displayName)")
+                        .accessibilityLabel("Mount \(volume.displayName)")
+
+                        Button {
+                            onRequestReadOnlyMount(volume)
+                        } label: {
+                            if isMountingRO {
+                                ProgressView().controlSize(.mini)
+                            } else {
+                                Text("RO")
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                        .disabled(isAnyMounting || blockingFsck != nil)
+                        .help(blockingFsck != nil ? "Wait for active fsck to finish before mounting" : "Mount \(volume.displayName) read-only")
+                        .accessibilityLabel("Mount \(volume.displayName) read-only")
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.mini)
-                    .disabled(isMounting || blockingFsck != nil)
                 }
+            }
+
+            if let roMessage = store.readOnlyMountMessageByVolume[volume.bsdName] {
+                Text(roMessage)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             if let blockerInfo = store.ejectBlockersByVolume[volume.bsdName] {
@@ -788,11 +856,31 @@ struct StorageTopologyTreeView: View {
                     store: store,
                     volume: volume,
                     message: blockerInfo.message,
-                    blockers: blockerInfo.blockers
+                    blockers: blockerInfo.blockers,
+                    isUnmountOnly: blockerInfo.isUnmountOnly
                 )
             }
         }
         .contextMenu {
+            if volume.isMounted {
+                Button("Unmount (Keep Connected)") {
+                    store.unmount(volume)
+                }
+                Button("Eject Safely") {
+                    store.eject(volume)
+                }
+                Divider()
+            } else if volume.isExternalUnmountedPartition {
+                Button("Mount") {
+                    store.mount(volume)
+                }
+                .disabled(blockingFsck != nil)
+                Button("Mount Read-Only…") {
+                    onRequestReadOnlyMount(volume)
+                }
+                .disabled(blockingFsck != nil)
+                Divider()
+            }
             Button("Rename Drive…") {
                 onRequestRename(
                     RenameTarget(

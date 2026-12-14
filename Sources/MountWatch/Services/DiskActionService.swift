@@ -40,7 +40,7 @@ final class DiskActionService: Sendable {
         }
     }
 
-    func mountReadOnly(bsdName: String) async -> ReadOnlyMountResult {
+    func unmountVolume(bsdName: String, at url: URL?) async -> EjectResult {
         let normalized = bsdName
             .replacingOccurrences(of: "/dev/r", with: "")
             .replacingOccurrences(of: "/dev/", with: "")
@@ -49,7 +49,66 @@ final class DiskActionService: Sendable {
             DispatchQueue.global(qos: .userInitiated).async {
                 let process = Process()
                 process.executableURL = URL(fileURLWithPath: "/usr/sbin/diskutil")
-                process.arguments = ["mount", "readOnly", "/dev/\(normalized)"]
+                process.arguments = ["unmount", "/dev/\(normalized)"]
+
+                let stdoutPipe = Pipe()
+                let stderrPipe = Pipe()
+                process.standardOutput = stdoutPipe
+                process.standardError = stderrPipe
+
+                do {
+                    try process.run()
+                } catch {
+                    MountWatchLog.actions.error("Failed to launch diskutil unmount for /dev/\(normalized, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                    continuation.resume(returning: .blocked(message: error.localizedDescription, blockers: []))
+                    return
+                }
+
+                let outData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
+                let errData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
+                process.waitUntilExit()
+
+                if process.terminationStatus == 0 {
+                    continuation.resume(returning: .ejected)
+                } else {
+                    let outText = String(data: outData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    let errText = String(data: errData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    let raw = errText.isEmpty ? (outText.isEmpty ? "diskutil exited with \(process.terminationStatus)" : outText) : errText
+                    let blockers = url.map { Self.findBlockers(at: $0) } ?? []
+                    let lower = raw.lowercased()
+
+                    let message: String
+                    if !blockers.isEmpty {
+                        message = "Volume is in use by the processes below."
+                    } else if lower.contains("in use") || lower.contains("busy") || lower.contains("failed to unmount") {
+                        message = "Volume is busy — likely in use by Finder, Spotlight, or a macOS background service. Close open files or wait a moment, then retry."
+                    } else {
+                        message = DiskUtilMessageFormatter.conciseError(from: raw)
+                    }
+
+                    MountWatchLog.actions.warning("Unmount failed for /dev/\(normalized, privacy: .public): \(message, privacy: .public)")
+                    continuation.resume(returning: .blocked(message: message, blockers: blockers))
+                }
+            }
+        }
+    }
+
+    func mountReadOnly(bsdName: String) async -> ReadOnlyMountResult {
+        await mountVolume(bsdName: bsdName, readOnly: true)
+    }
+
+    func mountVolume(bsdName: String, readOnly: Bool) async -> ReadOnlyMountResult {
+        let normalized = bsdName
+            .replacingOccurrences(of: "/dev/r", with: "")
+            .replacingOccurrences(of: "/dev/", with: "")
+
+        return await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let process = Process()
+                process.executableURL = URL(fileURLWithPath: "/usr/sbin/diskutil")
+                process.arguments = readOnly
+                    ? ["mount", "readOnly", "/dev/\(normalized)"]
+                    : ["mount", "/dev/\(normalized)"]
 
                 let stdoutPipe = Pipe()
                 let stderrPipe = Pipe()
@@ -72,11 +131,13 @@ final class DiskActionService: Sendable {
                 let errText = String(data: errData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 
                 if process.terminationStatus == 0 {
-                    continuation.resume(returning: .mounted(message: outText.isEmpty ? "Mounted read-only" : outText))
+                    let fallback = readOnly ? "Mounted read-only" : "Mounted"
+                    continuation.resume(returning: .mounted(message: outText.isEmpty ? fallback : outText))
                 } else {
                     let raw = errText.isEmpty ? (outText.isEmpty ? "diskutil exited with \(process.terminationStatus)" : outText) : errText
                     let msg = DiskUtilMessageFormatter.conciseError(from: raw)
-                    MountWatchLog.actions.warning("Read-only mount failed for /dev/\(normalized, privacy: .public): \(msg, privacy: .public)")
+                    let actionLabel = readOnly ? "Read-only mount" : "Mount"
+                    MountWatchLog.actions.warning("\(actionLabel, privacy: .public) failed for /dev/\(normalized, privacy: .public): \(msg, privacy: .public)")
                     continuation.resume(returning: .failed(message: msg))
                 }
             }

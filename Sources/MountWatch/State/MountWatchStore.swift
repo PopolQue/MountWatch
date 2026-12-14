@@ -31,7 +31,8 @@ final class MountWatchStore {
     var logsByDisk: [String: [SystemLogEntry]] = [:]
     var loadingLogsForDisk: Set<String> = []
     var ejectingVolumeIDs: Set<String> = []
-    var ejectBlockersByVolume: [String: (message: String, blockers: [EjectBlocker])] = [:]
+    var ejectBlockersByVolume: [String: (message: String, blockers: [EjectBlocker], isUnmountOnly: Bool)] = [:]
+    var mountingVolumeIDs: Set<String> = []
     var mountingReadOnlyIDs: Set<String> = []
     var readOnlyMountMessageByVolume: [String: String] = [:]
     var smartResultsByDisk: [String: SmartCtlResult] = [:]
@@ -347,6 +348,7 @@ final class MountWatchStore {
 
         ejectingVolumeIDs.insert(volume.bsdName)
         ejectBlockersByVolume.removeValue(forKey: volume.bsdName)
+        readOnlyMountMessageByVolume.removeValue(forKey: volume.bsdName)
         coordinator.markExpectedUnmount(bsdName: volume.bsdName, volumePath: volumePath)
 
         Task { [weak self] in
@@ -357,7 +359,28 @@ final class MountWatchStore {
             case .ejected:
                 self.refreshNow()
             case .blocked(let message, let blockers):
-                self.ejectBlockersByVolume[volume.bsdName] = (message, blockers)
+                self.ejectBlockersByVolume[volume.bsdName] = (message, blockers, false)
+            }
+        }
+    }
+
+    func unmount(_ volume: DiskVolumeInfo) {
+        guard !ejectingVolumeIDs.contains(volume.bsdName) else { return }
+
+        ejectingVolumeIDs.insert(volume.bsdName)
+        ejectBlockersByVolume.removeValue(forKey: volume.bsdName)
+        readOnlyMountMessageByVolume.removeValue(forKey: volume.bsdName)
+        coordinator.markExpectedUnmount(bsdName: volume.bsdName, volumePath: volume.volumePath)
+
+        Task { [weak self] in
+            guard let self else { return }
+            let result = await self.diskActions.unmountVolume(bsdName: volume.bsdName, at: volume.volumePath)
+            self.ejectingVolumeIDs.remove(volume.bsdName)
+            switch result {
+            case .ejected:
+                self.refreshNow()
+            case .blocked(let message, let blockers):
+                self.ejectBlockersByVolume[volume.bsdName] = (message, blockers, true)
             }
         }
     }
@@ -378,8 +401,53 @@ final class MountWatchStore {
         )
     }
 
+    func mount(_ volume: DiskVolumeInfo) {
+        guard !mountingVolumeIDs.contains(volume.bsdName),
+              !mountingReadOnlyIDs.contains(volume.bsdName) else {
+            return
+        }
+        if let blocking = activeFsckBlocking(volume) {
+            readOnlyMountMessageByVolume[volume.bsdName] =
+                "Blocked: \(blocking.executableName) (PID \(blocking.pid)) is active on /dev/\(volume.wholeDiskBSDName). Wait for it to finish before mounting."
+            return
+        }
+
+        mountingVolumeIDs.insert(volume.bsdName)
+        readOnlyMountMessageByVolume.removeValue(forKey: volume.bsdName)
+
+        Task { [weak self] in
+            guard let self else { return }
+            let liveProcesses = await Task.detached(priority: .userInitiated) {
+                SystemProcessScanner().scanFsckProcesses()
+            }.value
+            if let blocking = MountSafetyGuard.blockingFsckProcess(
+                forPartitionBSDName: volume.bsdName,
+                wholeDiskBSDName: volume.wholeDiskBSDName,
+                activeProcesses: liveProcesses
+            ) {
+                self.mountingVolumeIDs.remove(volume.bsdName)
+                self.readOnlyMountMessageByVolume[volume.bsdName] =
+                    "Blocked: \(blocking.executableName) (PID \(blocking.pid)) is active on /dev/\(volume.wholeDiskBSDName). Wait for it to finish before mounting."
+                return
+            }
+
+            let result = await self.diskActions.mountVolume(bsdName: volume.bsdName, readOnly: false)
+            self.mountingVolumeIDs.remove(volume.bsdName)
+            switch result {
+            case .mounted:
+                self.readOnlyMountMessageByVolume.removeValue(forKey: volume.bsdName)
+            case .failed(let message):
+                self.readOnlyMountMessageByVolume[volume.bsdName] = message
+            }
+            self.refreshNow()
+        }
+    }
+
     func mountReadOnly(_ volume: DiskVolumeInfo) {
-        guard !mountingReadOnlyIDs.contains(volume.bsdName) else { return }
+        guard !mountingReadOnlyIDs.contains(volume.bsdName),
+              !mountingVolumeIDs.contains(volume.bsdName) else {
+            return
+        }
         if let blocking = activeFsckBlocking(volume) {
             readOnlyMountMessageByVolume[volume.bsdName] =
                 "Blocked: \(blocking.executableName) (PID \(blocking.pid)) is active on /dev/\(volume.wholeDiskBSDName). Wait for it to finish before mounting."

@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added live macOS notification permission status, one-click **Allow Notifications**, and a **System Settings** deep-link in **Settings → Notifications**.
 - Added `NSWorkspace.didWakeNotification` refresh so drives plugged/unplugged across sleep update immediately.
 - Enforced single-instance launch (`LSMultipleInstancesProhibited` + runtime duplicate guard), added a standard AppKit `NSApp.mainMenu` (`⌘,`, `⌘Q`, Edit `⌘C/V/A`, Window `⌘W/M`), and added VoiceOver accessibility labels for the status bar item and icon-only buttons.
+- Added one-click **Mount** (`diskutil mount`, guarded against active `fsck`) for unmounted-but-connected external partitions and **Unmount (Keep Connected)** in the drive context menu.
 
 ### Changed
 - Redesigned Advanced Settings (`⌘,`) into a macOS Sequoia two-pane sidebar (`General`, `Monitoring`, `Notifications`, `Drives & Tools`).
