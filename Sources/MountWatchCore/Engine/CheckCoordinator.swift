@@ -261,7 +261,6 @@ public final class CheckCoordinator: @unchecked Sendable {
                     ],
                     health: initialHealth,
                     lastIOActivityAt: now,
-                    isSimulated: false,
                     linkInfo: linkInfo,
                     estimatedProgress: initialEstimate
                 )
@@ -321,7 +320,6 @@ public final class CheckCoordinator: @unchecked Sendable {
                     readErrors: pending.session.latestStats?.readErrors ?? 0,
                     writeErrors: pending.session.latestStats?.writeErrors ?? 0,
                     readRetries: pending.session.latestStats?.readRetries ?? 0,
-                    isSimulated: false,
                     volumeKey: volumeKey
                 )
                 appendRecord(record)
@@ -377,7 +375,6 @@ public final class CheckCoordinator: @unchecked Sendable {
                 readErrors: stats?.readErrors ?? 0,
                 writeErrors: stats?.writeErrors ?? 0,
                 readRetries: stats?.readRetries ?? 0,
-                isSimulated: false,
                 volumeKey: volumeKey
             )
             appendRecord(record)
@@ -656,7 +653,6 @@ public final class CheckCoordinator: @unchecked Sendable {
             throughputHistory: history,
             health: health,
             lastIOActivityAt: lastIOActivityAt,
-            isSimulated: false,
             linkInfo: linkInfo,
             estimatedProgress: estimated
         )

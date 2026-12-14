@@ -132,8 +132,7 @@ struct PopoverRootView: View {
                         onRefreshLogs: {
                             store.loadSystemLogs(
                                 partitionBSDName: session.partitionBSDName,
-                                wholeDiskBSDName: session.wholeDiskBSDName,
-                                isSimulated: session.isSimulated
+                                wholeDiskBSDName: session.wholeDiskBSDName
                             )
                         },
                         onCopyLogs: {
@@ -151,10 +150,7 @@ struct PopoverRootView: View {
                                 summary,
                                 feedbackID: "diag-\(session.id)"
                             )
-                        },
-                        onFinishSimulated: session.isSimulated
-                            ? { outcome in store.completeSimulation(with: outcome) }
-                            : nil
+                        }
                     )
                 }
             }
@@ -177,9 +173,6 @@ struct PopoverRootView: View {
     }
 
     private func openAdvancedSettings() {
-        if NSEvent.modifierFlags.contains(.option) {
-            store.revealDemoSectionInSettings = true
-        }
         onOpenSettings()
     }
 
@@ -189,16 +182,7 @@ struct PopoverRootView: View {
                 title: "Quick Settings",
                 isExpanded: $showSettings,
                 onToggle: nil
-            ) {
-                if store.isSimulationActive {
-                    Text("Demo Active")
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(.purple)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Capsule().fill(.purple.opacity(0.14)))
-                }
-            }
+            ) {}
 
             if showSettings {
                 SettingsSectionView(store: store)
@@ -427,8 +411,7 @@ struct PopoverRootView: View {
                                         expandedLogDisks.insert(volume.bsdName)
                                         store.loadSystemLogs(
                                             partitionBSDName: volume.bsdName,
-                                            wholeDiskBSDName: volume.wholeDiskBSDName,
-                                            isSimulated: false
+                                            wholeDiskBSDName: volume.wholeDiskBSDName
                                         )
                                     }
                                 }
@@ -455,8 +438,7 @@ struct PopoverRootView: View {
                             onRefresh: {
                                 store.loadSystemLogs(
                                     partitionBSDName: volume.bsdName,
-                                    wholeDiskBSDName: volume.wholeDiskBSDName,
-                                    isSimulated: false
+                                    wholeDiskBSDName: volume.wholeDiskBSDName
                                 )
                             }
                         )
@@ -725,7 +707,7 @@ struct PopoverRootView: View {
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    if case .mounted(let url) = record.outcome, !record.isSimulated {
+                    if case .mounted(let url) = record.outcome {
                         Button("Finder") {
                             store.openInFinder(url)
                         }

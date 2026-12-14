@@ -11,7 +11,6 @@ struct ActiveCheckCardView: View {
     let onRefreshLogs: () -> Void
     let onCopyLogs: () -> Void
     let onCopyDiagnostics: () -> Void
-    let onFinishSimulated: ((CheckOutcome) -> Void)?
 
     @State private var showLogs = false
 
@@ -56,18 +55,8 @@ struct ActiveCheckCardView: View {
             // Drive & partition header
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(session.displayVolumeName)
-                            .font(.headline)
-                        if session.isSimulated {
-                            Text("SIMULATED")
-                                .font(.caption2.weight(.semibold))
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1)
-                                .background(Capsule().fill(.purple.opacity(0.18)))
-                                .foregroundStyle(.purple)
-                        }
-                    }
+                    Text(session.displayVolumeName)
+                        .font(.headline)
                     Text("\(session.volume?.hardwareSubtitle ?? session.wholeDiskBSDName) · \(session.filesystemLabel) · /dev/\(session.partitionBSDName)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -230,32 +219,6 @@ struct ActiveCheckCardView: View {
                     onCopy: onCopyLogs,
                     onRefresh: onRefreshLogs
                 )
-            }
-
-            if session.isSimulated, let onFinishSimulated {
-                Divider()
-                HStack(spacing: 6) {
-                    Text("End Demo:")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                    Button("Mount") {
-                        onFinishSimulated(.mounted(URL(fileURLWithPath: "/Volumes/Portable 2TB")))
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.mini)
-
-                    Button("Unplug") {
-                        onFinishSimulated(.interrupted)
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.mini)
-
-                    Button("Fail Mount") {
-                        onFinishSimulated(.failedToMount)
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.mini)
-                }
             }
         }
         .padding(10)

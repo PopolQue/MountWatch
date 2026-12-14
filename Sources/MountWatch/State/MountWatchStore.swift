@@ -24,9 +24,6 @@ final class MountWatchStore {
     var hubReports: [USBHubReport] = []
     var recentHistory: [CompletedCheckRecord] = []
     var isSleepPrevented: Bool = false
-    var isSimulationActive: Bool = false
-    var simulatedScenario: SimulationScenario = .healthyExFAT
-    var revealDemoSectionInSettings: Bool = false
 
     var logsByDisk: [String: [SystemLogEntry]] = [:]
     var loadingLogsForDisk: Set<String> = []
@@ -87,7 +84,6 @@ final class MountWatchStore {
     private let smartReader = SmartCtlReader()
     private let diskActions = DiskActionService()
     private let coordinator: CheckCoordinator
-    private let simulator = CheckSimulator()
     private let notificationService = NotificationService()
     private let loginItemService = LoginItemService()
 
@@ -267,33 +263,6 @@ final class MountWatchStore {
         loginItemNote = message
     }
 
-    func startSimulation(_ scenario: SimulationScenario) {
-        simulatedScenario = scenario
-        isSimulationActive = true
-        let started = simulator.start(scenario: scenario)
-        notificationService.handle(started.event, preferences: settings.notifications)
-        _ = performTick()
-    }
-
-    func completeSimulation(with outcome: CheckOutcome) {
-        guard isSimulationActive else { return }
-        if let result = simulator.finish(with: outcome) {
-            recentHistory.insert(result.record, at: 0)
-            if recentHistory.count > 10 {
-                recentHistory.removeLast(recentHistory.count - 10)
-            }
-            notificationService.handle(result.event, preferences: settings.notifications)
-        }
-        isSimulationActive = false
-        _ = performTick()
-    }
-
-    func stopSimulation() {
-        simulator.stop()
-        isSimulationActive = false
-        _ = performTick()
-    }
-
     func openInFinder(_ url: URL) {
         NSWorkspace.shared.open(url)
     }
@@ -322,11 +291,7 @@ final class MountWatchStore {
         coordinator.clearHistory()
     }
 
-    func loadSystemLogs(partitionBSDName: String, wholeDiskBSDName: String, isSimulated: Bool) {
-        if isSimulated {
-            logsByDisk[partitionBSDName] = CheckSimulator.simulatedLogs(for: simulatedScenario)
-            return
-        }
+    func loadSystemLogs(partitionBSDName: String, wholeDiskBSDName: String) {
         guard !loadingLogsForDisk.contains(partitionBSDName) else { return }
         loadingLogsForDisk.insert(partitionBSDName)
 
@@ -397,7 +362,7 @@ final class MountWatchStore {
         MountSafetyGuard.blockingFsckProcess(
             forPartitionBSDName: volume.bsdName,
             wholeDiskBSDName: volume.wholeDiskBSDName,
-            activeProcesses: activeSessions.filter { !$0.isSimulated }.map(\.process)
+            activeProcesses: activeSessions.map(\.process)
         )
     }
 
@@ -723,9 +688,7 @@ final class MountWatchStore {
         externalDiskStats = realTick.externalDiskStats
         externalDiskLinks = realTick.externalDiskLinks
         volumeBaselines = realTick.volumeBaselines
-        hubReports = isSimulationActive
-            ? simulator.simulatedHubReports() + realTick.hubReports
-            : realTick.hubReports
+        hubReports = realTick.hubReports
 
         if !realTick.discoveredUSB3DriveKeys.isEmpty {
             let existing = Set(settings.knownUSB3DriveKeys)
@@ -750,20 +713,9 @@ final class MountWatchStore {
             notificationService.handle(event, preferences: settings.notifications)
             if settings.autoOpenFinderOnMount,
                case .completed(let record) = event,
-               !record.isSimulated,
                case .mounted(let url) = record.outcome {
                 openInFinder(url)
             }
-        }
-
-        if isSimulationActive, let simStep = simulator.step() {
-            for event in simStep.events {
-                notificationService.handle(event, preferences: settings.notifications)
-            }
-            activeSessions = [simStep.session] + realTick.activeSessions
-            sleepPreventer.setActive(preventSleepWhileChecking, reason: "MountWatch: simulated check in progress")
-            isSleepPrevented = sleepPreventer.isAssertionActive
-            return settings.activePollIntervalSeconds
         }
 
         activeSessions = realTick.activeSessions

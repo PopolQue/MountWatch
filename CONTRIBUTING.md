@@ -27,7 +27,6 @@ make universal
   - `System/` — `sysctl`/`/bin/ps` scanning, `DiskArbitration`, `IOKit` stats & USB link readers, `SystemLogReader`, `LsofParser`, `SmartCtlReader`, `SleepPreventer`.
   - `Storage/` — `FileCheckHistoryStore` for persistent baselines and learned ETA.
   - `Engine/` — `CheckCoordinator` state machine.
-  - `Simulation/` — Deterministic scenarios for Demo Mode.
 - `Sources/MountWatch/` — SwiftUI `MenuBarExtra` app, `AppKit` actions (`DiskActionService`), notifications, and views.
 - `Tests/MountWatchCoreTests/` — Swift Testing (`import Testing`) unit test suites.
 - `scripts/` — `.app` bundling, icon generation (`generate-icon.swift`), and release DMG/ZIP packaging.

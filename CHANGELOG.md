@@ -26,6 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - Replaced `MenuBarExtra(.window)` with a native AppKit `NSStatusItem` + `NSPopover` controller and `CappedScrollHeightLayout`, eliminating the macOS 15 collapse flicker while keeping compact height.
 
+### Removed
+- Removed Demo / Simulation Mode so MountWatch exclusively displays live macOS and IOKit hardware telemetry.
+
 ## [0.2.1] - 2026-12-14
 
 ### Changed

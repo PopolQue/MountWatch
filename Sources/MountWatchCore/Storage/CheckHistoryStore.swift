@@ -24,8 +24,7 @@ public enum CheckHistoryKeys {
     }
 
     public static func isEphemeralSystemArtifact(_ record: CompletedCheckRecord) -> Bool {
-        !record.isSimulated
-            && record.volumeName == record.bsdName
+        record.volumeName == record.bsdName
             && record.durationSeconds < 1.0
             && record.totalBytesRead == 0
             && record.readErrors == 0
@@ -130,8 +129,6 @@ public final class FileCheckHistoryStore: CheckHistoryStoring, @unchecked Sendab
     }
 
     public func recordCompletion(_ record: CompletedCheckRecord) {
-        guard !record.isSimulated else { return }
-
         lock.withLock {
             var snapshot = readSnapshot()
             snapshot.records.removeAll { CheckHistoryKeys.isEphemeralSystemArtifact($0) }

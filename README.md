@@ -111,15 +111,6 @@ If you enabled **Launch at Login**, turn it off in **Quick Settings** (or **Syst
 
 ---
 
-## Demo / Simulation Mode
-
-Preview every UI state and notification without a dirty drive:
-
-1. Open **MountWatch** from the menu bar and go to **Settings (`⌘,`) → General → Developer & Demo Mode** (or Option-click the top-right gear icon).
-2. Trigger **Healthy**, **Read Errors**, or **Stalled** scenarios, inspect the simulated **System Log**, and test **Mount**, **Unplug**, or **Fail Mount** outcomes.
-
----
-
 ## Safety & Scope
 
 - **Offline & private:** Zero network requests, zero analytics, zero telemetry.

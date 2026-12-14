@@ -42,7 +42,6 @@ struct SettingsWindowView: View {
     @State private var selectedPane: SettingsPane = .general
     @State private var newIgnoredVolume = ""
     @State private var showResetConfirmation = false
-    @State private var showDemoMode = false
 
     var body: some View {
         HStack(spacing: 0) {
@@ -59,21 +58,9 @@ struct SettingsWindowView: View {
         .frame(width: 660, height: 500)
         .onAppear {
             store.refreshNotificationPermissionStatus()
-            if store.revealDemoSectionInSettings || store.isSimulationActive {
-                selectedPane = .general
-                showDemoMode = true
-                store.revealDemoSectionInSettings = false
-            }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             store.refreshNotificationPermissionStatus()
-        }
-        .onChange(of: store.revealDemoSectionInSettings) { _, shouldReveal in
-            if shouldReveal {
-                selectedPane = .general
-                showDemoMode = true
-                store.revealDemoSectionInSettings = false
-            }
         }
         .alert("Reset All Settings?", isPresented: $showResetConfirmation) {
             Button("Reset to Defaults", role: .destructive) {
@@ -186,33 +173,6 @@ struct SettingsWindowView: View {
                 Toggle("Prevent idle sleep during active checks", isOn: $store.settings.preventSleepWhileChecking)
                 Toggle("Auto-open Finder when a checked volume mounts", isOn: $store.settings.autoOpenFinderOnMount)
                 Toggle("Show \"eject safely\" badge on exFAT / FAT32 volumes", isOn: $store.settings.showNonJournaledReminder)
-            }
-
-            Section {
-                DisclosureGroup("Developer & Demo Mode", isExpanded: $showDemoMode) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 8) {
-                            ForEach(SimulationScenario.allCases) { scenario in
-                                Button(shortDemoLabel(for: scenario)) {
-                                    store.startSimulation(scenario)
-                                }
-                                .controlSize(.small)
-                            }
-                            Spacer()
-                            if store.isSimulationActive {
-                                Button("Stop Demo") {
-                                    store.stopSimulation()
-                                }
-                                .controlSize(.small)
-                            }
-                        }
-
-                        Text("Preview active check cards, health warnings, and notifications without a dirty drive.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.top, 4)
-                }
             }
 
             Section {
@@ -707,17 +667,6 @@ struct SettingsWindowView: View {
 
     private var appBuild: String {
         Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
-    }
-
-    private func shortDemoLabel(for scenario: SimulationScenario) -> String {
-        switch scenario {
-        case .healthyExFAT:
-            return "Healthy"
-        case .hardwareErrors:
-            return "Read Errors"
-        case .stalledIO:
-            return "Stalled"
-        }
     }
 
     private func addIgnored() {

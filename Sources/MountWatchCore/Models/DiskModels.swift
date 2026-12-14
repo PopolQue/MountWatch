@@ -477,7 +477,6 @@ public struct ActiveCheckSession: Identifiable, Sendable, Equatable {
     public let throughputHistory: [ThroughputSample]
     public let health: DriveHealthStatus
     public let lastIOActivityAt: Date
-    public let isSimulated: Bool
     public let linkInfo: DiskLinkInfo?
     public let estimatedProgress: EstimatedProgress?
 
@@ -492,7 +491,6 @@ public struct ActiveCheckSession: Identifiable, Sendable, Equatable {
         throughputHistory: [ThroughputSample],
         health: DriveHealthStatus,
         lastIOActivityAt: Date,
-        isSimulated: Bool = false,
         linkInfo: DiskLinkInfo? = nil,
         estimatedProgress: EstimatedProgress? = nil
     ) {
@@ -506,7 +504,6 @@ public struct ActiveCheckSession: Identifiable, Sendable, Equatable {
         self.throughputHistory = throughputHistory
         self.health = health
         self.lastIOActivityAt = lastIOActivityAt
-        self.isSimulated = isSimulated
         self.linkInfo = linkInfo
         self.estimatedProgress = estimatedProgress
     }
@@ -598,7 +595,6 @@ public struct CompletedCheckRecord: Identifiable, Codable, Sendable, Equatable {
     public let readErrors: UInt64
     public let writeErrors: UInt64
     public let readRetries: UInt64
-    public let isSimulated: Bool
     public let volumeKey: String?
 
     public init(
@@ -615,7 +611,6 @@ public struct CompletedCheckRecord: Identifiable, Codable, Sendable, Equatable {
         readErrors: UInt64,
         writeErrors: UInt64,
         readRetries: UInt64,
-        isSimulated: Bool = false,
         volumeKey: String? = nil
     ) {
         self.id = id
@@ -631,7 +626,6 @@ public struct CompletedCheckRecord: Identifiable, Codable, Sendable, Equatable {
         self.readErrors = readErrors
         self.writeErrors = writeErrors
         self.readRetries = readRetries
-        self.isSimulated = isSimulated
         self.volumeKey = volumeKey
     }
 }

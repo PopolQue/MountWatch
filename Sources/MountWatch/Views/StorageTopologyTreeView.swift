@@ -545,8 +545,7 @@ struct StorageTopologyTreeView: View {
                     onRefresh: {
                         store.loadSystemLogs(
                             partitionBSDName: vol.bsdName,
-                            wholeDiskBSDName: vol.wholeDiskBSDName,
-                            isSimulated: false
+                            wholeDiskBSDName: vol.wholeDiskBSDName
                         )
                     }
                 )
@@ -734,8 +733,7 @@ struct StorageTopologyTreeView: View {
                                 expandedLogDisks.insert(volume.bsdName)
                                 store.loadSystemLogs(
                                     partitionBSDName: volume.bsdName,
-                                    wholeDiskBSDName: volume.wholeDiskBSDName,
-                                    isSimulated: false
+                                    wholeDiskBSDName: volume.wholeDiskBSDName
                                 )
                             }
                         }
