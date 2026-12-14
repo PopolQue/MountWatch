@@ -6,17 +6,32 @@ private enum StorageViewMode: String {
     case list
 }
 
+private struct CappedScrollHeightLayout: Layout {
+    let maxHeight: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let subview = subviews.first else { return .zero }
+        let width = proposal.width ?? 396
+        let ideal = subview.sizeThatFits(ProposedViewSize(width: width, height: nil))
+        return CGSize(width: width, height: min(ceil(ideal.height), maxHeight))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let subview = subviews.first else { return }
+        subview.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
+    }
+}
+
 struct PopoverRootView: View {
     @Bindable var store: MountWatchStore
+    var onOpenSettings: () -> Void = {}
     @AppStorage("MountWatch.storageViewMode") private var storageViewModeRaw: String = StorageViewMode.tree.rawValue
     @State private var showSettings = false
     @State private var expandedLogDisks: Set<String> = []
     @State private var refreshRotation: Double = 0
     @State private var pendingReadOnlyMountVolume: DiskVolumeInfo?
     @State private var activeRenameTarget: RenameTarget?
-    @State private var middleContentHeight: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.openWindow) private var openWindow
 
     private var storageViewMode: StorageViewMode {
         StorageViewMode(rawValue: storageViewModeRaw) ?? .tree
@@ -24,7 +39,7 @@ struct PopoverRootView: View {
 
     private var maxMiddleContentHeight: CGFloat {
         let visibleHeight = NSScreen.main?.visibleFrame.height ?? 900
-        return min(560, max(320, visibleHeight - 240))
+        return min(640, max(320, visibleHeight - 200))
     }
 
     var body: some View {
@@ -66,18 +81,13 @@ struct PopoverRootView: View {
                 .padding(.horizontal, 14)
             }
 
-            ScrollView(.vertical) {
-                middleSectionsView
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { newHeight in
-                        if abs(newHeight - middleContentHeight) > 0.5 {
-                            middleContentHeight = newHeight
-                        }
-                    }
+            CappedScrollHeightLayout(maxHeight: maxMiddleContentHeight) {
+                ScrollView(.vertical) {
+                    middleSectionsView
+                }
+                .scrollIndicators(.automatic)
+                .scrollBounceBehavior(.basedOnSize)
             }
-            .scrollIndicators(.automatic)
-            .scrollBounceBehavior(.basedOnSize)
-            .frame(height: middleContentHeight > 0 ? min(middleContentHeight, maxMiddleContentHeight) : nil)
-            .frame(maxHeight: maxMiddleContentHeight)
 
             Divider()
                 .padding(.horizontal, 14)
@@ -87,7 +97,6 @@ struct PopoverRootView: View {
                 .padding(.bottom, 12)
         }
         .frame(width: 396)
-        .fixedSize(horizontal: false, vertical: true)
         .alert(
             "Mount \(pendingReadOnlyMountVolume?.displayName ?? "Volume") Read-Only?",
             isPresented: Binding(
@@ -163,15 +172,15 @@ struct PopoverRootView: View {
             settingsAccordionSection
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 2)
+        .padding(.top, 2)
+        .padding(.bottom, 6)
     }
 
     private func openAdvancedSettings() {
         if NSEvent.modifierFlags.contains(.option) {
             store.revealDemoSectionInSettings = true
         }
-        openWindow(id: "settings")
-        NSApplication.shared.activate()
+        onOpenSettings()
     }
 
     private var settingsAccordionSection: some View {
@@ -193,7 +202,6 @@ struct PopoverRootView: View {
 
             if showSettings {
                 SettingsSectionView(store: store)
-                    .transition(.opacity.combined(with: .scale(scale: 0.98)))
             }
         }
     }
@@ -430,7 +438,6 @@ struct PopoverRootView: View {
                                 )
                             }
                         )
-                        .transition(.opacity.combined(with: .scale(scale: 0.98)))
                     }
                 }
                 .padding(9)

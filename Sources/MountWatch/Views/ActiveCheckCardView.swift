@@ -230,7 +230,6 @@ struct ActiveCheckCardView: View {
                     onCopy: onCopyLogs,
                     onRefresh: onRefreshLogs
                 )
-                .transition(.opacity.combined(with: .scale(scale: 0.98)))
             }
 
             if session.isSimulated, let onFinishSimulated {

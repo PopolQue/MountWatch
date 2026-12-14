@@ -19,7 +19,9 @@ struct HubAnalysisSectionView: View {
 
                 VStack(alignment: .leading, spacing: 8) {
                     Button {
-                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
+                        var tx = Transaction()
+                        tx.disablesAnimations = true
+                        withTransaction(tx) {
                             if isExpanded {
                                 expandedHubIDs.remove(report.id)
                             } else {
@@ -32,6 +34,7 @@ struct HubAnalysisSectionView: View {
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(.secondary)
                                 .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                                .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isExpanded)
                                 .frame(width: 10)
 
                             Image(systemName: "rectangle.connected.to.line.below")
@@ -112,7 +115,6 @@ struct HubAnalysisSectionView: View {
 
                     if isExpanded {
                         expandedBody(for: report)
-                            .transition(.opacity.combined(with: .scale(scale: 0.98)))
                     }
                 }
                 .padding(8)

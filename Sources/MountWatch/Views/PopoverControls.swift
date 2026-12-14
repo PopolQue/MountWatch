@@ -47,7 +47,9 @@ struct AccordionRowButton<Trailing: View>: View {
     var body: some View {
         Button {
             let next = !isExpanded
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
                 isExpanded = next
             }
             onToggle?(next)
@@ -57,6 +59,7 @@ struct AccordionRowButton<Trailing: View>: View {
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isExpanded)
                     .frame(width: 12)
 
                 Text(title)

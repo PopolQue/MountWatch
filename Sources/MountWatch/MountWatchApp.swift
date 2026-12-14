@@ -1,40 +1,29 @@
 import AppKit
 import SwiftUI
 
+@main
 @MainActor
 final class MountWatchAppDelegate: NSObject, NSApplicationDelegate {
+    private var statusBarController: StatusBarController?
+
+    static func main() {
+        let app = NSApplication.shared
+        let delegate = MountWatchAppDelegate()
+        app.delegate = delegate
+        app.run()
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
-        MountWatchStore.shared.start()
+        let store = MountWatchStore.shared
+        store.start()
+
+        let controller = StatusBarController(store: store)
+        controller.start()
+        statusBarController = controller
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        statusBarController?.stop()
         MountWatchStore.shared.stop()
-    }
-}
-
-@main
-struct MountWatchApp: App {
-    @NSApplicationDelegateAdaptor(MountWatchAppDelegate.self) private var appDelegate
-    @State private var store = MountWatchStore.shared
-
-    var body: some Scene {
-        MenuBarExtra {
-            PopoverRootView(store: store)
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: store.menuBarSymbolName)
-                    .symbolEffect(.pulse, isActive: !store.activeSessions.isEmpty)
-                if let text = store.menuBarText {
-                    Text(text)
-                        .font(.system(.caption, design: .default).monospacedDigit())
-                }
-            }
-        }
-        .menuBarExtraStyle(.window)
-
-        Window("MountWatch Settings", id: "settings") {
-            SettingsWindowView(store: store)
-        }
-        .windowResizability(.contentSize)
     }
 }
