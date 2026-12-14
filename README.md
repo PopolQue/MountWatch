@@ -73,7 +73,15 @@ flowchart LR
 
 ## Installation
 
-### Option A: Download Release (`.dmg` / `.zip`)
+### Option A: Homebrew
+
+```bash
+brew install --cask popolque/tap/mountwatch
+```
+
+*(On newer Homebrew versions, you may be prompted to trust the third-party tap first with `brew trust popolque/tap`. If macOS Gatekeeper blocks first launch, see the note below or pass `--no-quarantine`.)*
+
+### Option B: Download Release (`.dmg` / `.zip`)
 
 1. Download `MountWatch-<version>-universal.dmg` or `MountWatch-<version>-universal.zip` from [GitHub Releases](https://github.com/PopolQue/MountWatch/releases/latest).
 2. Verify the download checksum:
@@ -87,7 +95,7 @@ flowchart LR
 > xattr -dr com.apple.quarantine /Applications/MountWatch.app
 > ```
 
-### Option B: Build from Source
+### Option C: Build from Source
 
 Requires **macOS 15.0+** and **Swift 6.0+** (Xcode or Command Line Tools):
 
