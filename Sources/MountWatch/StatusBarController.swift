@@ -63,6 +63,7 @@ final class StatusBarController: NSObject {
         withObservationTracking {
             _ = store.menuBarSymbolName
             _ = store.menuBarText
+            _ = store.menuBarAccessibilityLabel
             _ = store.activeSessions.isEmpty
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
@@ -76,10 +77,12 @@ final class StatusBarController: NSObject {
         guard let button = statusItem?.button else { return }
 
         let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
-        let image = NSImage(systemSymbolName: store.menuBarSymbolName, accessibilityDescription: "MountWatch")?
+        let image = NSImage(systemSymbolName: store.menuBarSymbolName, accessibilityDescription: store.menuBarAccessibilityLabel)?
             .withSymbolConfiguration(config)
         image?.isTemplate = true
         button.image = image
+        button.setAccessibilityLabel(store.menuBarAccessibilityLabel)
+        button.toolTip = store.menuBarAccessibilityLabel
 
         if let text = store.menuBarText, !text.isEmpty {
             button.imagePosition = .imageLeading
@@ -140,12 +143,13 @@ final class StatusBarController: NSObject {
             let hosting = NSHostingController(rootView: SettingsWindowView(store: store))
             hosting.sizingOptions = [.preferredContentSize, .intrinsicContentSize]
             let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 520, height: 420),
+                contentRect: NSRect(x: 0, y: 0, width: 660, height: 500),
                 styleMask: [.titled, .closable, .miniaturizable],
                 backing: .buffered,
                 defer: false
             )
             window.title = "MountWatch Settings"
+            window.titlebarAppearsTransparent = false
             window.isReleasedWhenClosed = false
             window.contentViewController = hosting
             window.center()

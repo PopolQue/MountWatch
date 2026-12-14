@@ -224,21 +224,37 @@ public final class FileCheckHistoryStore: CheckHistoryStoring, @unchecked Sendab
     }
 
     private func readSnapshot() -> Snapshot {
-        guard let data = try? Data(contentsOf: fileURL) else {
+        let data: Data
+        do {
+            data = try Data(contentsOf: fileURL)
+        } catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileReadNoSuchFileError {
+            return Snapshot()
+        } catch {
+            MountWatchLog.persistence.error("Failed reading history store: \(error.localizedDescription, privacy: .public)")
             return Snapshot()
         }
+
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        return (try? decoder.decode(Snapshot.self, from: data)) ?? Snapshot()
+        do {
+            return try decoder.decode(Snapshot.self, from: data)
+        } catch {
+            MountWatchLog.persistence.error("Failed decoding history store: \(error.localizedDescription, privacy: .public)")
+            return Snapshot()
+        }
     }
 
     private func writeSnapshot(_ snapshot: Snapshot) {
         let dir = fileURL.deletingLastPathComponent()
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        encoder.dateEncodingStrategy = .iso8601
-        guard let data = try? encoder.encode(snapshot) else { return }
-        try? data.write(to: fileURL, options: .atomic)
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            encoder.dateEncodingStrategy = .iso8601
+            let data = try encoder.encode(snapshot)
+            try data.write(to: fileURL, options: .atomic)
+        } catch {
+            MountWatchLog.persistence.error("Failed writing history store: \(error.localizedDescription, privacy: .public)")
+        }
     }
 }

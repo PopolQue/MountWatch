@@ -107,6 +107,10 @@ make install
 open /Applications/MountWatch.app
 ```
 
+### Uninstalling
+
+If you enabled **Launch at Login**, turn it off in **Quick Settings** (or **System Settings → General → Login Items & Extensions**) before moving `MountWatch.app` to Trash.
+
 ---
 
 ## Demo / Simulation Mode

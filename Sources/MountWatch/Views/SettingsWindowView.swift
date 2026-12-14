@@ -1,43 +1,76 @@
+import AppKit
 import MountWatchCore
 import SwiftUI
 
+private enum SettingsPane: String, CaseIterable, Identifiable {
+    case general
+    case monitoring
+    case notifications
+    case drives
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .general:
+            return "General"
+        case .monitoring:
+            return "Monitoring"
+        case .notifications:
+            return "Notifications"
+        case .drives:
+            return "Drives & Tools"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .general:
+            return "gearshape"
+        case .monitoring:
+            return "waveform.path.ecg"
+        case .notifications:
+            return "bell.badge"
+        case .drives:
+            return "externaldrive.badge.gearshape"
+        }
+    }
+}
+
 struct SettingsWindowView: View {
     @Bindable var store: MountWatchStore
+    @State private var selectedPane: SettingsPane = .general
     @State private var newIgnoredVolume = ""
     @State private var showResetConfirmation = false
     @State private var showDemoMode = false
 
     var body: some View {
-        TabView {
-            generalTab
-                .tabItem {
-                    Label("General", systemImage: "gearshape")
-                }
+        HStack(spacing: 0) {
+            sidebarView
+                .frame(width: 168)
+                .frame(maxHeight: .infinity)
+                .background(Color(nsColor: .windowBackgroundColor).opacity(0.65))
 
-            monitoringTab
-                .tabItem {
-                    Label("Monitoring", systemImage: "waveform.path.ecg")
-                }
+            Divider()
 
-            notificationsTab
-                .tabItem {
-                    Label("Notifications", systemImage: "bell.badge")
-                }
-
-            drivesAndToolsTab
-                .tabItem {
-                    Label("Drives & Tools", systemImage: "externaldrive.badge.gearshape")
-                }
+            detailPane
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(width: 560, height: 480)
+        .frame(width: 660, height: 500)
         .onAppear {
+            store.refreshNotificationPermissionStatus()
             if store.revealDemoSectionInSettings || store.isSimulationActive {
+                selectedPane = .general
                 showDemoMode = true
                 store.revealDemoSectionInSettings = false
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            store.refreshNotificationPermissionStatus()
+        }
         .onChange(of: store.revealDemoSectionInSettings) { _, shouldReveal in
             if shouldReveal {
+                selectedPane = .general
                 showDemoMode = true
                 store.revealDemoSectionInSettings = false
             }
@@ -49,6 +82,79 @@ struct SettingsWindowView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("This restores all MountWatch preferences to their default values. Your check history and learned drive baselines will be kept.")
+        }
+    }
+
+    private var sidebarView: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 9) {
+                Image(nsImage: NSApp.applicationIconImage)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: 28, height: 28)
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("MountWatch")
+                        .font(.callout.weight(.semibold))
+                    Text("v\(appVersion)")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 14)
+            .padding(.bottom, 8)
+
+            ForEach(SettingsPane.allCases) { pane in
+                let isSelected = selectedPane == pane
+                Button {
+                    selectedPane = pane
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: pane.systemImage)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(isSelected ? Color.white : Color.accentColor)
+                            .frame(width: 18)
+
+                        Text(pane.title)
+                            .font(.callout.weight(isSelected ? .medium : .regular))
+                            .foregroundStyle(isSelected ? Color.white : Color.primary)
+
+                        Spacer()
+
+                        if pane == .notifications && store.notificationPermissionStatus == .denied {
+                            Circle()
+                                .fill(isSelected ? Color.white : Color.orange)
+                                .frame(width: 6, height: 6)
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(isSelected ? Color.accentColor : Color.clear)
+                    )
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 8)
+            }
+
+            Spacer()
+        }
+    }
+
+    @ViewBuilder
+    private var detailPane: some View {
+        switch selectedPane {
+        case .general:
+            generalTab
+        case .monitoring:
+            monitoringTab
+        case .notifications:
+            notificationsTab
+        case .drives:
+            drivesAndToolsTab
         }
     }
 
@@ -90,12 +196,14 @@ struct SettingsWindowView: View {
                                 Button(shortDemoLabel(for: scenario)) {
                                     store.startSimulation(scenario)
                                 }
+                                .controlSize(.small)
                             }
                             Spacer()
                             if store.isSimulationActive {
                                 Button("Stop Demo") {
                                     store.stopSimulation()
                                 }
+                                .controlSize(.small)
                             }
                         }
 
@@ -108,9 +216,14 @@ struct SettingsWindowView: View {
             }
 
             Section {
-                HStack {
+                HStack(spacing: 10) {
+                    Image(nsImage: NSApp.applicationIconImage)
+                        .resizable()
+                        .interpolation(.high)
+                        .frame(width: 36, height: 36)
+
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("MountWatch v\(appVersion)")
+                        Text("MountWatch v\(appVersion) (\(appBuild))")
                             .font(.callout.weight(.medium))
                         Text("MIT License · Zero-sudo DiskArbitration + IOKit")
                             .font(.caption)
@@ -119,10 +232,12 @@ struct SettingsWindowView: View {
                     Spacer()
                     if let repoURL = URL(string: "https://github.com/PopolQue/MountWatch") {
                         Link("GitHub", destination: repoURL)
+                            .controlSize(.small)
                     }
                     Button("Reset Defaults…", role: .destructive) {
                         showResetConfirmation = true
                     }
+                    .controlSize(.small)
                 }
             }
         }
@@ -131,7 +246,7 @@ struct SettingsWindowView: View {
 
     private var monitoringTab: some View {
         Form {
-            Section("Polling Intervals") {
+            Section {
                 Picker("Active Check Poll Interval", selection: $store.settings.activePollIntervalSeconds) {
                     Text("0.5 seconds (Fast)").tag(0.5)
                     Text("1.0 second (Default)").tag(1.0)
@@ -141,11 +256,15 @@ struct SettingsWindowView: View {
 
                 Picker("Idle Poll Interval", selection: $store.settings.idlePollIntervalSeconds) {
                     Text("2 seconds").tag(2.0)
-                    Text("3 seconds (Default)").tag(3.0)
-                    Text("5 seconds").tag(5.0)
+                    Text("3 seconds").tag(3.0)
+                    Text("5 seconds (Default)").tag(5.0)
                     Text("10 seconds").tag(10.0)
                     Text("15 seconds").tag(15.0)
                 }
+            } header: {
+                Text("Polling Intervals")
+            } footer: {
+                Text("DiskArbitration events wake MountWatch immediately when drives attach or mount, even with slower idle polling.")
             }
 
             Section {
@@ -203,11 +322,16 @@ struct SettingsWindowView: View {
 
     private var notificationsTab: some View {
         Form {
+            Section("macOS Permission") {
+                notificationPermissionRow
+            }
+
             Section {
                 Toggle("Enable macOS notifications", isOn: $store.settings.notifications.enabled)
                 Toggle("Play notification sound", isOn: $store.settings.notifications.playSound)
                     .disabled(!store.settings.notifications.enabled)
             }
+            .disabled(store.notificationPermissionStatus == .denied)
 
             Section("Notify Me When") {
                 Toggle("Background fsck check starts", isOn: $store.settings.notifications.onCheckStarted)
@@ -216,14 +340,20 @@ struct SettingsWindowView: View {
                 Toggle("Mounted drive disconnects unexpectedly", isOn: $store.settings.notifications.onUnexpectedDisconnect)
                 Toggle("Check finishes without mounting", isOn: $store.settings.notifications.onFailedToMount)
             }
-            .disabled(!store.settings.notifications.enabled)
+            .disabled(!store.settings.notifications.enabled || store.notificationPermissionStatus == .denied)
 
             Section {
-                HStack {
+                HStack(spacing: 10) {
                     Button("Send Test Notification") {
                         store.sendTestNotification()
                     }
-                    .disabled(!store.isNotificationsAvailable)
+                    .disabled(!store.isNotificationsAvailable || store.notificationPermissionStatus == .denied)
+
+                    if store.testNotificationSentFeedback {
+                        Label("Sent", systemImage: "checkmark.circle.fill")
+                            .font(.caption)
+                            .foregroundStyle(.green)
+                    }
 
                     Spacer()
 
@@ -236,6 +366,67 @@ struct SettingsWindowView: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    @ViewBuilder
+    private var notificationPermissionRow: some View {
+        switch store.notificationPermissionStatus {
+        case .authorized, .provisional:
+            HStack(spacing: 8) {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                Text("Notifications Allowed")
+                    .font(.callout.weight(.medium))
+                Spacer()
+                Button("System Settings…") {
+                    store.openSystemNotificationSettings()
+                }
+                .controlSize(.small)
+            }
+
+        case .notDetermined, .unknown:
+            HStack(spacing: 10) {
+                Image(systemName: "bell.badge")
+                    .foregroundStyle(Color.accentColor)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Permission Required")
+                        .font(.callout.weight(.medium))
+                    Text("Allow MountWatch to alert you when background fsck checks run.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Allow Notifications") {
+                    store.requestNotificationPermission()
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+            }
+
+        case .denied:
+            HStack(spacing: 10) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Notifications Disabled in macOS")
+                        .font(.callout.weight(.medium))
+                    Text("Turn on Allow Notifications for MountWatch in System Settings.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Open Notification Settings…") {
+                    store.openSystemNotificationSettings()
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+            }
+
+        case .unavailable:
+            Label("Run MountWatch.app to enable macOS notifications.", systemImage: "info.circle")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
     }
 
     private var drivesAndToolsTab: some View {
@@ -257,15 +448,18 @@ struct SettingsWindowView: View {
                     !store.settings.isVolumeIgnored($0)
                 }
                 if !quickIgnoreCandidates.isEmpty {
-                    HStack(spacing: 6) {
-                        Text("Connected:")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        ForEach(quickIgnoreCandidates.prefix(3)) { volume in
-                            Button("+ Ignore \(volume.displayName)") {
-                                store.addIgnoredVolume(volume.displayName)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            Text("Connected:")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            ForEach(quickIgnoreCandidates.prefix(4)) { volume in
+                                Button("+ Ignore \(volume.displayName)") {
+                                    store.addIgnoredVolume(volume.displayName)
+                                }
+                                .controlSize(.small)
+                                .lineLimit(1)
                             }
-                            .controlSize(.small)
                         }
                     }
                 }
@@ -326,7 +520,7 @@ struct SettingsWindowView: View {
                 }
             }
 
-            Section("S.M.A.R.T. & History Data") {
+            Section {
                 HStack {
                     TextField("Custom smartctl path (blank = auto-detect)", text: $store.settings.customSmartCtlPath)
                         .textFieldStyle(.roundedBorder)
@@ -368,6 +562,10 @@ struct SettingsWindowView: View {
                         store.exportHistoryJSON()
                     }
                 }
+            } header: {
+                Text("S.M.A.R.T. & History Data")
+            } footer: {
+                Text("Inline SMART appears on native Thunderbolt, USB4, NVMe, PCIe, and SATA transports. USB enclosures can still be probed via right-click.")
             }
         }
         .formStyle(.grouped)
@@ -505,6 +703,10 @@ struct SettingsWindowView: View {
 
     private var appVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.2.1"
+    }
+
+    private var appBuild: String {
+        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
     }
 
     private func shortDemoLabel(for scenario: SimulationScenario) -> String {

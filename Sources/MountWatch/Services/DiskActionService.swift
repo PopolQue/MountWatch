@@ -20,6 +20,7 @@ final class DiskActionService: Sendable {
                     try NSWorkspace.shared.unmountAndEjectDevice(at: url)
                     continuation.resume(returning: .ejected)
                 } catch {
+                    MountWatchLog.actions.warning("Eject failed for \(url.path, privacy: .public): \(error.localizedDescription, privacy: .public)")
                     let blockers = Self.findBlockers(at: url)
                     continuation.resume(
                         returning: .blocked(
@@ -51,6 +52,7 @@ final class DiskActionService: Sendable {
                 do {
                     try process.run()
                 } catch {
+                    MountWatchLog.actions.error("Failed to launch diskutil for /dev/\(normalized, privacy: .public): \(error.localizedDescription, privacy: .public)")
                     continuation.resume(returning: .failed(message: error.localizedDescription))
                     return
                 }
@@ -67,6 +69,7 @@ final class DiskActionService: Sendable {
                 } else {
                     let raw = errText.isEmpty ? (outText.isEmpty ? "diskutil exited with \(process.terminationStatus)" : outText) : errText
                     let msg = DiskUtilMessageFormatter.conciseError(from: raw)
+                    MountWatchLog.actions.warning("Read-only mount failed for /dev/\(normalized, privacy: .public): \(msg, privacy: .public)")
                     continuation.resume(returning: .failed(message: msg))
                 }
             }
@@ -96,6 +99,7 @@ final class DiskActionService: Sendable {
         do {
             try process.run()
         } catch {
+            MountWatchLog.actions.error("Failed to launch lsof for \(url.path, privacy: .public): \(error.localizedDescription, privacy: .public)")
             return []
         }
 

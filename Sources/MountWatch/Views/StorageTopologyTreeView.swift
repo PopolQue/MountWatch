@@ -667,6 +667,7 @@ struct StorageTopologyTreeView: View {
                     .controlSize(.mini)
                     .disabled(isEjecting)
                     .help("Safely eject \(volume.displayName)")
+                    .accessibilityLabel("Eject \(volume.displayName)")
                 }
             } else {
                 HStack(spacing: 4) {
@@ -763,6 +764,8 @@ struct StorageTopologyTreeView: View {
                         .buttonStyle(.bordered)
                         .controlSize(.mini)
                         .disabled(isEjecting)
+                        .help("Safely eject \(volume.displayName)")
+                        .accessibilityLabel("Eject \(volume.displayName)")
                     }
                 } else if volume.isExternalUnmountedPartition {
                     Button {

@@ -3,6 +3,15 @@ import Foundation
 import MountWatchCore
 @preconcurrency import UserNotifications
 
+enum NotificationPermissionStatus: Equatable, Sendable {
+    case unknown
+    case notDetermined
+    case authorized
+    case provisional
+    case denied
+    case unavailable
+}
+
 @MainActor
 final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
     nonisolated private static let mountedCategoryID = "MOUNTWATCH_MOUNTED"
@@ -41,9 +50,67 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
             options: []
         )
         center.setNotificationCategories([mountedCategory])
+    }
 
-        Task {
-            _ = try? await center.requestAuthorization(options: [.alert, .sound])
+    func requestAuthorizationInContext() {
+        Task { [weak self] in
+            _ = await self?.requestAuthorizationIfNeeded()
+        }
+    }
+
+    func currentAuthorizationStatus() async -> NotificationPermissionStatus {
+        guard let center else { return .unavailable }
+        let settings = await center.notificationSettings()
+        switch settings.authorizationStatus {
+        case .notDetermined:
+            return .notDetermined
+        case .authorized:
+            return .authorized
+        case .provisional:
+            return .provisional
+        case .denied:
+            return .denied
+        @unknown default:
+            return .unknown
+        }
+    }
+
+    func requestAuthorization() async -> NotificationPermissionStatus {
+        _ = await requestAuthorizationIfNeeded()
+        return await currentAuthorizationStatus()
+    }
+
+    func openSystemNotificationSettings() {
+        let bundleID = Bundle.main.bundleIdentifier ?? "io.github.popolque.MountWatch"
+        let specificURL = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=\(bundleID)")
+        let fallbackURL = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")
+        if let specificURL, NSWorkspace.shared.open(specificURL) {
+            return
+        }
+        if let fallbackURL {
+            NSWorkspace.shared.open(fallbackURL)
+        }
+    }
+
+    private func requestAuthorizationIfNeeded() async -> Bool {
+        guard let center else { return false }
+        let settings = await center.notificationSettings()
+        switch settings.authorizationStatus {
+        case .authorized, .provisional:
+            return true
+        case .notDetermined:
+            do {
+                let granted = try await center.requestAuthorization(options: [.alert, .sound])
+                MountWatchLog.notifications.info("Notification authorization result: \(granted)")
+                return granted
+            } catch {
+                MountWatchLog.notifications.error("Notification authorization failed: \(error.localizedDescription, privacy: .public)")
+                return false
+            }
+        case .denied:
+            return false
+        @unknown default:
+            return false
         }
     }
 
@@ -52,15 +119,18 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
 
         let content = UNMutableNotificationContent()
         content.sound = preferences.playSound ? .default : nil
+        let identifier: String
 
         switch event {
         case .started(let session):
             guard preferences.onCheckStarted else { return }
+            identifier = "mountwatch-check-\(session.partitionBSDName)"
             content.title = "Checking \(session.displayVolumeName)"
             content.body = "macOS is running \(session.process.executableName) (\(session.filesystemLabel)) on /dev/\(session.partitionBSDName). Do not unplug the drive."
 
         case .healthDegraded(let session, _):
             guard preferences.onHealthWarning else { return }
+            identifier = "mountwatch-check-\(session.partitionBSDName)"
             content.title = "Drive Attention: \(session.displayVolumeName)"
             content.body = "\(session.health.headline) — \(session.health.detail)"
 
@@ -71,6 +141,7 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
             switch record.outcome {
             case .mounted(let url):
                 guard preferences.onMountedCleanly else { return }
+                identifier = "mountwatch-check-\(record.bsdName)"
                 content.title = "\(record.volumeName) Mounted"
                 content.body = "\(record.filesystem) check finished in \(duration) (\(readStr) scanned). Safe to use."
                 content.categoryIdentifier = Self.mountedCategoryID
@@ -78,27 +149,37 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
 
             case .interrupted:
                 guard preferences.onHealthWarning else { return }
+                identifier = "mountwatch-check-\(record.bsdName)"
                 content.title = "\(record.volumeName) Disconnected"
                 content.body = "The drive was disconnected before \(record.filesystem) check completed."
 
             case .failedToMount:
                 guard preferences.onFailedToMount else { return }
+                identifier = "mountwatch-check-\(record.bsdName)"
                 content.title = "\(record.volumeName) Did Not Mount"
                 content.body = "Check finished after \(duration), but the volume has not mounted. Open MountWatch for safe read-only recovery options."
 
             case .unexpectedDisconnect:
                 guard preferences.onUnexpectedDisconnect else { return }
+                identifier = "mountwatch-disconnect-\(record.bsdName)"
                 content.title = "\(record.volumeName) Disconnected Unexpectedly"
                 content.body = "Reconnecting this \(record.filesystem) drive will likely trigger a background fsck check."
             }
         }
 
         let request = UNNotificationRequest(
-            identifier: "mountwatch-\(UUID().uuidString)",
+            identifier: identifier,
             content: content,
             trigger: nil
         )
-        center.add(request)
+        Task { [weak self] in
+            guard let self, await self.requestAuthorizationIfNeeded() else { return }
+            do {
+                try await center.add(request)
+            } catch {
+                MountWatchLog.notifications.error("Failed delivering notification \(identifier, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            }
+        }
     }
 
     func sendTestNotification(playSound: Bool) {
@@ -109,11 +190,18 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         content.sound = playSound ? .default : nil
 
         let request = UNNotificationRequest(
-            identifier: "mountwatch-test-\(UUID().uuidString)",
+            identifier: "mountwatch-test",
             content: content,
             trigger: nil
         )
-        center.add(request)
+        Task { [weak self] in
+            guard let self, await self.requestAuthorizationIfNeeded() else { return }
+            do {
+                try await center.add(request)
+            } catch {
+                MountWatchLog.notifications.error("Failed delivering test notification: \(error.localizedDescription, privacy: .public)")
+            }
+        }
     }
 
     nonisolated func userNotificationCenter(

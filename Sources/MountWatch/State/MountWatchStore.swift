@@ -50,6 +50,9 @@ final class MountWatchStore {
             if recentHistory.count > clean.historyRetentionLimit {
                 recentHistory.removeLast(recentHistory.count - clean.historyRetentionLimit)
             }
+            if !oldValue.notifications.enabled && clean.notifications.enabled {
+                notificationService.requestAuthorizationInContext()
+            }
             sleepTask?.cancel()
             refreshNow()
         }
@@ -73,6 +76,8 @@ final class MountWatchStore {
     var launchAtLogin: Bool = false
     var loginItemNote: String?
     var copiedFeedbackID: String?
+    var notificationPermissionStatus: NotificationPermissionStatus = .unknown
+    var testNotificationSentFeedback: Bool = false
 
     private let diskMonitor = DiskArbitrationMonitor()
     private let sleepPreventer = SystemSleepPreventer()
@@ -89,6 +94,8 @@ final class MountWatchStore {
     private var sleepTask: Task<Void, Never>?
     private var copiedClearTask: Task<Void, Never>?
     private var unmountObserver: NSObjectProtocol?
+    private var wakeObserver: NSObjectProtocol?
+    private var testFeedbackClearTask: Task<Void, Never>?
 
     init() {
         let initialSettings = Self.loadSettings()
@@ -168,9 +175,26 @@ final class MountWatchStore {
         }
     }
 
+    var menuBarAccessibilityLabel: String {
+        if let primary = primarySession {
+            var label = "MountWatch: checking \(primary.displayVolumeName), \(primary.health.headline)"
+            if let text = menuBarText {
+                label += ", \(text)"
+            }
+            return label
+        }
+        let unmountedCount = unmountedExternalVolumes.count
+        if unmountedCount > 0 {
+            return "MountWatch: \(unmountedCount) unmounted external \(unmountedCount == 1 ? "volume" : "volumes")"
+        }
+        let mountedCount = mountedExternalVolumes.count
+        return "MountWatch: idle, \(mountedCount) external \(mountedCount == 1 ? "volume" : "volumes") mounted"
+    }
+
     func start() {
         guard loopTask == nil else { return }
         notificationService.configure()
+        refreshNotificationPermissionStatus()
 
         diskMonitor.start {
             Task { @MainActor [weak self] in
@@ -186,6 +210,18 @@ final class MountWatchStore {
             let volumeURL = notification.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL
             Task { @MainActor [weak self] in
                 self?.coordinator.markExpectedUnmount(bsdName: nil, volumePath: volumeURL)
+            }
+        }
+
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
+            queue: nil
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                MountWatchLog.app.info("System woke from sleep; refreshing disk state")
+                self?.sleepTask?.cancel()
+                self?.refreshNow()
             }
         }
 
@@ -211,6 +247,10 @@ final class MountWatchStore {
         if let unmountObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(unmountObserver)
             self.unmountObserver = nil
+        }
+        if let wakeObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
+            self.wakeObserver = nil
         }
         diskMonitor.stop()
         sleepPreventer.setActive(false, reason: "MountWatch stopped")
@@ -446,8 +486,40 @@ final class MountWatchStore {
         }
     }
 
+    func refreshNotificationPermissionStatus() {
+        Task { [weak self] in
+            guard let self else { return }
+            self.notificationPermissionStatus = await self.notificationService.currentAuthorizationStatus()
+        }
+    }
+
+    func requestNotificationPermission() {
+        Task { [weak self] in
+            guard let self else { return }
+            self.notificationPermissionStatus = await self.notificationService.requestAuthorization()
+        }
+    }
+
+    func openSystemNotificationSettings() {
+        notificationService.openSystemNotificationSettings()
+    }
+
     func sendTestNotification() {
         notificationService.sendTestNotification(playSound: settings.notifications.playSound)
+        Task { [weak self] in
+            guard let self else { return }
+            let status = await self.notificationService.requestAuthorization()
+            self.notificationPermissionStatus = status
+            if status == .authorized || status == .provisional {
+                self.testNotificationSentFeedback = true
+                self.testFeedbackClearTask?.cancel()
+                self.testFeedbackClearTask = Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(2.0))
+                    guard !Task.isCancelled else { return }
+                    self?.testNotificationSentFeedback = false
+                }
+            }
+        }
     }
 
     func addIgnoredVolume(_ identifier: String) {
@@ -634,9 +706,13 @@ final class MountWatchStore {
 
     private static func loadSettings() -> MountWatchSettings {
         let defaults = UserDefaults.standard
-        if let data = defaults.data(forKey: DefaultsKey.settingsV1),
-           let decoded = try? JSONDecoder().decode(MountWatchSettings.self, from: data) {
-            return decoded.sanitized()
+        if let data = defaults.data(forKey: DefaultsKey.settingsV1) {
+            do {
+                let decoded = try JSONDecoder().decode(MountWatchSettings.self, from: data)
+                return decoded.sanitized()
+            } catch {
+                MountWatchLog.persistence.error("Failed decoding saved settings; falling back to defaults: \(error.localizedDescription, privacy: .public)")
+            }
         }
 
         // Migrate legacy v0.1/v0.2 toggles if present.
@@ -655,8 +731,11 @@ final class MountWatchStore {
     }
 
     private static func saveSettings(_ settings: MountWatchSettings) {
-        if let data = try? JSONEncoder().encode(settings) {
+        do {
+            let data = try JSONEncoder().encode(settings)
             UserDefaults.standard.set(data, forKey: DefaultsKey.settingsV1)
+        } catch {
+            MountWatchLog.persistence.error("Failed encoding settings: \(error.localizedDescription, privacy: .public)")
         }
     }
 }

@@ -251,6 +251,8 @@ struct PopoverRootView: View {
                 .buttonStyle(HoverIconButtonStyle())
                 .keyboardShortcut(",", modifiers: .command)
                 .help("Advanced Settings (⌘,)")
+                .accessibilityLabel("Advanced Settings")
+                .accessibilityHint("Opens MountWatch preferences window")
 
                 Button {
                     if !reduceMotion {
@@ -266,6 +268,9 @@ struct PopoverRootView: View {
                 }
                 .buttonStyle(HoverIconButtonStyle())
                 .keyboardShortcut("r", modifiers: .command)
+                .help("Refresh (⌘R)")
+                .accessibilityLabel("Refresh")
+                .accessibilityHint("Rescans external drives and background checks")
                 .help("Refresh disk and fsck state (⌘R)")
             }
         }
@@ -593,6 +598,7 @@ struct PopoverRootView: View {
                             .controlSize(.mini)
                             .disabled(isEjecting)
                             .help("Safely eject \(volume.displayName)")
+                            .accessibilityLabel("Eject \(volume.displayName)")
                         }
                     }
 
@@ -810,6 +816,7 @@ struct PopoverRootView: View {
         }
         .buttonStyle(.plain)
         .help(help)
+        .accessibilityLabel(help)
     }
 
     private var appVersionLabel: String {

@@ -9,9 +9,14 @@ if [[ -f "VERSION" ]]; then
     DEFAULT_VERSION="$(tr -d '[:space:]' < VERSION)"
 fi
 
+DEFAULT_BUILD="1"
+if command -v git >/dev/null 2>&1 && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    DEFAULT_BUILD="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
+fi
+
 BUILD_CONFIG="${BUILD_CONFIG:-release}"
 APP_VERSION="${APP_VERSION:-$DEFAULT_VERSION}"
-APP_BUILD="${APP_BUILD:-2}"
+APP_BUILD="${APP_BUILD:-$DEFAULT_BUILD}"
 UNIVERSAL="${UNIVERSAL:-0}"
 CODESIGN_IDENTITY="${CODESIGN_IDENTITY:--}"
 
@@ -64,6 +69,9 @@ if [[ ! -f "Resources/AppIcon.icns" ]]; then
     swift scripts/generate-icon.swift
 fi
 cp "Resources/AppIcon.icns" "${RESOURCES_DIR}/AppIcon.icns"
+if [[ -f "Resources/PrivacyInfo.xcprivacy" ]]; then
+    cp "Resources/PrivacyInfo.xcprivacy" "${RESOURCES_DIR}/PrivacyInfo.xcprivacy"
+fi
 
 cat > "${CONTENTS_DIR}/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -90,8 +98,12 @@ cat > "${CONTENTS_DIR}/Info.plist" <<PLIST
     <string>${APP_VERSION}</string>
     <key>CFBundleVersion</key>
     <string>${APP_BUILD}</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.utilities</string>
     <key>LSMinimumSystemVersion</key>
     <string>15.0</string>
+    <key>LSMultipleInstancesProhibited</key>
+    <true/>
     <key>LSUIElement</key>
     <true/>
     <key>NSHighResolutionCapable</key>
@@ -103,7 +115,14 @@ cat > "${CONTENTS_DIR}/Info.plist" <<PLIST
 PLIST
 
 echo "Signing ${APP_BUNDLE}..."
-codesign --force --deep --sign "$CODESIGN_IDENTITY" "$APP_BUNDLE"
-codesign --verify --verbose "$APP_BUNDLE"
+if [[ "$CODESIGN_IDENTITY" == "-" ]]; then
+    codesign --force --sign - "$APP_BUNDLE"
+else
+    codesign --force --options runtime --timestamp \
+        --entitlements "Resources/MountWatch.entitlements" \
+        --sign "$CODESIGN_IDENTITY" \
+        "$APP_BUNDLE"
+fi
+codesign --verify --strict --verbose "$APP_BUNDLE"
 
 echo "Built ${APP_BUNDLE}"

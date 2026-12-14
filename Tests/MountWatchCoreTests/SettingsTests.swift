@@ -330,4 +330,9 @@ struct SettingsTests {
         #expect(clean.resolvedDriveName(volumeKey: "UUID-1", fallback: "USBDRIVE") == "DJ Backup")
         #expect(clean.resolvedDriveName(volumeKey: "UUID-2", fallback: "USB128") == "USB128")
     }
+
+    @Test("Default idle poll interval is 5 seconds")
+    func defaultIdlePollIntervalIsFiveSeconds() {
+        #expect(MountWatchSettings.defaultValue.idlePollIntervalSeconds == 5.0)
+    }
 }

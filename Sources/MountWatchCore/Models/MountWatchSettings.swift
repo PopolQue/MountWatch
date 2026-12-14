@@ -80,7 +80,7 @@ public struct MountWatchSettings: Codable, Sendable, Equatable {
         menuBarReadoutMode: MenuBarReadoutMode = .speed,
         showNonJournaledReminder: Bool = true,
         activePollIntervalSeconds: Double = 1.0,
-        idlePollIntervalSeconds: Double = 3.0,
+        idlePollIntervalSeconds: Double = 5.0,
         stallThresholdSeconds: Double = 45.0,
         completionGracePeriodSeconds: Double = 5.0,
         systemLogLookbackMinutes: Int = 10,
