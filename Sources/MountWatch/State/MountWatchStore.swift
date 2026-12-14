@@ -573,12 +573,11 @@ final class MountWatchStore {
     }
 
     func sendTestNotification() {
-        notificationService.sendTestNotification(playSound: settings.notifications.playSound)
         Task { [weak self] in
             guard let self else { return }
-            let status = await self.notificationService.requestAuthorization()
-            self.notificationPermissionStatus = status
-            if status == .authorized || status == .provisional {
+            let result = await self.notificationService.sendTestNotification(playSound: self.settings.notifications.playSound)
+            self.notificationPermissionStatus = result.status
+            if result.delivered {
                 self.testNotificationSentFeedback = true
                 self.testFeedbackClearTask?.cancel()
                 self.testFeedbackClearTask = Task { [weak self] in

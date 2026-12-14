@@ -22,11 +22,17 @@ CODESIGN_IDENTITY="${CODESIGN_IDENTITY:--}"
 
 APP_NAME="MountWatch"
 APP_BUNDLE="dist/${APP_NAME}.app"
-CONTENTS_DIR="${APP_BUNDLE}/Contents"
+STAGE_BUNDLE="dist/.${APP_NAME}.app.staging"
+CONTENTS_DIR="${STAGE_BUNDLE}/Contents"
 MACOS_DIR="${CONTENTS_DIR}/MacOS"
 RESOURCES_DIR="${CONTENTS_DIR}/Resources"
 
-rm -rf "$APP_BUNDLE"
+cleanup() {
+    rm -rf "$STAGE_BUNDLE"
+}
+trap cleanup EXIT
+
+rm -rf "$STAGE_BUNDLE"
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 
 if [[ "$UNIVERSAL" == "1" ]]; then
@@ -116,13 +122,17 @@ PLIST
 
 echo "Signing ${APP_BUNDLE}..."
 if [[ "$CODESIGN_IDENTITY" == "-" ]]; then
-    codesign --force --sign - "$APP_BUNDLE"
+    codesign --force --sign - "$STAGE_BUNDLE"
 else
     codesign --force --options runtime --timestamp \
         --entitlements "Resources/MountWatch.entitlements" \
         --sign "$CODESIGN_IDENTITY" \
-        "$APP_BUNDLE"
+        "$STAGE_BUNDLE"
 fi
-codesign --verify --strict --verbose "$APP_BUNDLE"
+codesign --verify --strict --verbose "$STAGE_BUNDLE"
+
+mkdir -p dist
+rm -rf "$APP_BUNDLE"
+mv "$STAGE_BUNDLE" "$APP_BUNDLE"
 
 echo "Built ${APP_BUNDLE}"

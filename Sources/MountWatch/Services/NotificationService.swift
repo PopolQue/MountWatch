@@ -182,25 +182,28 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    func sendTestNotification(playSound: Bool) {
-        guard let center else { return }
+    func sendTestNotification(playSound: Bool) async -> (status: NotificationPermissionStatus, delivered: Bool) {
+        guard let center else { return (.unavailable, false) }
+        let granted = await requestAuthorizationIfNeeded()
+        let status = await currentAuthorizationStatus()
+        guard granted else { return (status, false) }
+
         let content = UNMutableNotificationContent()
         content.title = "MountWatch Notifications Active"
         content.body = "This is how MountWatch alerts you when a background filesystem check starts or finishes."
         content.sound = playSound ? .default : nil
 
         let request = UNNotificationRequest(
-            identifier: "mountwatch-test",
+            identifier: "mountwatch-test-\(UUID().uuidString)",
             content: content,
             trigger: nil
         )
-        Task { [weak self] in
-            guard let self, await self.requestAuthorizationIfNeeded() else { return }
-            do {
-                try await center.add(request)
-            } catch {
-                MountWatchLog.notifications.error("Failed delivering test notification: \(error.localizedDescription, privacy: .public)")
-            }
+        do {
+            try await center.add(request)
+            return (status, true)
+        } catch {
+            MountWatchLog.notifications.error("Failed delivering test notification: \(error.localizedDescription, privacy: .public)")
+            return (status, false)
         }
     }
 
@@ -209,7 +212,7 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
-        completionHandler([.banner, .sound])
+        completionHandler([.banner, .list, .sound])
     }
 
     nonisolated func userNotificationCenter(
