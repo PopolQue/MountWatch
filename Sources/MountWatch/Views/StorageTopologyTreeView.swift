@@ -242,12 +242,14 @@ struct StorageTopologyTreeView: View {
                             .background(Capsule().fill(Color.cyan.opacity(0.15)))
                     }
 
-                    Text(report.statusBadgeLabel)
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(badgeColor)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1)
-                        .background(Capsule().fill(badgeColor.opacity(0.14)))
+                    if report.overallSeverity != .ok {
+                        Text(report.statusBadgeLabel)
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(badgeColor)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(Capsule().fill(badgeColor.opacity(0.14)))
+                    }
 
                     Image(systemName: showFindings ? "chevron.down" : "chevron.right")
                         .font(.system(size: 8, weight: .semibold))
@@ -787,7 +789,7 @@ struct StorageTopologyTreeView: View {
         VStack(alignment: .leading, spacing: 5) {
             if let util = report.powerUtilizationFraction {
                 ProgressView(value: util)
-                    .tint(util >= 0.75 && report.powerMode.isBusPowered ? .orange : .accentColor)
+                    .tint(powerProgressTint(for: report))
             }
 
             HStack(spacing: 6) {
@@ -994,4 +996,16 @@ private struct SignalPipeGutter: View {
     private func pipeWidth(for style: SignalPipeStyle) -> CGFloat {
         SignalPipePalette.width(for: style)
     }
+}
+
+private func powerProgressTint(for report: USBHubReport) -> Color {
+    if report.powerBudgetSeverity == .critical {
+        return .red
+    }
+    let hasPowerCaution = report.powerBudgetSeverity == .caution
+        || report.findings.contains(where: { $0.code == "bus_powered_multi_drive" || $0.code == "power_budget_high" })
+    if hasPowerCaution {
+        return .orange
+    }
+    return .accentColor
 }

@@ -28,6 +28,7 @@ public final class IOKitUSBHubReader: USBHubReading {
     private struct ExternalDiskAttachment {
         let wholeDiskBSDName: String
         let displayName: String?
+        let isRotational: Bool
         let usbDeviceLocationID: UInt64
         let usbCPortNumber: Int?
         let topHubLocationID: UInt64?
@@ -77,7 +78,7 @@ public final class IOKitUSBHubReader: USBHubReading {
         guard !preferredVolumeByWholeDisk.isEmpty else { return [] }
 
         var attachmentsByDisk: [String: ExternalDiskAttachment] = [:]
-        var diskByLocationID: [UInt64: (wholeDiskBSDName: String, displayName: String?, volumeKey: String?)] = [:]
+        var diskByLocationID: [UInt64: (wholeDiskBSDName: String, displayName: String?, volumeKey: String?, isRotational: Bool)] = [:]
         var groups: [String: GroupBucket] = [:]
         var retainedEntriesToRelease: [io_registry_entry_t] = []
         defer {
@@ -97,7 +98,12 @@ public final class IOKitUSBHubReader: USBHubReading {
 
             attachmentsByDisk[wholeDisk] = trace.attachment
             let volKey = CheckHistoryKeys.volumeKey(for: volume, fallbackBSDName: wholeDisk)
-            diskByLocationID[trace.attachment.usbDeviceLocationID] = (wholeDisk, volume.volumeName, volKey)
+            diskByLocationID[trace.attachment.usbDeviceLocationID] = (
+                wholeDisk,
+                volume.volumeName,
+                volKey,
+                trace.attachment.isRotational
+            )
 
             let groupID = makeGroupID(for: trace.attachment)
             if groups[groupID] == nil {
@@ -288,9 +294,13 @@ public final class IOKitUSBHubReader: USBHubReading {
         var usbCPortNumber: Int?
         var controllerEntry: io_registry_entry_t?
         var controllerRegistryID: UInt64?
+        var isRotational = false
 
         var current = mediaService
         for _ in 0..<32 {
+            if !isRotational && readIsRotationalMedium(from: current) {
+                isRotational = true
+            }
             if IOObjectConformsTo(current, "IOUSBHostDevice") != 0 {
                 let locationID = readUInt64Property("locationID", from: current)
                 let deviceClass = readIntProperty("bDeviceClass", from: current)
@@ -333,6 +343,7 @@ public final class IOKitUSBHubReader: USBHubReading {
         let attachment = ExternalDiskAttachment(
             wholeDiskBSDName: wholeDiskBSDName,
             displayName: volumeDisplayName,
+            isRotational: isRotational,
             usbDeviceLocationID: deviceLoc,
             usbCPortNumber: usbCPortNumber,
             topHubLocationID: topHubLocationID,
@@ -385,7 +396,7 @@ public final class IOKitUSBHubReader: USBHubReading {
 
     private func buildDeviceNodes(
         fromPort portEntry: io_registry_entry_t,
-        diskByLocationID: [UInt64: (wholeDiskBSDName: String, displayName: String?, volumeKey: String?)],
+        diskByLocationID: [UInt64: (wholeDiskBSDName: String, displayName: String?, volumeKey: String?, isRotational: Bool)],
         knownUSB3DriveKeys: Set<String>,
         visitedLocations: inout Set<UInt64>
     ) -> [USBHubDeviceNode] {
@@ -503,6 +514,7 @@ public final class IOKitUSBHubReader: USBHubReading {
                 isHub: isHub,
                 isBillboard: isBillboard,
                 isStorageDrive: isStorageDrive,
+                isRotational: diskMatch?.isRotational ?? false,
                 wholeDiskBSDName: diskMatch?.wholeDiskBSDName,
                 volumeDisplayName: diskMatch?.displayName,
                 hubPortCount: hubPortCount,
@@ -895,6 +907,18 @@ public final class IOKitUSBHubReader: USBHubReading {
             kCFAllocatorDefault,
             0
         )?.takeRetainedValue() as? [String] ?? []
+    }
+
+    private func readIsRotationalMedium(from entry: io_registry_entry_t) -> Bool {
+        guard let characteristics = IORegistryEntryCreateCFProperty(
+            entry,
+            "Device Characteristics" as CFString,
+            kCFAllocatorDefault,
+            0
+        )?.takeRetainedValue() as? [String: Any] else {
+            return false
+        }
+        return (characteristics["Medium Type"] as? String) == "Rotational"
     }
 
     private func readOptionalBoolProperty(_ key: String, from entry: io_registry_entry_t) -> Bool? {

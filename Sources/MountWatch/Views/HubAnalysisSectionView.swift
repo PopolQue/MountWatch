@@ -66,12 +66,14 @@ struct HubAnalysisSectionView: View {
                                     .background(Capsule().fill(Color.cyan.opacity(0.15)))
                             }
 
-                            Text(report.statusBadgeLabel)
-                                .font(.caption2.weight(.medium))
-                                .foregroundStyle(accent)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Capsule().fill(accent.opacity(0.14)))
+                            if report.overallSeverity != .ok {
+                                Text(report.statusBadgeLabel)
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundStyle(accent)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Capsule().fill(accent.opacity(0.14)))
+                            }
                         }
                         .contentShape(Rectangle())
                     }
@@ -139,7 +141,7 @@ struct HubAnalysisSectionView: View {
                 HStack(spacing: 6) {
                     Label(report.powerMode.detailLabel, systemImage: report.powerMode.isBusPowered ? "bolt.badge.exclamationmark" : "bolt.fill")
                         .font(.caption2.weight(.medium))
-                        .foregroundStyle(report.powerMode.isBusPowered && report.attachedWholeDiskBSDNames.count >= 2 ? .orange : .secondary)
+                        .foregroundStyle(powerLabelColor(for: report))
                     Spacer()
                     Text(report.powerSummaryText)
                         .font(.caption2.monospacedDigit())
@@ -148,7 +150,7 @@ struct HubAnalysisSectionView: View {
 
                 if let utilization = report.powerUtilizationFraction {
                     ProgressView(value: utilization)
-                        .tint(utilization >= 0.75 && report.powerMode.isBusPowered ? .orange : .accentColor)
+                        .tint(powerProgressTint(for: report))
                 }
 
                 HStack(spacing: 8) {
@@ -301,6 +303,24 @@ struct HubAnalysisSectionView: View {
                 }
             }
         )
+    }
+
+    private func powerLabelColor(for report: USBHubReport) -> Color {
+        if report.powerBudgetSeverity == .critical {
+            return .red
+        }
+        let hasPowerCaution = report.powerBudgetSeverity == .caution
+            || report.findings.contains(where: { $0.code == "bus_powered_multi_drive" || $0.code == "power_budget_high" })
+        return hasPowerCaution ? .orange : .secondary
+    }
+
+    private func powerProgressTint(for report: USBHubReport) -> Color {
+        if report.powerBudgetSeverity == .critical {
+            return .red
+        }
+        let hasPowerCaution = report.powerBudgetSeverity == .caution
+            || report.findings.contains(where: { $0.code == "bus_powered_multi_drive" || $0.code == "power_budget_high" })
+        return hasPowerCaution ? .orange : .accentColor
     }
 
     private func severityColor(for severity: DriveHealthStatus.Severity) -> Color {

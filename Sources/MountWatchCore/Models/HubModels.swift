@@ -121,6 +121,7 @@ public struct USBHubDeviceNode: Identifiable, Sendable, Equatable {
     public let isHub: Bool
     public let isBillboard: Bool
     public let isStorageDrive: Bool
+    public let isRotational: Bool
     public let wholeDiskBSDName: String?
     public let volumeDisplayName: String?
     public let hubPortCount: Int?
@@ -146,6 +147,7 @@ public struct USBHubDeviceNode: Identifiable, Sendable, Equatable {
         isHub: Bool = false,
         isBillboard: Bool = false,
         isStorageDrive: Bool = false,
+        isRotational: Bool = false,
         wholeDiskBSDName: String? = nil,
         volumeDisplayName: String? = nil,
         hubPortCount: Int? = nil,
@@ -170,6 +172,7 @@ public struct USBHubDeviceNode: Identifiable, Sendable, Equatable {
         self.isHub = isHub
         self.isBillboard = isBillboard
         self.isStorageDrive = isStorageDrive
+        self.isRotational = isRotational
         self.wholeDiskBSDName = wholeDiskBSDName
         self.volumeDisplayName = volumeDisplayName
         self.hubPortCount = hubPortCount
@@ -213,6 +216,7 @@ public struct USBHubDeviceNode: Identifiable, Sendable, Equatable {
             isHub: isHub,
             isBillboard: isBillboard,
             isStorageDrive: isStorageDrive,
+            isRotational: isRotational,
             wholeDiskBSDName: wholeDiskBSDName,
             volumeDisplayName: volumeDisplayName,
             hubPortCount: hubPortCount,
@@ -336,6 +340,22 @@ public struct USBHubReport: Identifiable, Sendable, Equatable {
         return "\(alloc) mA"
     }
 
+    public var powerBudgetSeverity: DriveHealthStatus.Severity {
+        if totalFaults.overcurrentCount > 0 {
+            return .critical
+        }
+        guard powerMode.isBusPowered, let fraction = powerUtilizationFraction else {
+            return .ok
+        }
+        if fraction >= 0.90 {
+            return .critical
+        }
+        if fraction >= 0.70 {
+            return .caution
+        }
+        return .ok
+    }
+
     public var statusBadgeLabel: String {
         switch overallSeverity {
         case .ok:
@@ -343,6 +363,15 @@ public struct USBHubReport: Identifiable, Sendable, Equatable {
         case .caution:
             return "Caution"
         case .critical:
+            let hasNonOvercurrentFault = (
+                totalFaults.linkErrorCount
+                    + totalFaults.enumerationFailureCount
+                    + totalFaults.addressFailureCount
+                    + totalFaults.eof2ViolationCount
+            ) > 0
+            if !hasNonOvercurrentFault && (totalFaults.overcurrentCount > 0 || findings.contains(where: { $0.code == "power_overload" })) {
+                return "Overload"
+            }
             return "Bus Faults"
         }
     }

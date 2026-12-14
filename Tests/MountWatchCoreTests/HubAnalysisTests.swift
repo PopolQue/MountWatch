@@ -49,7 +49,7 @@ private final class HubTestHubReader: USBHubReading, @unchecked Sendable {
 
 @Suite("USB Hub Analysis")
 struct HubAnalysisTests {
-    @Test("Dual-path USB-C hub fixture aggregates power, excludes empty ports, and flags bus-powered + USB 2.0 bottleneck")
+    @Test("Dual-path USB-C hub fixture aggregates power, excludes empty ports, and avoids false multi-drive caution at 44% load")
     func dualPathUSBCHubFixture() {
         let ssDrive = USBHubDeviceNode(
             id: "0x02200000",
@@ -140,7 +140,8 @@ struct HubAnalysisTests {
         #expect(report.overallSeverity == .caution)
 
         let codes = Set(report.findings.map(\.code))
-        #expect(codes.contains("bus_powered_multi_drive"))
+        #expect(!codes.contains("bus_powered_multi_drive"))
+        #expect(!codes.contains("power_budget_high"))
         #expect(codes.contains("usb2_hub_bottleneck"))
 
         let bottleneck = report.findings.first { $0.code == "usb2_hub_bottleneck" }
@@ -1033,7 +1034,9 @@ struct HubAnalysisTests {
 
         let codes = Set(report.findings.map(\.code))
         #expect(!codes.contains("usb2_hub_bottleneck"))
-        #expect(codes.contains("bus_powered_multi_drive"))
+        #expect(!codes.contains("bus_powered_multi_drive"))
+        #expect(report.overallSeverity == .ok)
+        #expect(report.findings.isEmpty)
 
         let tree = StorageTopologyTreeBuilder.buildTree(
             hubReports: [report],
@@ -1342,5 +1345,249 @@ struct HubAnalysisTests {
         let codes = Set(report.findings.map(\.code))
         #expect(codes.contains("cable_bottleneck"))
         #expect(report.overallSeverity == .caution)
+    }
+
+    @Test("Healthy two flash sticks below 70% bus power budget stay calm with zero power warnings")
+    func healthyTwoFlashSticksBelow70PercentStayCalm() {
+        let stick1 = USBHubDeviceNode(
+            id: "0x02210000",
+            name: "SanDisk 3.2Gen1",
+            speedLabel: "5 Gbps",
+            allocatedMilliAmps: 896,
+            portLimitMilliAmps: 3000,
+            isStorageDrive: true,
+            isRotational: false,
+            wholeDiskBSDName: "disk4"
+        )
+        let stick2 = USBHubDeviceNode(
+            id: "0x02130000",
+            name: "Cruzer Blade",
+            speedLabel: "480 Mbps",
+            isDegradedUSB2: true,
+            bcdUSB: 0x0210,
+            allocatedMilliAmps: 224,
+            portLimitMilliAmps: 500,
+            isStorageDrive: true,
+            isRotational: false,
+            wholeDiskBSDName: "disk9"
+        )
+        let billboard = USBHubDeviceNode(
+            id: "0x02120000",
+            name: "USB BillBoard",
+            speedLabel: "12 Mbps",
+            allocatedMilliAmps: 100,
+            portLimitMilliAmps: 500,
+            isBillboard: true
+        )
+        let usb2Hub = USBHubDeviceNode(
+            id: "0x02100000",
+            name: "USB2.0 HUB",
+            speedLabel: "480 Mbps",
+            isDegradedUSB2: true,
+            bcdUSB: 0x0200,
+            allocatedMilliAmps: 100,
+            portLimitMilliAmps: 3000,
+            isHub: true,
+            children: [billboard, stick2]
+        )
+
+        let report = HubHealthEvaluator.evaluate(
+            USBHubSnapshot(
+                id: "usbc-port-3",
+                displayName: "GsCooLink USB-C Hub",
+                macPortLabel: "Port-USB-C@3",
+                powerMode: .busPoweredNoPD,
+                portCurrentLimitMilliAmps: 3000,
+                rootNodes: [usb2Hub, stick1]
+            )
+        )
+
+        #expect(report.totalAllocatedMilliAmps == 1320)
+        #expect(report.overallSeverity == .ok)
+        #expect(report.powerBudgetSeverity == .ok)
+        #expect(report.findings.isEmpty)
+        #expect(report.statusBadgeLabel == "Healthy")
+    }
+
+    @Test("Bus power utilization >= 70% triggers Caution without Overload")
+    func highBusPowerUtilizationAt70PercentTriggersCaution() {
+        let drive3A = USBHubDeviceNode(
+            id: "0x02210000",
+            name: "NVMe Enclosure",
+            speedLabel: "10 Gbps",
+            allocatedMilliAmps: 2100,
+            portLimitMilliAmps: 3000,
+            isStorageDrive: true,
+            wholeDiskBSDName: "disk4"
+        )
+        let report3000 = HubHealthEvaluator.evaluate(
+            USBHubSnapshot(
+                id: "usbc-port-3",
+                displayName: "USB-C Hub",
+                macPortLabel: "Port-USB-C@3",
+                powerMode: .busPoweredNoPD,
+                portCurrentLimitMilliAmps: 3000,
+                rootNodes: [drive3A]
+            )
+        )
+
+        let codes3000 = Set(report3000.findings.map(\.code))
+        #expect(report3000.overallSeverity == .caution)
+        #expect(report3000.powerBudgetSeverity == .caution)
+        #expect(codes3000.contains("power_budget_high"))
+        #expect(!codes3000.contains("power_overload"))
+        #expect(report3000.statusBadgeLabel == "Caution")
+
+        let drive15A = USBHubDeviceNode(
+            id: "0x02220000",
+            name: "Portable SSD",
+            speedLabel: "5 Gbps",
+            allocatedMilliAmps: 1050,
+            portLimitMilliAmps: 1500,
+            isStorageDrive: true,
+            wholeDiskBSDName: "disk5"
+        )
+        let report1500 = HubHealthEvaluator.evaluate(
+            USBHubSnapshot(
+                id: "usbc-port-1",
+                displayName: "Travel Hub",
+                macPortLabel: "Port-USB-C@1",
+                powerMode: .busPowered,
+                portCurrentLimitMilliAmps: 1500,
+                rootNodes: [drive15A]
+            )
+        )
+
+        let codes1500 = Set(report1500.findings.map(\.code))
+        #expect(report1500.overallSeverity == .caution)
+        #expect(report1500.powerBudgetSeverity == .caution)
+        #expect(codes1500.contains("power_budget_high"))
+        #expect(!codes1500.contains("power_overload"))
+    }
+
+    @Test("Two rotational HDDs or two high-draw drives (>= 800 mA) trigger surge caution even below 70% budget")
+    func twoRotationalOrTwoHighDrawDrivesTriggerSurgeCautionBelow70Percent() {
+        let hdd1 = USBHubDeviceNode(
+            id: "0x02210000",
+            name: "LaCie HDD 1",
+            speedLabel: "5 Gbps",
+            allocatedMilliAmps: 500,
+            portLimitMilliAmps: 900,
+            isStorageDrive: true,
+            isRotational: true,
+            wholeDiskBSDName: "disk4"
+        )
+        let hdd2 = USBHubDeviceNode(
+            id: "0x02220000",
+            name: "LaCie HDD 2",
+            speedLabel: "5 Gbps",
+            allocatedMilliAmps: 500,
+            portLimitMilliAmps: 900,
+            isStorageDrive: true,
+            isRotational: true,
+            wholeDiskBSDName: "disk5"
+        )
+        let hddReport = HubHealthEvaluator.evaluate(
+            USBHubSnapshot(
+                id: "usbc-port-3",
+                displayName: "USB-C Hub",
+                macPortLabel: "Port-USB-C@3",
+                powerMode: .busPoweredNoPD,
+                portCurrentLimitMilliAmps: 3000,
+                rootNodes: [hdd1, hdd2]
+            )
+        )
+
+        #expect(hddReport.overallSeverity == .caution)
+        #expect(hddReport.powerBudgetSeverity == .ok)
+        let hddFinding = hddReport.findings.first { $0.code == "bus_powered_multi_drive" }
+        #expect(hddFinding != nil)
+        #expect(hddFinding?.detail.contains("spinning drives") == true)
+
+        let ssd1 = USBHubDeviceNode(
+            id: "0x02230000",
+            name: "NVMe A",
+            speedLabel: "10 Gbps",
+            allocatedMilliAmps: 896,
+            portLimitMilliAmps: 900,
+            isStorageDrive: true,
+            isRotational: false,
+            wholeDiskBSDName: "disk6"
+        )
+        let ssd2 = USBHubDeviceNode(
+            id: "0x02240000",
+            name: "NVMe B",
+            speedLabel: "10 Gbps",
+            allocatedMilliAmps: 896,
+            portLimitMilliAmps: 900,
+            isStorageDrive: true,
+            isRotational: false,
+            wholeDiskBSDName: "disk7"
+        )
+        let hubOverhead = USBHubDeviceNode(
+            id: "0x02100000",
+            name: "USB2.0 HUB",
+            speedLabel: "480 Mbps",
+            isDegradedUSB2: true,
+            allocatedMilliAmps: 100,
+            isHub: true
+        )
+        let highDrawReport = HubHealthEvaluator.evaluate(
+            USBHubSnapshot(
+                id: "usbc-port-3",
+                displayName: "USB-C Hub",
+                macPortLabel: "Port-USB-C@3",
+                powerMode: .busPoweredNoPD,
+                portCurrentLimitMilliAmps: 3000,
+                rootNodes: [hubOverhead, ssd1, ssd2]
+            )
+        )
+
+        #expect(highDrawReport.totalAllocatedMilliAmps == 1892) // 63% of 3000 mA
+        #expect(highDrawReport.overallSeverity == .caution)
+        #expect(highDrawReport.powerBudgetSeverity == .ok)
+        let highDrawFinding = highDrawReport.findings.first { $0.code == "bus_powered_multi_drive" }
+        #expect(highDrawFinding != nil)
+        #expect(highDrawFinding?.detail.contains("high-draw drives") == true)
+    }
+
+    @Test("Bus power overload >= 90% triggers Critical Overload without bus faults")
+    func busPowerOverloadAt90PercentTriggersCritical() {
+        let drive1 = USBHubDeviceNode(
+            id: "0x02210000",
+            name: "NVMe A",
+            speedLabel: "10 Gbps",
+            allocatedMilliAmps: 1800,
+            portLimitMilliAmps: 3000,
+            isStorageDrive: true,
+            wholeDiskBSDName: "disk4"
+        )
+        let drive2 = USBHubDeviceNode(
+            id: "0x02220000",
+            name: "NVMe B",
+            speedLabel: "10 Gbps",
+            allocatedMilliAmps: 900,
+            portLimitMilliAmps: 3000,
+            isStorageDrive: true,
+            wholeDiskBSDName: "disk5"
+        )
+        let report = HubHealthEvaluator.evaluate(
+            USBHubSnapshot(
+                id: "usbc-port-3",
+                displayName: "USB-C Hub",
+                macPortLabel: "Port-USB-C@3",
+                powerMode: .busPoweredNoPD,
+                portCurrentLimitMilliAmps: 3000,
+                rootNodes: [drive1, drive2]
+            )
+        )
+
+        let codes = Set(report.findings.map(\.code))
+        #expect(report.totalAllocatedMilliAmps == 2700)
+        #expect(report.overallSeverity == .critical)
+        #expect(report.powerBudgetSeverity == .critical)
+        #expect(codes.contains("power_overload"))
+        #expect(!codes.contains("power_budget_high"))
+        #expect(report.statusBadgeLabel == "Overload")
     }
 }

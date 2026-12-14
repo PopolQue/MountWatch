@@ -103,6 +103,8 @@ public enum HubHealthEvaluator: Sendable {
         var maxHubDepth = 0
         var attachedDisks: [String] = []
         var seenDisks: Set<String> = []
+        var rotationalDriveCount = 0
+        var highDrawDriveCount = 0
         var throttledUSB3Drives: [ThrottledUSB3Drive] = []
         var hasSuperSpeedPortOnSameHub = false
         var activeSuperSpeedPortNumbers: Set<Int> = []
@@ -189,42 +191,64 @@ public enum HubHealthEvaluator: Sendable {
             )
         }
 
-        if snapshot.powerMode.isBusPowered && acc.attachedDisks.count >= 2 {
-            let pdAdvice = snapshot.powerMode == .busPoweredNoPD
-                ? " Plug a charger into the hub's USB-C PD port or move one drive directly to your Mac."
-                : " Consider moving one drive directly to your Mac."
-            findings.append(
-                USBHubFinding(
-                    code: "bus_powered_multi_drive",
-                    severity: .caution,
-                    title: "Bus-Powered Multi-Drive Load",
-                    detail: "\(acc.attachedDisks.count) storage drives share bus-powered \(hubContext) (\(acc.totalAllocatedMilliAmps) mA allocated).\(pdAdvice)"
-                )
-            )
-        }
-
-        let highTotalDraw: Bool = {
+        let busPowerUtilization: Double? = {
             guard snapshot.powerMode.isBusPowered,
                   let limit = snapshot.portCurrentLimitMilliAmps,
-                  limit > 0 else { return false }
-            return Double(acc.totalAllocatedMilliAmps) / Double(limit) >= 0.75
+                  limit > 0 else { return nil }
+            return Double(acc.totalAllocatedMilliAmps) / Double(limit)
         }()
+        let pdAdvice = snapshot.powerMode == .busPoweredNoPD
+            ? " Plug a charger into the hub's USB-C PD port or move one drive directly to your Mac."
+            : " Consider moving one drive directly to your Mac."
 
-        if highTotalDraw || !acc.portLimitStrainedDrives.isEmpty {
+        if let util = busPowerUtilization,
+           util >= 0.90,
+           let limit = snapshot.portCurrentLimitMilliAmps {
+            let pct = Int((util * 100).rounded())
+            findings.append(
+                USBHubFinding(
+                    code: "power_overload",
+                    severity: .critical,
+                    title: "Bus Power Overload (\(pct)%)",
+                    detail: "Total bus allocation is \(acc.totalAllocatedMilliAmps) / \(limit) mA on \(hubContext), leaving almost no headroom against disconnects.\(pdAdvice)"
+                )
+            )
+        } else if (busPowerUtilization ?? 0) >= 0.70 || !acc.portLimitStrainedDrives.isEmpty {
+            let title: String
             let detail: String
-            if let strained = acc.portLimitStrainedDrives.first {
+            if let util = busPowerUtilization,
+               util >= 0.70,
+               let limit = snapshot.portCurrentLimitMilliAmps {
+                let pct = Int((util * 100).rounded())
+                title = "High Bus Power Load (\(pct)%)"
+                detail = "Total bus allocation is \(acc.totalAllocatedMilliAmps) / \(limit) mA on \(hubContext).\(pdAdvice)"
+            } else if let strained = acc.portLimitStrainedDrives.first {
+                title = "Near Port Power Limit"
                 detail = "\(strained.driveName) is allocated \(strained.alloc) / \(strained.limit) mA on a hub port, leaving minimal headroom."
-            } else if let limit = snapshot.portCurrentLimitMilliAmps {
-                detail = "Total bus allocation is \(acc.totalAllocatedMilliAmps) / \(limit) mA on \(hubContext)."
             } else {
+                title = "Near Port Power Limit"
                 detail = "High bus power allocation (\(acc.totalAllocatedMilliAmps) mA) on \(hubContext)."
             }
             findings.append(
                 USBHubFinding(
                     code: "power_budget_high",
                     severity: .caution,
-                    title: "Near Port Power Limit",
+                    title: title,
                     detail: detail
+                )
+            )
+        }
+
+        if snapshot.powerMode.isBusPowered && (acc.rotationalDriveCount >= 2 || acc.highDrawDriveCount >= 2) {
+            let hardwareReason = acc.rotationalDriveCount >= 2
+                ? "\(acc.rotationalDriveCount) spinning drives"
+                : "\(acc.highDrawDriveCount) high-draw drives (>= 800 mA)"
+            findings.append(
+                USBHubFinding(
+                    code: "bus_powered_multi_drive",
+                    severity: .caution,
+                    title: "High Surge-Current Multi-Drive Load",
+                    detail: "\(hardwareReason) share bus-powered \(hubContext) (\(acc.totalAllocatedMilliAmps) mA allocated), risking spin-up or write-spike brownouts.\(pdAdvice)"
                 )
             )
         }
@@ -397,8 +421,22 @@ public enum HubHealthEvaluator: Sendable {
 
         if node.isStorageDrive {
             acc.maxHubDepth = max(acc.maxHubDepth, hubDepth)
-            if let bsd = node.wholeDiskBSDName, acc.seenDisks.insert(bsd).inserted {
-                acc.attachedDisks.append(bsd)
+            let isNewDisk: Bool
+            if let bsd = node.wholeDiskBSDName {
+                isNewDisk = acc.seenDisks.insert(bsd).inserted
+                if isNewDisk {
+                    acc.attachedDisks.append(bsd)
+                }
+            } else {
+                isNewDisk = true
+            }
+            if isNewDisk {
+                if node.isRotational {
+                    acc.rotationalDriveCount += 1
+                }
+                if (node.allocatedMilliAmps ?? 0) >= 800 {
+                    acc.highDrawDriveCount += 1
+                }
             }
             let driveLabel = node.volumeDisplayName ?? node.name
             if node.isThrottledUSB3 {
