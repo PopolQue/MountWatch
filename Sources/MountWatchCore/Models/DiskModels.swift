@@ -785,4 +785,38 @@ public enum DiskUtilMessageFormatter: Sendable {
         }
         return collapsed
     }
+
+    public static func friendlyEjectError(
+        domain: String,
+        code: Int,
+        fallbackDescription: String,
+        hasDetectedBlockers: Bool
+    ) -> String {
+        let isBusy = (domain == NSOSStatusErrorDomain && code == -47)
+            || (domain == NSPOSIXErrorDomain && code == 16)
+            || fallbackDescription.contains("OSStatus error -47")
+        if isBusy {
+            return hasDetectedBlockers
+                ? "Volume is in use by the processes below."
+                : "Volume is busy — likely in use by Finder, Spotlight, or a macOS background service. Close open files or wait a moment, then retry."
+        }
+        if domain == NSOSStatusErrorDomain {
+            switch code {
+            case -35:
+                return "Volume is no longer mounted."
+            case -43:
+                return "Volume path could not be found — it may have already been disconnected."
+            case -128:
+                return "Eject was canceled."
+            case -5000:
+                return "Permission denied while ejecting this volume."
+            default:
+                break
+            }
+        }
+        if domain == NSPOSIXErrorDomain && (code == 1 || code == 13) {
+            return "Permission denied while ejecting this volume."
+        }
+        return conciseError(from: fallbackDescription)
+    }
 }

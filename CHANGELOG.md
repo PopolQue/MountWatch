@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Redesigned Advanced Settings (`⌘,`) into a macOS Sequoia two-pane sidebar (`General`, `Monitoring`, `Notifications`, `Drives & Tools`).
 - Deferred notification permission prompts until in-context use and grouped check alerts by partition ID so start → finish banners replace cleanly.
 - Bumped default idle poll interval from `3s` to `5s`, dropped `--deep` from `codesign`, derived `CFBundleVersion` dynamically, and set `LSApplicationCategoryType`.
+- Translated opaque macOS eject errors (such as `OSStatus error -47` / busy volume) into clear, actionable guidance.
 
 ### Fixed
 - Replaced `MenuBarExtra(.window)` with a native AppKit `NSStatusItem` + `NSPopover` controller and `CappedScrollHeightLayout`, eliminating the macOS 15 collapse flicker while keeping compact height.

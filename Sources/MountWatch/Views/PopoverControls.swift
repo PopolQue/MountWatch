@@ -126,6 +126,7 @@ struct EjectBlockerBannerView: View {
                 Text(message)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             } else {
                 ForEach(blockers.prefix(4)) { blocker in
                     HStack(spacing: 6) {

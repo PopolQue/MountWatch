@@ -22,9 +22,16 @@ final class DiskActionService: Sendable {
                 } catch {
                     MountWatchLog.actions.warning("Eject failed for \(url.path, privacy: .public): \(error.localizedDescription, privacy: .public)")
                     let blockers = Self.findBlockers(at: url)
+                    let nsError = error as NSError
+                    let friendlyMessage = DiskUtilMessageFormatter.friendlyEjectError(
+                        domain: nsError.domain,
+                        code: nsError.code,
+                        fallbackDescription: error.localizedDescription,
+                        hasDetectedBlockers: !blockers.isEmpty
+                    )
                     continuation.resume(
                         returning: .blocked(
-                            message: error.localizedDescription,
+                            message: friendlyMessage,
                             blockers: blockers
                         )
                     )

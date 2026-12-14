@@ -1590,4 +1590,73 @@ struct HubAnalysisTests {
         #expect(!codes.contains("power_budget_high"))
         #expect(report.statusBadgeLabel == "Overload")
     }
+
+    @Test("DiskUtilMessageFormatter maps OSStatus -47 and common eject errors to readable guidance")
+    func diskUtilMessageFormatterMapsEjectErrors() {
+        let busyNoBlockers = DiskUtilMessageFormatter.friendlyEjectError(
+            domain: NSOSStatusErrorDomain,
+            code: -47,
+            fallbackDescription: "The operation couldn't be completed. (OSStatus error -47.)",
+            hasDetectedBlockers: false
+        )
+        #expect(busyNoBlockers.contains("Volume is busy"))
+        #expect(busyNoBlockers.contains("Spotlight"))
+
+        let busyWithBlockers = DiskUtilMessageFormatter.friendlyEjectError(
+            domain: NSOSStatusErrorDomain,
+            code: -47,
+            fallbackDescription: "The operation couldn't be completed. (OSStatus error -47.)",
+            hasDetectedBlockers: true
+        )
+        #expect(busyWithBlockers == "Volume is in use by the processes below.")
+
+        let posixBusy = DiskUtilMessageFormatter.friendlyEjectError(
+            domain: NSPOSIXErrorDomain,
+            code: 16,
+            fallbackDescription: "Resource busy",
+            hasDetectedBlockers: false
+        )
+        #expect(posixBusy.contains("Volume is busy"))
+
+        #expect(
+            DiskUtilMessageFormatter.friendlyEjectError(
+                domain: NSOSStatusErrorDomain,
+                code: -35,
+                fallbackDescription: "nsvErr",
+                hasDetectedBlockers: false
+            ) == "Volume is no longer mounted."
+        )
+        #expect(
+            DiskUtilMessageFormatter.friendlyEjectError(
+                domain: NSOSStatusErrorDomain,
+                code: -43,
+                fallbackDescription: "fnfErr",
+                hasDetectedBlockers: false
+            ).contains("could not be found")
+        )
+        #expect(
+            DiskUtilMessageFormatter.friendlyEjectError(
+                domain: NSOSStatusErrorDomain,
+                code: -128,
+                fallbackDescription: "userCanceledErr",
+                hasDetectedBlockers: false
+            ) == "Eject was canceled."
+        )
+        #expect(
+            DiskUtilMessageFormatter.friendlyEjectError(
+                domain: NSOSStatusErrorDomain,
+                code: -5000,
+                fallbackDescription: "afpAccessDenied",
+                hasDetectedBlockers: false
+            ).contains("Permission denied")
+        )
+        #expect(
+            DiskUtilMessageFormatter.friendlyEjectError(
+                domain: "CustomDomain",
+                code: 999,
+                fallbackDescription: "Custom failure message",
+                hasDetectedBlockers: false
+            ) == "Custom failure message"
+        )
+    }
 }
