@@ -113,12 +113,20 @@ public final class DiskArbitrationMonitor: DiskCatalogProviding, @unchecked Send
         let protocolName = description[kDADiskDescriptionDeviceProtocolKey as String] as? String
         let mediaContent = description[kDADiskDescriptionMediaContentKey as String] as? String
         let isLeaf = (description[kDADiskDescriptionMediaLeafKey as String] as? NSNumber)?.boolValue ?? !isWholeDisk
+        let isEncrypted = (description[kDADiskDescriptionMediaEncryptedKey as String] as? NSNumber)?.boolValue ?? false
 
         var isBrowsable = true
+        var volumeTotalBytes: UInt64?
+        var volumeFreeBytes: UInt64?
         if let volumePath {
             var st = statfs()
             if statfs(volumePath.path, &st) == 0 {
                 isBrowsable = (st.f_flags & UInt32(MNT_DONTBROWSE)) == 0
+                let blockSize = UInt64(st.f_bsize)
+                if blockSize > 0 && st.f_blocks > 0 {
+                    volumeTotalBytes = UInt64(st.f_blocks) &* blockSize
+                    volumeFreeBytes = UInt64(st.f_bavail) &* blockSize
+                }
             }
         }
 
@@ -147,7 +155,10 @@ public final class DiskArbitrationMonitor: DiskCatalogProviding, @unchecked Send
             protocolName: protocolName,
             isBrowsable: isBrowsable,
             mediaContent: mediaContent,
-            isLeaf: isLeaf
+            isLeaf: isLeaf,
+            isEncrypted: isEncrypted,
+            volumeTotalBytes: volumeTotalBytes,
+            volumeFreeBytes: volumeFreeBytes
         )
 
         let callback: (@Sendable () -> Void)? = lock.withLock {

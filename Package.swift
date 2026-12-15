@@ -16,6 +16,10 @@ let package = Package(
             name: "MountWatch",
             targets: ["MountWatch"]
         ),
+        .executable(
+            name: "mountwatch-cli",
+            targets: ["MountWatchCLI"]
+        ),
     ],
     targets: [
         .target(
@@ -30,10 +34,15 @@ let package = Package(
             dependencies: ["MountWatchCore"],
             linkerSettings: [
                 .linkedFramework("AppKit"),
+                .linkedFramework("Carbon"),
                 .linkedFramework("SwiftUI"),
                 .linkedFramework("UserNotifications"),
                 .linkedFramework("ServiceManagement"),
             ]
+        ),
+        .executableTarget(
+            name: "MountWatchCLI",
+            dependencies: ["MountWatchCore"]
         ),
         .testTarget(
             name: "MountWatchCoreTests",

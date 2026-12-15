@@ -21,6 +21,7 @@ UNIVERSAL="${UNIVERSAL:-0}"
 CODESIGN_IDENTITY="${CODESIGN_IDENTITY:--}"
 
 APP_NAME="MountWatch"
+CLI_NAME="mountwatch-cli"
 APP_BUNDLE="dist/${APP_NAME}.app"
 STAGE_BUNDLE="dist/.${APP_NAME}.app.staging"
 CONTENTS_DIR="${STAGE_BUNDLE}/Contents"
@@ -42,14 +43,22 @@ if [[ "$UNIVERSAL" == "1" ]]; then
 
     ARM_BIN="$(swift build ${SWIFT_BUILD_FLAGS:-} --arch arm64 -c "$BUILD_CONFIG" --show-bin-path)/${APP_NAME}"
     X86_BIN="$(swift build ${SWIFT_BUILD_FLAGS:-} --arch x86_64 -c "$BUILD_CONFIG" --show-bin-path)/${APP_NAME}"
+    ARM_CLI_BIN="$(swift build ${SWIFT_BUILD_FLAGS:-} --arch arm64 -c "$BUILD_CONFIG" --show-bin-path)/${CLI_NAME}"
+    X86_CLI_BIN="$(swift build ${SWIFT_BUILD_FLAGS:-} --arch x86_64 -c "$BUILD_CONFIG" --show-bin-path)/${CLI_NAME}"
 
     if [[ ! -x "$ARM_BIN" || ! -x "$X86_BIN" ]]; then
         echo "error: expected arm64 ($ARM_BIN) and x86_64 ($X86_BIN) binaries" >&2
         exit 1
     fi
+    if [[ ! -x "$ARM_CLI_BIN" || ! -x "$X86_CLI_BIN" ]]; then
+        echo "error: expected arm64 ($ARM_CLI_BIN) and x86_64 ($X86_CLI_BIN) CLI binaries" >&2
+        exit 1
+    fi
 
     lipo -create -output "${MACOS_DIR}/${APP_NAME}" "$ARM_BIN" "$X86_BIN"
     chmod +x "${MACOS_DIR}/${APP_NAME}"
+    lipo -create -output "${MACOS_DIR}/${CLI_NAME}" "$ARM_CLI_BIN" "$X86_CLI_BIN"
+    chmod +x "${MACOS_DIR}/${CLI_NAME}"
 
     ARCH_INFO="$(lipo -info "${MACOS_DIR}/${APP_NAME}")"
     echo "$ARCH_INFO"
@@ -61,14 +70,22 @@ else
     echo "Building ${APP_NAME} ${APP_VERSION} (${BUILD_CONFIG})..."
     swift build ${SWIFT_BUILD_FLAGS:-} -c "$BUILD_CONFIG"
 
-    BIN_PATH="$(swift build ${SWIFT_BUILD_FLAGS:-} -c "$BUILD_CONFIG" --show-bin-path)/${APP_NAME}"
+    BIN_DIR="$(swift build ${SWIFT_BUILD_FLAGS:-} -c "$BUILD_CONFIG" --show-bin-path)"
+    BIN_PATH="${BIN_DIR}/${APP_NAME}"
+    CLI_BIN_PATH="${BIN_DIR}/${CLI_NAME}"
     if [[ ! -x "$BIN_PATH" ]]; then
         echo "error: built binary not found at $BIN_PATH" >&2
+        exit 1
+    fi
+    if [[ ! -x "$CLI_BIN_PATH" ]]; then
+        echo "error: built CLI binary not found at $CLI_BIN_PATH" >&2
         exit 1
     fi
 
     cp "$BIN_PATH" "${MACOS_DIR}/${APP_NAME}"
     chmod +x "${MACOS_DIR}/${APP_NAME}"
+    cp "$CLI_BIN_PATH" "${MACOS_DIR}/${CLI_NAME}"
+    chmod +x "${MACOS_DIR}/${CLI_NAME}"
 fi
 
 if [[ ! -f "Resources/AppIcon.icns" ]]; then
@@ -122,8 +139,13 @@ PLIST
 
 echo "Signing ${APP_BUNDLE}..."
 if [[ "$CODESIGN_IDENTITY" == "-" ]]; then
+    codesign --force --sign - "${MACOS_DIR}/${CLI_NAME}"
     codesign --force --sign - "$STAGE_BUNDLE"
 else
+    codesign --force --options runtime --timestamp \
+        --entitlements "Resources/MountWatch.entitlements" \
+        --sign "$CODESIGN_IDENTITY" \
+        "${MACOS_DIR}/${CLI_NAME}"
     codesign --force --options runtime --timestamp \
         --entitlements "Resources/MountWatch.entitlements" \
         --sign "$CODESIGN_IDENTITY" \

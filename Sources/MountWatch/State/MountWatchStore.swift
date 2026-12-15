@@ -104,6 +104,7 @@ final class MountWatchStore {
     var externalDiskStats: [String: IOBlockStorageStats] = [:]
     var externalDiskLinks: [String: DiskLinkInfo] = [:]
     var externalDiskActivity: [String: DiskLiveActivity] = [:]
+    var externalDiskContexts: [String: DiskBackgroundContext] = [:]
     var volumeBaselines: [String: VolumeCheckBaseline] = [:]
     var driveLedgers: [String: DriveReliabilityLedger] = [:]
     var hubReports: [USBHubReport] = []
@@ -124,6 +125,8 @@ final class MountWatchStore {
     var readOnlyMountMessageByVolume: [String: String] = [:]
     var smartResultsByDisk: [String: SmartCtlResult] = [:]
     var loadingSmartForDisk: Set<String> = []
+    var updateCheckResult: UpdateCheckResult?
+    var isCheckingForUpdates: Bool = false
     var isPopoverOpen: Bool = false {
         didSet {
             if isPopoverOpen && !oldValue {
@@ -211,7 +214,9 @@ final class MountWatchStore {
             sleepPreventer: sleepPreventer,
             usbLinkReader: IOKitUSBLinkReader(),
             hubReader: IOKitUSBHubReader(),
-            historyStore: historyStore
+            historyStore: historyStore,
+            capacityReader: SystemVolumeCapacityReader(),
+            backgroundWorkReader: SystemBackgroundDiskWorkReader()
         )
         self.coordinator.applySettings(initialSettings)
         self.historyStore.setMaxRecords(initialSettings.historyRetentionLimit)
@@ -875,6 +880,48 @@ final class MountWatchStore {
         return driveLedgers[key]
     }
 
+    func backgroundContext(for volume: DiskVolumeInfo) -> DiskBackgroundContext? {
+        externalDiskContexts[volume.bsdName]
+    }
+
+    func checkForUpdates() {
+        guard !isCheckingForUpdates else { return }
+        isCheckingForUpdates = true
+        let currentVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.3.0"
+
+        Task { [weak self] in
+            guard let self else { return }
+            let result = await ReleaseUpdateChecker.checkLatestRelease(currentVersion: currentVersion)
+            self.isCheckingForUpdates = false
+            self.updateCheckResult = result
+        }
+    }
+
+    func copyFullDiagnosticReport() {
+        let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.3.0"
+        let appBuild = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
+        let macOSVersion = ProcessInfo.processInfo.operatingSystemVersionString
+        let allLogs = logsByDisk.values.flatMap { $0 }
+
+        let report = DiagnosticReportBuilder.buildMarkdownReport(
+            appVersion: appVersion,
+            appBuild: appBuild,
+            macOSVersion: macOSVersion,
+            activeSessions: activeSessions,
+            externalVolumes: externalVolumes,
+            diskStats: externalDiskStats,
+            diskLinks: externalDiskLinks,
+            diskContexts: externalDiskContexts,
+            hubReports: hubReports,
+            driveLedgers: driveLedgers,
+            customHubAliases: settings.customHubNames,
+            customDriveAliases: settings.customDriveNames,
+            recentHistory: recentHistory,
+            systemLogs: allLogs
+        )
+        copyToClipboard(report, feedbackID: "full-diagnostic-report")
+    }
+
     func removeDriveLedger(forVolumeKey key: String) {
         historyStore.removeDriveLedger(forVolumeKey: key)
         driveLedgers = historyStore.loadDriveLedgers()
@@ -1147,6 +1194,7 @@ final class MountWatchStore {
             externalDiskStats = realTick.externalDiskStats
             externalDiskLinks = realTick.externalDiskLinks
             externalDiskActivity = realTick.externalDiskActivity
+            externalDiskContexts = realTick.externalDiskContexts
             volumeBaselines = realTick.volumeBaselines
             driveLedgers = realTick.driveLedgers
             hubReports = realTick.hubReports

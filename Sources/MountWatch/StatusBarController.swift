@@ -139,6 +139,14 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         showPopover()
     }
 
+    func togglePopoverFromHotkey() {
+        if popover.isShown {
+            popover.performClose(nil)
+        } else {
+            showPopover()
+        }
+    }
+
     func showPopover() {
         guard !isStopped,
               let button = statusItem?.button,
@@ -208,6 +216,10 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         refreshItem.target = self
         menu.addItem(refreshItem)
 
+        let diagItem = NSMenuItem(title: "Copy Full Diagnostic Report", action: #selector(copyDiagnosticMenuAction(_:)), keyEquivalent: "")
+        diagItem.target = self
+        menu.addItem(diagItem)
+
         let settingsItem = NSMenuItem(title: "Settings…", action: #selector(settingsMenuAction(_:)), keyEquivalent: ",")
         settingsItem.target = self
         menu.addItem(settingsItem)
@@ -236,6 +248,10 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
 
     @objc private func refreshMenuAction(_ sender: Any?) {
         store.refreshNow()
+    }
+
+    @objc private func copyDiagnosticMenuAction(_ sender: Any?) {
+        store.copyFullDiagnosticReport()
     }
 
     func popoverWillShow(_ notification: Notification) {

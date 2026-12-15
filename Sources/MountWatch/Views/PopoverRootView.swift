@@ -533,6 +533,14 @@ struct PopoverRootView: View {
                                 .padding(.horizontal, 5)
                                 .padding(.vertical, 1)
                                 .background(Capsule().fill(Color.cyan.opacity(0.12)))
+                        } else if let downgradedPeak = link?.downgradedFromPeakLabel {
+                            Text("↓ \(downgradedPeak)")
+                                .font(.caption2.weight(.medium))
+                                .foregroundStyle(.orange)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(Capsule().fill(.orange.opacity(0.14)))
+                                .help("Usually connects at \(downgradedPeak) — check cable or port")
                         } else if volume.isNonJournaled && store.settings.showNonJournaledReminder {
                             Text("eject safely")
                                 .font(.caption2)
@@ -540,6 +548,15 @@ struct PopoverRootView: View {
                                 .padding(.horizontal, 5)
                                 .padding(.vertical, 1)
                                 .background(Capsule().fill(.orange.opacity(0.12)))
+                        }
+                        if let bgContext = store.backgroundContext(for: volume) {
+                            let bgColor: Color = bgContext.kind == .encryptedLocked ? .orange : (bgContext.kind == .timeMachine ? Color.accentColor : .secondary)
+                            Text(bgContext.badgeLabel)
+                                .font(.caption2.weight(.medium))
+                                .foregroundStyle(bgColor)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(Capsule().fill(bgColor.opacity(0.13)))
                         }
                         if let ledger, let badge = ledger.compactBadgeLabel {
                             let badgeColor: Color = ledger.tier == .atRisk ? .red : .orange
@@ -567,6 +584,10 @@ struct PopoverRootView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 4) {
                                 Text((volume.filesystemKind ?? "disk").uppercased())
+                                if let freeBytes = volume.volumeFreeBytes {
+                                    Text("· \(MountWatchFormatters.formatBytes(freeBytes)) free")
+                                        .foregroundStyle(volume.isLowFreeSpace ? .orange : .secondary)
+                                }
                                 if let stats, stats.totalErrors > 0 {
                                     Text("· \(stats.totalErrors) I/O errors")
                                         .foregroundStyle(.red)

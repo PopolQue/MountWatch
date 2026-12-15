@@ -44,6 +44,44 @@ public final class SystemProcessScanner: ProcessScanning {
         return PsOutputParser.parse(output: output, diskArbitrationPID: snapshot.diskArbitrationPID)
     }
 
+    public func pidsForProcessNames(_ targetNames: Set<String>) -> [String: [Int32]] {
+        guard !targetNames.isEmpty else { return [:] }
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_ALL]
+        var byteCount = 0
+
+        guard sysctl(&mib, UInt32(mib.count), nil, &byteCount, nil, 0) == 0, byteCount > 0 else {
+            return [:]
+        }
+
+        let stride = MemoryLayout<kinfo_proc>.stride
+        let capacity = (byteCount / stride) + 32
+        var processes = Array(repeating: kinfo_proc(), count: capacity)
+        var actualBytes = capacity * stride
+
+        let status = processes.withUnsafeMutableBytes { rawBuffer -> Int32 in
+            guard let baseAddress = rawBuffer.baseAddress else { return -1 }
+            return sysctl(&mib, UInt32(mib.count), baseAddress, &actualBytes, nil, 0)
+        }
+        guard status == 0, actualBytes > 0 else { return [:] }
+
+        let count = actualBytes / stride
+        var matches: [String: [Int32]] = [:]
+
+        for index in 0..<count {
+            let kp = processes[index]
+            let pid = kp.kp_proc.p_pid
+            guard pid > 0 else { continue }
+            let comm = withUnsafeBytes(of: kp.kp_proc.p_comm) { rawBytes -> String in
+                let bytes = rawBytes.prefix { $0 != 0 }
+                return String(decoding: bytes, as: UTF8.self)
+            }
+            if targetNames.contains(comm) {
+                matches[comm, default: []].append(pid)
+            }
+        }
+        return matches
+    }
+
     private struct KernelProcessSnapshot {
         var fsckPIDs: [Int32] = []
         var diskArbitrationPID: Int32?

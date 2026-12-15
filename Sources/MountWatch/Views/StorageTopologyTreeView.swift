@@ -486,6 +486,14 @@ struct StorageTopologyTreeView: View {
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1)
                         .background(Capsule().fill(Color.cyan.opacity(0.12)))
+                } else if let downgradedPeak = link?.downgradedFromPeakLabel {
+                    Text("↓ \(downgradedPeak)")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.orange)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(.orange.opacity(0.14)))
+                        .help("Usually connects at \(downgradedPeak) (currently \(speedLabel ?? "slower")) — check cable or port")
                 } else if isDegradedUSB2, let speedLabel {
                     Text(speedLabel)
                         .font(.caption2.weight(.medium))
@@ -497,6 +505,17 @@ struct StorageTopologyTreeView: View {
                     Text("eject safely")
                         .font(.caption2)
                         .foregroundStyle(.orange)
+                }
+
+                if let vol = singleVolume, let bgContext = store.backgroundContext(for: vol) {
+                    let bgColor: Color = bgContext.kind == .encryptedLocked ? .orange : (bgContext.kind == .timeMachine ? Color.accentColor : .secondary)
+                    Text(bgContext.badgeLabel)
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(bgColor)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(bgColor.opacity(0.13)))
+                        .help(bgContext.kind == .encryptedLocked ? "Encrypted APFS volume — unlock in Finder or Disk Utility" : bgContext.badgeLabel)
                 }
 
                 if let vol = singleVolume,
@@ -717,11 +736,26 @@ struct StorageTopologyTreeView: View {
                     Text("· \(MountWatchFormatters.formatBytes(size))")
                 }
                 if !volume.isMounted {
-                    Text(activeSession != nil ? "· checking" : "· unmounted")
-                        .foregroundStyle(activeSession != nil ? Color.accentColor : .orange)
-                } else if let stats {
-                    Text("· \(stats.totalErrors) \(stats.totalErrors == 1 ? "error" : "errors")")
-                        .foregroundStyle(stats.totalErrors > 0 ? .red : .green)
+                    if activeSession != nil {
+                        Text("· checking")
+                            .foregroundStyle(Color.accentColor)
+                    } else if volume.isEncrypted {
+                        Text("· locked")
+                            .foregroundStyle(.orange)
+                    } else {
+                        Text("· unmounted")
+                            .foregroundStyle(.orange)
+                    }
+                } else {
+                    if let freeBytes = volume.volumeFreeBytes {
+                        Text("· \(MountWatchFormatters.formatBytes(freeBytes)) free")
+                            .foregroundStyle(volume.isLowFreeSpace ? .orange : .secondary)
+                            .help(volume.isLowFreeSpace ? "Low free space (< 5% remaining)" : "Available space")
+                    }
+                    if let stats {
+                        Text("· \(stats.totalErrors) \(stats.totalErrors == 1 ? "error" : "errors")")
+                            .foregroundStyle(stats.totalErrors > 0 ? .red : .green)
+                    }
                 }
                 if let portNumber, (isSuperSpeedSlot && isDegradedUSB2) || (isSuperSpeedSlot && volume.filesystemKind != nil && store.hubReport(forWholeDisk: wholeDiskBSDName)?.hasOptimizationHint == true) || (isDegradedUSB2 && store.hubReport(forWholeDisk: wholeDiskBSDName)?.hasOptimizationHint == true) {
                     Text(isSuperSpeedSlot ? "· P\(portNumber) (5G slot)" : "· P\(portNumber) (2.0 slot)")
@@ -864,10 +898,34 @@ struct StorageTopologyTreeView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                 if !volume.isMounted {
-                    Text(activeSession != nil ? "· fsck" : "· unmounted")
-                        .font(.caption2)
-                        .foregroundStyle(activeSession != nil ? Color.accentColor : .orange)
-                } else if let ledger = store.ledger(for: volume), let badge = ledger.compactBadgeLabel {
+                    if activeSession != nil {
+                        Text("· fsck")
+                            .font(.caption2)
+                            .foregroundStyle(Color.accentColor)
+                    } else if volume.isEncrypted {
+                        Text("· locked")
+                            .font(.caption2)
+                            .foregroundStyle(.orange)
+                    } else {
+                        Text("· unmounted")
+                            .font(.caption2)
+                            .foregroundStyle(.orange)
+                    }
+                } else if let freeBytes = volume.volumeFreeBytes {
+                    Text("· \(MountWatchFormatters.formatBytes(freeBytes)) free")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(volume.isLowFreeSpace ? .orange : .secondary)
+                }
+                if let bgContext = store.backgroundContext(for: volume) {
+                    let bgColor: Color = bgContext.kind == .encryptedLocked ? .orange : (bgContext.kind == .timeMachine ? Color.accentColor : .secondary)
+                    Text(bgContext.badgeLabel)
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(bgColor)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(bgColor.opacity(0.13)))
+                }
+                if let ledger = store.ledger(for: volume), let badge = ledger.compactBadgeLabel {
                     let badgeColor: Color = ledger.tier == .atRisk ? .red : .orange
                     Button {
                         toggleLedgerDrawer(forVolumeKey: volKey)

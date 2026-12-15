@@ -6,6 +6,7 @@ public struct TickResult: Sendable {
     public let externalDiskStats: [String: IOBlockStorageStats]
     public let externalDiskLinks: [String: DiskLinkInfo]
     public let externalDiskActivity: [String: DiskLiveActivity]
+    public let externalDiskContexts: [String: DiskBackgroundContext]
     public let volumeBaselines: [String: VolumeCheckBaseline]
     public let driveLedgers: [String: DriveReliabilityLedger]
     public let hubReports: [USBHubReport]
@@ -21,6 +22,7 @@ public struct TickResult: Sendable {
         externalDiskStats: [String: IOBlockStorageStats],
         externalDiskLinks: [String: DiskLinkInfo] = [:],
         externalDiskActivity: [String: DiskLiveActivity] = [:],
+        externalDiskContexts: [String: DiskBackgroundContext] = [:],
         volumeBaselines: [String: VolumeCheckBaseline] = [:],
         driveLedgers: [String: DriveReliabilityLedger] = [:],
         hubReports: [USBHubReport] = [],
@@ -35,6 +37,7 @@ public struct TickResult: Sendable {
         self.externalDiskStats = externalDiskStats
         self.externalDiskLinks = externalDiskLinks
         self.externalDiskActivity = externalDiskActivity
+        self.externalDiskContexts = externalDiskContexts
         self.volumeBaselines = volumeBaselines
         self.driveLedgers = driveLedgers
         self.hubReports = hubReports
@@ -56,6 +59,8 @@ public final class CheckCoordinator: @unchecked Sendable {
     private let usbLinkReader: (any USBLinkReading)?
     private let hubReader: (any USBHubReading)?
     private let historyStore: (any CheckHistoryStoring)?
+    private let capacityReader: (any VolumeCapacityReading)?
+    private let backgroundWorkReader: (any BackgroundDiskWorkReading)?
     private var completionGracePeriod: TimeInterval
     private var stallThresholdSeconds: TimeInterval
     private var activePollInterval: TimeInterval = 1.0
@@ -91,6 +96,8 @@ public final class CheckCoordinator: @unchecked Sendable {
         usbLinkReader: (any USBLinkReading)? = nil,
         hubReader: (any USBHubReading)? = nil,
         historyStore: (any CheckHistoryStoring)? = nil,
+        capacityReader: (any VolumeCapacityReading)? = nil,
+        backgroundWorkReader: (any BackgroundDiskWorkReading)? = nil,
         completionGracePeriod: TimeInterval = 5.0,
         stallThresholdSeconds: TimeInterval = 45.0,
         maxHistorySamples: Int = 60,
@@ -103,6 +110,8 @@ public final class CheckCoordinator: @unchecked Sendable {
         self.usbLinkReader = usbLinkReader
         self.hubReader = hubReader
         self.historyStore = historyStore
+        self.capacityReader = capacityReader
+        self.backgroundWorkReader = backgroundWorkReader
         self.completionGracePeriod = completionGracePeriod
         self.stallThresholdSeconds = stallThresholdSeconds
         self.maxHistorySamples = maxHistorySamples
@@ -152,10 +161,19 @@ public final class CheckCoordinator: @unchecked Sendable {
 
     private func tickLocked(now: Date) -> TickResult {
         let volumes = diskCatalog.currentVolumes()
-        let externalVolumes = volumes.filter { volume in
+        var externalVolumes = volumes.filter { volume in
             guard !volume.isInternal, !volume.isSystemHiddenMount, !volume.isNonMountableContainerOrScheme else { return false }
             if volume.isVirtualDiskImage && !includeMountedDiskImages { return false }
             return !isIgnored(volume)
+        }
+        if let capacityReader {
+            externalVolumes = externalVolumes.map { volume in
+                guard volume.isMounted, let path = volume.volumePath,
+                      let cap = capacityReader.readCapacity(forVolumePath: path) else {
+                    return volume
+                }
+                return volume.withCapacity(totalBytes: cap.totalBytes, freeBytes: cap.freeBytes)
+            }
         }
         let processes = processScanner.scanFsckProcesses()
 
@@ -434,14 +452,35 @@ public final class CheckCoordinator: @unchecked Sendable {
             ? activePollInterval
             : idlePollInterval
 
+        let driveLedgers = historyStore?.loadDriveLedgers() ?? [:]
+        enrichPeakSpeedDowngrades(
+            &diskLinksCache,
+            externalVolumes: externalVolumes,
+            driveLedgers: driveLedgers
+        )
+
+        var diskContexts = backgroundWorkReader?.detectContexts(
+            forExternalVolumes: externalVolumes,
+            activeFsckWholeDisks: activeFsckWholeDisks,
+            diskActivity: diskActivity,
+            now: now
+        ) ?? [:]
+        for volume in externalVolumes where !volume.isWholeDisk && !volume.isMounted && volume.isEncrypted {
+            let whole = MountWatchFormatters.extractWholeDiskBSDName(from: volume.wholeDiskBSDName)
+            if !activeFsckWholeDisks.contains(whole), diskContexts[volume.bsdName] == nil {
+                diskContexts[volume.bsdName] = DiskBackgroundContext(kind: .encryptedLocked, detail: nil)
+            }
+        }
+
         return TickResult(
             activeSessions: activeSessions,
             externalVolumes: externalVolumes,
             externalDiskStats: diskStatsCache,
             externalDiskLinks: diskLinksCache,
             externalDiskActivity: diskActivity,
+            externalDiskContexts: diskContexts,
             volumeBaselines: historyStore?.loadBaselines() ?? [:],
-            driveLedgers: historyStore?.loadDriveLedgers() ?? [:],
+            driveLedgers: driveLedgers,
             hubReports: hubReports,
             discoveredUSB3DriveKeys: discoveredUSB3Keys,
             recentHistory: recentHistory,
@@ -449,6 +488,38 @@ public final class CheckCoordinator: @unchecked Sendable {
             isSleepPrevented: sleepPreventer.isAssertionActive,
             recommendedPollInterval: recommendedInterval
         )
+    }
+
+    private func enrichPeakSpeedDowngrades(
+        _ links: inout [String: DiskLinkInfo],
+        externalVolumes: [DiskVolumeInfo],
+        driveLedgers: [String: DriveReliabilityLedger]
+    ) {
+        let volumesByWholeDisk = Dictionary(grouping: externalVolumes) {
+            MountWatchFormatters.extractWholeDiskBSDName(from: $0.wholeDiskBSDName)
+        }
+        for (wholeDisk, link) in links {
+            guard let currentMbps = MountWatchFormatters.parseSpeedMbps(from: link.usbSpeedLabel),
+                  let volumes = volumesByWholeDisk[wholeDisk] else {
+                continue
+            }
+            var bestPeakMbps = 0
+            var bestPeakLabel: String?
+            for vol in volumes {
+                let key = CheckHistoryKeys.volumeKey(for: vol, fallbackBSDName: wholeDisk)
+                if let ledger = driveLedgers[key],
+                   let peakMbps = ledger.peakLinkSpeedMbps,
+                   let peakLabel = ledger.peakLinkSpeedLabel,
+                   peakMbps >= 5_000,
+                   peakMbps > bestPeakMbps {
+                    bestPeakMbps = peakMbps
+                    bestPeakLabel = peakLabel
+                }
+            }
+            if let bestPeakLabel, currentMbps < bestPeakMbps {
+                links[wholeDisk] = link.withDowngradedFromPeak(bestPeakLabel)
+            }
+        }
     }
 
     private func updateLiveDiskTelemetryAndLedgers(

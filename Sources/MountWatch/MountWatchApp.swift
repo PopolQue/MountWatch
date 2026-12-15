@@ -8,6 +8,7 @@ final class MountWatchAppDelegate: NSObject, NSApplicationDelegate {
     private static let reopenDistributedNotification = Notification.Name("io.github.popolque.MountWatch.reopen")
 
     private var statusBarController: StatusBarController?
+    private let hotkeyService = GlobalHotkeyService()
     private var reopenObserver: NSObjectProtocol?
     private var isTerminating = false
 
@@ -34,6 +35,7 @@ final class MountWatchAppDelegate: NSObject, NSApplicationDelegate {
         statusBarController = controller
 
         observeDockVisibility()
+        observeHotkeys()
 
         reopenObserver = DistributedNotificationCenter.default().addObserver(
             forName: Self.reopenDistributedNotification,
@@ -69,6 +71,7 @@ final class MountWatchAppDelegate: NSObject, NSApplicationDelegate {
             DistributedNotificationCenter.default().removeObserver(reopenObserver)
             self.reopenObserver = nil
         }
+        hotkeyService.stop()
         statusBarController?.stop()
         MountWatchStore.shared.stop()
     }
@@ -83,6 +86,27 @@ final class MountWatchAppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         applyActivationPolicy(showInDock: showInDock)
+    }
+
+    private func observeHotkeys() {
+        guard !isTerminating else { return }
+        let (toggleHotkey, ejectAllHotkey) = withObservationTracking {
+            (MountWatchStore.shared.settings.togglePopoverHotkey, MountWatchStore.shared.settings.ejectAllHotkey)
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.observeHotkeys()
+            }
+        }
+        hotkeyService.configure(
+            togglePopover: toggleHotkey,
+            ejectAll: ejectAllHotkey,
+            onTogglePopover: { [weak self] in
+                self?.statusBarController?.togglePopoverFromHotkey()
+            },
+            onEjectAll: {
+                MountWatchStore.shared.ejectAllExternalDrives()
+            }
+        )
     }
 
     private func applyActivationPolicy(showInDock: Bool) {

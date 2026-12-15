@@ -80,6 +80,9 @@ public struct DiskVolumeInfo: Identifiable, Sendable, Equatable {
     public let isBrowsable: Bool
     public let mediaContent: String?
     public let isLeaf: Bool
+    public let isEncrypted: Bool
+    public let volumeTotalBytes: UInt64?
+    public let volumeFreeBytes: UInt64?
 
     public init(
         bsdName: String,
@@ -98,7 +101,10 @@ public struct DiskVolumeInfo: Identifiable, Sendable, Equatable {
         protocolName: String? = nil,
         isBrowsable: Bool = true,
         mediaContent: String? = nil,
-        isLeaf: Bool = true
+        isLeaf: Bool = true,
+        isEncrypted: Bool = false,
+        volumeTotalBytes: UInt64? = nil,
+        volumeFreeBytes: UInt64? = nil
     ) {
         self.bsdName = bsdName
         self.wholeDiskBSDName = wholeDiskBSDName
@@ -117,6 +123,48 @@ public struct DiskVolumeInfo: Identifiable, Sendable, Equatable {
         self.isBrowsable = isBrowsable
         self.mediaContent = mediaContent
         self.isLeaf = isLeaf
+        self.isEncrypted = isEncrypted
+        self.volumeTotalBytes = volumeTotalBytes
+        self.volumeFreeBytes = volumeFreeBytes
+    }
+
+    public func withCapacity(totalBytes: UInt64?, freeBytes: UInt64?) -> DiskVolumeInfo {
+        DiskVolumeInfo(
+            bsdName: bsdName,
+            wholeDiskBSDName: wholeDiskBSDName,
+            volumeName: volumeName,
+            deviceVendor: deviceVendor,
+            deviceModel: deviceModel,
+            mediaSizeBytes: mediaSizeBytes,
+            filesystemKind: filesystemKind,
+            volumePath: volumePath,
+            volumeUUID: volumeUUID,
+            isInternal: isInternal,
+            isMountable: isMountable,
+            isWholeDisk: isWholeDisk,
+            isWritable: isWritable,
+            protocolName: protocolName,
+            isBrowsable: isBrowsable,
+            mediaContent: mediaContent,
+            isLeaf: isLeaf,
+            isEncrypted: isEncrypted,
+            volumeTotalBytes: totalBytes,
+            volumeFreeBytes: freeBytes
+        )
+    }
+
+    public var freeSpaceFraction: Double? {
+        guard let free = volumeFreeBytes, let total = volumeTotalBytes, total > 0 else {
+            return nil
+        }
+        return min(1.0, max(0.0, Double(free) / Double(total)))
+    }
+
+    public var isLowFreeSpace: Bool {
+        guard let fraction = freeSpaceFraction, let total = volumeTotalBytes else {
+            return false
+        }
+        return total >= 1_000_000_000 && fraction < 0.05
     }
 
     public var displayName: String {
@@ -217,6 +265,9 @@ public struct DiskLinkInfo: Sendable, Equatable {
     public let macPortLabel: String?
     public let portCurrentLimitMilliAmps: Int?
     public let portFaultCount: Int
+    public let pcieLinkLabel: String?
+    public let isThunderbolt: Bool
+    public let downgradedFromPeakLabel: String?
 
     public init(
         wholeDiskBSDName: String,
@@ -229,7 +280,10 @@ public struct DiskLinkInfo: Sendable, Equatable {
         hubDepth: Int = 0,
         macPortLabel: String? = nil,
         portCurrentLimitMilliAmps: Int? = nil,
-        portFaultCount: Int = 0
+        portFaultCount: Int = 0,
+        pcieLinkLabel: String? = nil,
+        isThunderbolt: Bool = false,
+        downgradedFromPeakLabel: String? = nil
     ) {
         self.wholeDiskBSDName = wholeDiskBSDName
         self.protocolName = protocolName
@@ -242,20 +296,49 @@ public struct DiskLinkInfo: Sendable, Equatable {
         self.macPortLabel = macPortLabel
         self.portCurrentLimitMilliAmps = portCurrentLimitMilliAmps
         self.portFaultCount = portFaultCount
+        self.pcieLinkLabel = pcieLinkLabel
+        self.isThunderbolt = isThunderbolt
+        self.downgradedFromPeakLabel = downgradedFromPeakLabel
+    }
+
+    public func withDowngradedFromPeak(_ peakLabel: String?) -> DiskLinkInfo {
+        DiskLinkInfo(
+            wholeDiskBSDName: wholeDiskBSDName,
+            protocolName: protocolName,
+            usbSpeedLabel: usbSpeedLabel,
+            isDegradedUSB2: isDegradedUSB2,
+            isUSB4Tunnel: isUSB4Tunnel,
+            busCurrentMilliAmps: busCurrentMilliAmps,
+            hubName: hubName,
+            hubDepth: hubDepth,
+            macPortLabel: macPortLabel,
+            portCurrentLimitMilliAmps: portCurrentLimitMilliAmps,
+            portFaultCount: portFaultCount,
+            pcieLinkLabel: pcieLinkLabel,
+            isThunderbolt: isThunderbolt,
+            downgradedFromPeakLabel: peakLabel
+        )
     }
 
     public var badgeText: String {
         var parts: [String] = []
         if isUSB4Tunnel {
             parts.append("USB4 Tunnel")
+        } else if isThunderbolt {
+            parts.append(usbSpeedLabel.map { "Thunderbolt (\($0))" } ?? "Thunderbolt")
         } else if let usbSpeedLabel {
             if isDegradedUSB2 {
                 parts.append("USB 2.0 (\(usbSpeedLabel))")
             } else {
                 parts.append("USB 3 (\(usbSpeedLabel))")
             }
+        } else if let pcieLinkLabel, !pcieLinkLabel.isEmpty {
+            parts.append(pcieLinkLabel)
         } else if let protocolName, !protocolName.isEmpty {
             parts.append(protocolName)
+        }
+        if isThunderbolt || isUSB4Tunnel, let pcieLinkLabel, !pcieLinkLabel.isEmpty {
+            parts.append(pcieLinkLabel)
         }
         if let mA = busCurrentMilliAmps, mA > 0 {
             parts.append("\(mA) mA")
@@ -745,6 +828,36 @@ public struct DiskLiveActivity: Sendable, Equatable {
             return "↑ \(MountWatchFormatters.formatSpeed(writeBytesPerSecond))"
         }
         return "↓ \(MountWatchFormatters.formatSpeed(readBytesPerSecond))"
+    }
+}
+
+public enum DiskBackgroundActivityKind: String, Codable, Sendable, Equatable {
+    case timeMachine
+    case spotlightIndexing
+    case encryptedLocked
+}
+
+public struct DiskBackgroundContext: Codable, Sendable, Equatable {
+    public let kind: DiskBackgroundActivityKind
+    public let detail: String?
+
+    public init(kind: DiskBackgroundActivityKind, detail: String? = nil) {
+        self.kind = kind
+        self.detail = detail
+    }
+
+    public var badgeLabel: String {
+        switch kind {
+        case .timeMachine:
+            if let detail, !detail.isEmpty {
+                return "Time Machine \(detail)"
+            }
+            return "Time Machine"
+        case .spotlightIndexing:
+            return "Indexing"
+        case .encryptedLocked:
+            return "Locked"
+        }
     }
 }
 

@@ -441,7 +441,7 @@ public enum StorageTopologyTreeBuilder: Sendable {
             diskPipe = .fault
         } else if hasActiveScan {
             diskPipe = .activeScan
-        } else if isDegradedUSB2 {
+        } else if isDegradedUSB2 || link?.downgradedFromPeakLabel != nil {
             diskPipe = .bottleneck
         } else {
             diskPipe = .highSpeed

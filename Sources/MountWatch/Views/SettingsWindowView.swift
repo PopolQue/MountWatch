@@ -195,28 +195,64 @@ struct SettingsWindowView: View {
             }
 
             Section {
-                HStack(spacing: 10) {
-                    Image(nsImage: NSApp.applicationIconImage)
-                        .resizable()
-                        .interpolation(.high)
-                        .frame(width: 36, height: 36)
+                Picker("Toggle MountWatch Popover", selection: $store.settings.togglePopoverHotkey) {
+                    Text("Off").tag(GlobalHotkey?.none)
+                    Text(GlobalHotkey.togglePopoverDefault.displayString).tag(GlobalHotkey?.some(.togglePopoverDefault))
+                    Text(GlobalHotkey.togglePopoverAlt.displayString).tag(GlobalHotkey?.some(.togglePopoverAlt))
+                }
 
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("MountWatch v\(appVersion) (\(appBuild))")
-                            .font(.callout.weight(.medium))
-                        Text("MIT License · Zero-sudo DiskArbitration + IOKit")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                Picker("Eject All External Drives", selection: $store.settings.ejectAllHotkey) {
+                    Text("Off").tag(GlobalHotkey?.none)
+                    Text(GlobalHotkey.ejectAllDefault.displayString).tag(GlobalHotkey?.some(.ejectAllDefault))
+                    Text(GlobalHotkey.ejectAllAlt.displayString).tag(GlobalHotkey?.some(.ejectAllAlt))
+                }
+            } header: {
+                Text("Keyboard Shortcuts")
+            } footer: {
+                Text("Global shortcuts work from any app without requiring macOS Accessibility permissions.")
+            }
+
+            Section {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 10) {
+                        Image(nsImage: NSApp.applicationIconImage)
+                            .resizable()
+                            .interpolation(.high)
+                            .frame(width: 36, height: 36)
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("MountWatch v\(appVersion) (\(appBuild))")
+                                .font(.callout.weight(.medium))
+                            Text("MIT License · Zero-sudo DiskArbitration + IOKit")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button {
+                            store.checkForUpdates()
+                        } label: {
+                            if store.isCheckingForUpdates {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Text("Check for Updates…")
+                            }
+                        }
+                        .controlSize(.small)
+                        .disabled(store.isCheckingForUpdates)
+
+                        if let repoURL = URL(string: "https://github.com/PopolQue/MountWatch") {
+                            Link("GitHub", destination: repoURL)
+                                .controlSize(.small)
+                        }
+                        Button("Reset Defaults…", role: .destructive) {
+                            showResetConfirmation = true
+                        }
+                        .controlSize(.small)
                     }
-                    Spacer()
-                    if let repoURL = URL(string: "https://github.com/PopolQue/MountWatch") {
-                        Link("GitHub", destination: repoURL)
-                            .controlSize(.small)
+
+                    if let updateResult = store.updateCheckResult {
+                        updateStatusBanner(for: updateResult)
                     }
-                    Button("Reset Defaults…", role: .destructive) {
-                        showResetConfirmation = true
-                    }
-                    .controlSize(.small)
                 }
             }
         }
@@ -591,6 +627,9 @@ struct SettingsWindowView: View {
                     Button("Export History JSON…") {
                         store.exportHistoryJSON()
                     }
+                    Button(store.copiedFeedbackID == "full-diagnostic-report" ? "Copied Report" : "Copy Full Diagnostic Report") {
+                        store.copyFullDiagnosticReport()
+                    }
                 }
             } header: {
                 Text("S.M.A.R.T. & History Data")
@@ -728,6 +767,36 @@ struct SettingsWindowView: View {
             Text("Custom Names")
         } footer: {
             Text("Local display nicknames only — MountWatch never modifies disk labels or firmware.")
+        }
+    }
+
+    @ViewBuilder
+    private func updateStatusBanner(for result: UpdateCheckResult) -> some View {
+        switch result {
+        case .upToDate(let current):
+            Label("MountWatch v\(current) is up to date.", systemImage: "checkmark.circle.fill")
+                .font(.caption)
+                .foregroundStyle(.green)
+
+        case .updateAvailable(let latest, let releaseURL, _):
+            HStack(spacing: 8) {
+                Label("MountWatch v\(latest) is available", systemImage: "arrow.down.circle.fill")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(Color.accentColor)
+                Spacer()
+                Link("Open Release", destination: releaseURL)
+                    .controlSize(.small)
+                let brewID = "update-brew-upgrade"
+                Button(store.copiedFeedbackID == brewID ? "Copied" : "Copy brew upgrade") {
+                    store.copyToClipboard("brew upgrade --cask mountwatch", feedbackID: brewID)
+                }
+                .controlSize(.small)
+            }
+
+        case .failed(let message):
+            Label("Update check failed: \(message)", systemImage: "exclamationmark.triangle")
+                .font(.caption)
+                .foregroundStyle(.orange)
         }
     }
 

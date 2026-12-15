@@ -50,6 +50,47 @@ public struct NotificationPreferences: Codable, Sendable, Equatable {
     }
 }
 
+public struct GlobalHotkey: Codable, Sendable, Equatable, Hashable {
+    public static let cmdModifier: UInt32 = 0x0100
+    public static let shiftModifier: UInt32 = 0x0200
+    public static let optionModifier: UInt32 = 0x0800
+    public static let controlModifier: UInt32 = 0x1000
+
+    public static let togglePopoverDefault = GlobalHotkey(keyCode: 46, modifiers: controlModifier | optionModifier) // ⌃⌥M
+    public static let togglePopoverAlt = GlobalHotkey(keyCode: 46, modifiers: cmdModifier | shiftModifier) // ⌘⇧M
+    public static let ejectAllDefault = GlobalHotkey(keyCode: 14, modifiers: controlModifier | optionModifier) // ⌃⌥E
+    public static let ejectAllAlt = GlobalHotkey(keyCode: 14, modifiers: cmdModifier | shiftModifier) // ⌘⇧E
+
+    public let keyCode: UInt32
+    public let modifiers: UInt32
+
+    public init(keyCode: UInt32, modifiers: UInt32) {
+        self.keyCode = keyCode
+        self.modifiers = modifiers
+    }
+
+    public var displayString: String {
+        var result = ""
+        if (modifiers & Self.controlModifier) != 0 { result += "⌃" }
+        if (modifiers & Self.optionModifier) != 0 { result += "⌥" }
+        if (modifiers & Self.shiftModifier) != 0 { result += "⇧" }
+        if (modifiers & Self.cmdModifier) != 0 { result += "⌘" }
+        return result + Self.keyLabel(for: keyCode)
+    }
+
+    private static func keyLabel(for keyCode: UInt32) -> String {
+        let map: [UInt32: String] = [
+            0: "A", 1: "S", 2: "D", 3: "F", 4: "H", 5: "G", 6: "Z", 7: "X",
+            8: "C", 9: "V", 11: "B", 12: "Q", 13: "W", 14: "E", 15: "R",
+            16: "Y", 17: "T", 18: "1", 19: "2", 20: "3", 21: "4", 22: "6",
+            23: "5", 25: "9", 26: "7", 28: "8", 29: "0", 31: "O", 32: "U",
+            34: "I", 35: "P", 37: "L", 38: "J", 40: "K", 45: "N", 46: "M",
+            49: "Space",
+        ]
+        return map[keyCode] ?? "Key\(keyCode)"
+    }
+}
+
 public enum SleepGuardMode: String, CaseIterable, Codable, Identifiable, Sendable {
     case off
     case allExternal
@@ -95,6 +136,8 @@ public struct MountWatchSettings: Codable, Sendable, Equatable {
     public var sleepGuardAutoRemountOnWake: Bool
     public var sleepGuardVolumeKeys: [String]
     public var sleepGuardExcludedVolumeKeys: [String]
+    public var togglePopoverHotkey: GlobalHotkey?
+    public var ejectAllHotkey: GlobalHotkey?
 
     public static let defaultValue = MountWatchSettings()
 
@@ -120,7 +163,9 @@ public struct MountWatchSettings: Codable, Sendable, Equatable {
         sleepGuardMode: SleepGuardMode = .off,
         sleepGuardAutoRemountOnWake: Bool = true,
         sleepGuardVolumeKeys: [String] = [],
-        sleepGuardExcludedVolumeKeys: [String] = []
+        sleepGuardExcludedVolumeKeys: [String] = [],
+        togglePopoverHotkey: GlobalHotkey? = nil,
+        ejectAllHotkey: GlobalHotkey? = nil
     ) {
         self.preventSleepWhileChecking = preventSleepWhileChecking
         self.autoOpenFinderOnMount = autoOpenFinderOnMount
@@ -144,6 +189,8 @@ public struct MountWatchSettings: Codable, Sendable, Equatable {
         self.sleepGuardAutoRemountOnWake = sleepGuardAutoRemountOnWake
         self.sleepGuardVolumeKeys = sleepGuardVolumeKeys
         self.sleepGuardExcludedVolumeKeys = sleepGuardExcludedVolumeKeys
+        self.togglePopoverHotkey = togglePopoverHotkey
+        self.ejectAllHotkey = ejectAllHotkey
     }
 
     public init(from decoder: Decoder) throws {
@@ -171,6 +218,8 @@ public struct MountWatchSettings: Codable, Sendable, Equatable {
         self.sleepGuardAutoRemountOnWake = try c.decodeIfPresent(Bool.self, forKey: .sleepGuardAutoRemountOnWake) ?? d.sleepGuardAutoRemountOnWake
         self.sleepGuardVolumeKeys = try c.decodeIfPresent([String].self, forKey: .sleepGuardVolumeKeys) ?? d.sleepGuardVolumeKeys
         self.sleepGuardExcludedVolumeKeys = try c.decodeIfPresent([String].self, forKey: .sleepGuardExcludedVolumeKeys) ?? d.sleepGuardExcludedVolumeKeys
+        self.togglePopoverHotkey = try c.decodeIfPresent(GlobalHotkey.self, forKey: .togglePopoverHotkey)
+        self.ejectAllHotkey = try c.decodeIfPresent(GlobalHotkey.self, forKey: .ejectAllHotkey)
     }
 
     public func sanitized() -> MountWatchSettings {
