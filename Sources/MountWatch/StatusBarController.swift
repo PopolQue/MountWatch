@@ -136,11 +136,43 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
             popover.performClose(sender)
             return
         }
-        guard let button = statusItem?.button else { return }
+        showPopover()
+    }
+
+    func showPopover() {
+        guard !isStopped,
+              let button = statusItem?.button,
+              button.window != nil else {
+            return
+        }
         store.popoverScreenVisibleHeight = button.window?.screen?.visibleFrame.height
         NSApp.activate()
-        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        if !popover.isShown {
+            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        }
         popover.contentViewController?.view.window?.makeKey()
+    }
+
+    func buildDockMenu() -> NSMenu {
+        let menu = NSMenu()
+        let openItem = NSMenuItem(title: "Open MountWatch", action: #selector(openPopoverMenuAction(_:)), keyEquivalent: "")
+        openItem.target = self
+        menu.addItem(openItem)
+
+        if !store.mountedExternalVolumes.isEmpty {
+            menu.addItem(.separator())
+            let ejectAllTitle = store.isEjectingAll ? "Ejecting All External Drives…" : "Eject All External Drives"
+            let ejectAllItem = NSMenuItem(title: ejectAllTitle, action: #selector(ejectAllMenuAction(_:)), keyEquivalent: "")
+            ejectAllItem.target = self
+            ejectAllItem.isEnabled = !store.isEjectingAll
+            menu.addItem(ejectAllItem)
+        }
+
+        menu.addItem(.separator())
+        let settingsItem = NSMenuItem(title: "Settings…", action: #selector(settingsMenuAction(_:)), keyEquivalent: ",")
+        settingsItem.target = self
+        menu.addItem(settingsItem)
+        return menu
     }
 
     private func showStatusMenu() {
@@ -187,6 +219,10 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         menu.addItem(quitItem)
 
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height + 4), in: button)
+    }
+
+    @objc private func openPopoverMenuAction(_ sender: Any?) {
+        showPopover()
     }
 
     @objc private func ejectAllMenuAction(_ sender: Any?) {

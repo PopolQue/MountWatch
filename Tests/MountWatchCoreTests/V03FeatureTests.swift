@@ -428,6 +428,13 @@ struct V03FeatureTests {
         #expect(decoded.sleepGuardMode == .off)
         #expect(decoded.sleepGuardAutoRemountOnWake == true)
         #expect(decoded.sleepGuardVolumeKeys.isEmpty)
+        #expect(decoded.showInDock == false)
+
+        var withDock = decoded
+        withDock.showInDock = true
+        let encoded = try JSONEncoder().encode(withDock)
+        let roundTripped = try JSONDecoder().decode(MountWatchSettings.self, from: encoded)
+        #expect(roundTripped.showInDock == true)
 
         var dirty = decoded
         dirty.sleepGuardVolumeKeys = [" UUID-1 ", "", "UUID-1", "UUID-2"]

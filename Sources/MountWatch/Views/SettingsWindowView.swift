@@ -158,6 +158,8 @@ struct SettingsWindowView: View {
                     )
                 )
 
+                Toggle("Show MountWatch icon in Dock", isOn: $store.settings.showInDock)
+
                 Picker("Menu Bar Readout", selection: $store.settings.menuBarReadoutMode) {
                     ForEach(MenuBarReadoutMode.allCases) { mode in
                         Text(mode.displayLabel).tag(mode)

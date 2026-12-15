@@ -5,7 +5,11 @@ import SwiftUI
 @main
 @MainActor
 final class MountWatchAppDelegate: NSObject, NSApplicationDelegate {
+    private static let reopenDistributedNotification = Notification.Name("io.github.popolque.MountWatch.reopen")
+
     private var statusBarController: StatusBarController?
+    private var reopenObserver: NSObjectProtocol?
+    private var isTerminating = false
 
     static func main() {
         let app = NSApplication.shared
@@ -22,16 +26,83 @@ final class MountWatchAppDelegate: NSObject, NSApplicationDelegate {
         configureMainMenu()
 
         let store = MountWatchStore.shared
+        applyActivationPolicy(showInDock: store.settings.showInDock)
         store.start()
 
         let controller = StatusBarController(store: store)
         controller.start()
         statusBarController = controller
+
+        observeDockVisibility()
+
+        reopenObserver = DistributedNotificationCenter.default().addObserver(
+            forName: Self.reopenDistributedNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.statusBarController?.showPopover()
+            }
+        }
+
+        if !wasLaunchedAsLoginItem() {
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(250))
+                guard let self, !self.isTerminating else { return }
+                self.statusBarController?.showPopover()
+            }
+        }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        statusBarController?.showPopover()
+        return true
+    }
+
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        statusBarController?.buildDockMenu()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        isTerminating = true
+        if let reopenObserver {
+            DistributedNotificationCenter.default().removeObserver(reopenObserver)
+            self.reopenObserver = nil
+        }
         statusBarController?.stop()
         MountWatchStore.shared.stop()
+    }
+
+    private func observeDockVisibility() {
+        guard !isTerminating else { return }
+        let showInDock = withObservationTracking {
+            MountWatchStore.shared.settings.showInDock
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.observeDockVisibility()
+            }
+        }
+        applyActivationPolicy(showInDock: showInDock)
+    }
+
+    private func applyActivationPolicy(showInDock: Bool) {
+        let target: NSApplication.ActivationPolicy = showInDock ? .regular : .accessory
+        if NSApp.activationPolicy() != target {
+            NSApp.setActivationPolicy(target)
+            if showInDock {
+                NSApp.activate()
+            }
+        }
+    }
+
+    private func wasLaunchedAsLoginItem() -> Bool {
+        guard let event = NSAppleEventManager.shared().currentAppleEvent,
+              event.eventID == 0x6f61_7070, // kAEOpenApplication ('oapp')
+              let prop = event.paramDescriptor(forKeyword: 0x7072_6474) else { // keyAEPropData ('prdt')
+            return false
+        }
+        // keyAELaunchedAsLogInItem ('lgit') / keyAELaunchedAsServiceItem ('svit')
+        return prop.enumCodeValue == 0x6c67_6974 || prop.enumCodeValue == 0x7376_6974
     }
 
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool {
@@ -54,6 +125,7 @@ final class MountWatchAppDelegate: NSObject, NSApplicationDelegate {
             return false
         }
         MountWatchLog.app.info("Another MountWatch instance (PID \(existing.processIdentifier)) is already running; terminating duplicate")
+        DistributedNotificationCenter.default().post(name: Self.reopenDistributedNotification, object: nil)
         existing.activate(options: [.activateAllWindows])
         NSApp.terminate(nil)
         return true

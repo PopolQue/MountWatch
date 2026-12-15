@@ -72,6 +72,7 @@ public enum SleepGuardMode: String, CaseIterable, Codable, Identifiable, Sendabl
 public struct MountWatchSettings: Codable, Sendable, Equatable {
     public var preventSleepWhileChecking: Bool
     public var autoOpenFinderOnMount: Bool
+    public var showInDock: Bool
     public var menuBarReadoutMode: MenuBarReadoutMode
     public var showNonJournaledReminder: Bool
 
@@ -100,6 +101,7 @@ public struct MountWatchSettings: Codable, Sendable, Equatable {
     public init(
         preventSleepWhileChecking: Bool = true,
         autoOpenFinderOnMount: Bool = false,
+        showInDock: Bool = false,
         menuBarReadoutMode: MenuBarReadoutMode = .speed,
         showNonJournaledReminder: Bool = true,
         activePollIntervalSeconds: Double = 1.0,
@@ -122,6 +124,7 @@ public struct MountWatchSettings: Codable, Sendable, Equatable {
     ) {
         self.preventSleepWhileChecking = preventSleepWhileChecking
         self.autoOpenFinderOnMount = autoOpenFinderOnMount
+        self.showInDock = showInDock
         self.menuBarReadoutMode = menuBarReadoutMode
         self.showNonJournaledReminder = showNonJournaledReminder
         self.activePollIntervalSeconds = activePollIntervalSeconds
@@ -148,6 +151,7 @@ public struct MountWatchSettings: Codable, Sendable, Equatable {
         let d = MountWatchSettings.defaultValue
         self.preventSleepWhileChecking = try c.decodeIfPresent(Bool.self, forKey: .preventSleepWhileChecking) ?? d.preventSleepWhileChecking
         self.autoOpenFinderOnMount = try c.decodeIfPresent(Bool.self, forKey: .autoOpenFinderOnMount) ?? d.autoOpenFinderOnMount
+        self.showInDock = try c.decodeIfPresent(Bool.self, forKey: .showInDock) ?? d.showInDock
         self.menuBarReadoutMode = try c.decodeIfPresent(MenuBarReadoutMode.self, forKey: .menuBarReadoutMode) ?? d.menuBarReadoutMode
         self.showNonJournaledReminder = try c.decodeIfPresent(Bool.self, forKey: .showNonJournaledReminder) ?? d.showNonJournaledReminder
         self.activePollIntervalSeconds = try c.decodeIfPresent(Double.self, forKey: .activePollIntervalSeconds) ?? d.activePollIntervalSeconds
