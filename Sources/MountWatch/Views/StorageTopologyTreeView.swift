@@ -415,11 +415,12 @@ struct StorageTopologyTreeView: View {
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
 
+                let titleHelpText = (driveAlias != nil ? singleVolume.map { "Volume: \($0.displayName) (/dev/\($0.bsdName))" } : nil) ?? resolvedName
                 Text(resolvedName)
                     .font(.caption.weight(.semibold))
                     .lineLimit(1)
                     .truncationMode(.middle)
-                    .help(driveAlias != nil && singleVolume != nil ? "Volume: \(singleVolume!.displayName) (/dev/\(singleVolume!.bsdName))" : resolvedName)
+                    .help(titleHelpText)
 
                 if let speedLabel {
                     Text("· \(speedLabel)")
