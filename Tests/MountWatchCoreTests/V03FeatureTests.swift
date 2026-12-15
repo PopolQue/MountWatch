@@ -434,4 +434,63 @@ struct V03FeatureTests {
         let clean = dirty.sanitized()
         #expect(clean.sleepGuardVolumeKeys == ["UUID-1", "UUID-2"])
     }
+
+    @Test("CheckCoordinator skips stale errors at launch but credits initial errors on newly plugged drives")
+    func initialLaunchVsNewlyAttachedErrorCrediting() {
+        let scanner = V03MockProcessScanner()
+        let catalog = V03MockDiskCatalog()
+        let statsReader = V03MockStatsReader()
+        let sleepPreventer = V03MockSleepPreventer()
+        let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let store = FileCheckHistoryStore(fileURL: tmpDir.appendingPathComponent("history.json"))
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+        let coordinator = CheckCoordinator(
+            processScanner: scanner,
+            diskCatalog: catalog,
+            statsReader: statsReader,
+            sleepPreventer: sleepPreventer,
+            historyStore: store
+        )
+
+        let staleDrive = makeMountedVolume(bsdName: "disk4s1", wholeDisk: "disk4", name: "StaleDrive", uuid: "UUID-STALE")
+        catalog.volumes = [staleDrive]
+        let t0 = Date(timeIntervalSince1970: 5_000)
+        statsReader.statsByDisk["disk4"] = IOBlockStorageStats(
+            wholeDiskBSDName: "disk4",
+            bytesRead: 1_000,
+            bytesWritten: 0,
+            readOperations: 10,
+            writeOperations: 0,
+            readErrors: 4,
+            writeErrors: 0,
+            readRetries: 2,
+            writeRetries: 0,
+            sampledAt: t0
+        )
+
+        let tick0 = coordinator.tick(now: t0)
+        #expect(tick0.driveLedgers["UUID-STALE"]?.totalCumulativeErrors == 0)
+
+        // Plug in a second drive on tick 1 that already had 2 read errors during probe.
+        let newDrive = makeMountedVolume(bsdName: "disk6s1", wholeDisk: "disk6", name: "FailingNew", uuid: "UUID-NEWFAIL")
+        catalog.volumes = [staleDrive, newDrive]
+        let t1 = t0.addingTimeInterval(2)
+        statsReader.statsByDisk["disk6"] = IOBlockStorageStats(
+            wholeDiskBSDName: "disk6",
+            bytesRead: 500,
+            bytesWritten: 0,
+            readOperations: 5,
+            writeOperations: 0,
+            readErrors: 2,
+            writeErrors: 0,
+            readRetries: 1,
+            writeRetries: 0,
+            sampledAt: t1
+        )
+
+        let tick1 = coordinator.tick(now: t1)
+        #expect(tick1.driveLedgers["UUID-NEWFAIL"]?.totalCumulativeErrors == 2)
+        #expect(tick1.driveLedgers["UUID-NEWFAIL"]?.cumulativeRetries == 1)
+    }
 }

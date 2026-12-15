@@ -75,6 +75,7 @@ public final class CheckCoordinator: @unchecked Sendable {
     private var previousDiskStatsByWholeDisk: [String: IOBlockStorageStats] = [:]
     private var creditedStatsByWholeDisk: [String: (readErrors: UInt64, writeErrors: UInt64, retries: UInt64)] = [:]
     private var lastLiveErrorAlertByWholeDisk: [String: (errorTotal: UInt64, alertedAt: Date)] = [:]
+    private var hasCompletedInitialTick = false
     private let lock = NSLock()
 
     private struct PendingCompletion {
@@ -511,9 +512,13 @@ public final class CheckCoordinator: @unchecked Sendable {
                 deltaReadErrors = current.readErrors >= credited.readErrors ? (current.readErrors - credited.readErrors) : current.readErrors
                 deltaWriteErrors = current.writeErrors >= credited.writeErrors ? (current.writeErrors - credited.writeErrors) : current.writeErrors
                 deltaRetries = current.totalRetries >= credited.retries ? (current.totalRetries - credited.retries) : current.totalRetries
+            } else if hasCompletedInitialTick {
+                // Newly attached drive after app launch: credit any errors/retries already recorded during probe.
+                deltaReadErrors = current.readErrors
+                deltaWriteErrors = current.writeErrors
+                deltaRetries = current.totalRetries
             } else {
-                // First sighting of this disk attachment: avoid re-crediting stale pre-launch kernel counters
-                // if the drive was already attached with pre-existing errors; start tracking from baseline.
+                // Initial tick at app launch: avoid re-crediting stale pre-launch kernel counters.
                 deltaReadErrors = 0
                 deltaWriteErrors = 0
                 deltaRetries = 0
@@ -581,6 +586,7 @@ public final class CheckCoordinator: @unchecked Sendable {
             previousDiskStatsByWholeDisk[wholeDisk] = current
         }
 
+        hasCompletedInitialTick = true
         return activityByWholeDisk
     }
 
