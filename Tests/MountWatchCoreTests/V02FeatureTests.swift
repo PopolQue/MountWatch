@@ -402,4 +402,17 @@ struct V02FeatureTests {
         #expect(result?.timedOut == true)
         #expect(elapsed < 3.0)
     }
+
+    @Test("SubprocessRunner detaches stdin so reading tools do not hang")
+    func subprocessRunnerDetachesStandardInput() {
+        let result = SubprocessRunner.run(
+            executableURL: URL(fileURLWithPath: "/bin/cat"),
+            arguments: [],
+            timeoutSeconds: 2.0
+        )
+        #expect(result != nil)
+        #expect(result?.timedOut == false)
+        #expect(result?.exitCode == 0)
+        #expect(result?.stdout.isEmpty == true)
+    }
 }

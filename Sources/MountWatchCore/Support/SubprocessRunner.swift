@@ -37,6 +37,52 @@ public enum SubprocessRunner: Sendable {
         }
     }
 
+    private final class TimeoutState: @unchecked Sendable {
+        private let lock = NSLock()
+        private var terminated = false
+        private var timedOut = false
+        private var killTimer: DispatchSourceTimer?
+
+        func markTerminated() {
+            lock.withLock {
+                terminated = true
+                killTimer?.cancel()
+                killTimer = nil
+            }
+        }
+
+        func handleTimeout(pid: pid_t, timerQueue: DispatchQueue) {
+            lock.withLock {
+                guard !terminated else { return }
+                timedOut = true
+                guard pid > 0 else { return }
+
+                _ = Darwin.kill(pid, SIGTERM)
+
+                let timer = DispatchSource.makeTimerSource(queue: timerQueue)
+                timer.schedule(deadline: .now() + .seconds(1))
+                timer.setEventHandler { [weak self] in
+                    self?.handleForceKill(pid: pid)
+                }
+                killTimer = timer
+                timer.resume()
+            }
+        }
+
+        private func handleForceKill(pid: pid_t) {
+            lock.withLock {
+                guard !terminated, pid > 0 else { return }
+                _ = Darwin.kill(pid, SIGKILL)
+            }
+        }
+
+        var didTimeOut: Bool {
+            lock.withLock {
+                timedOut
+            }
+        }
+    }
+
     public static func run(
         executableURL: URL,
         arguments: [String],
@@ -52,12 +98,19 @@ public enum SubprocessRunner: Sendable {
 
         let stdoutPipe = Pipe()
         let stderrPipe = Pipe()
+        process.standardInput = FileHandle.nullDevice
         process.standardOutput = stdoutPipe
         process.standardError = stderrPipe
+
+        let timeoutState = TimeoutState()
+        process.terminationHandler = { _ in
+            timeoutState.markTerminated()
+        }
 
         do {
             try process.run()
         } catch {
+            process.terminationHandler = nil
             try? stdoutPipe.fileHandleForReading.close()
             try? stderrPipe.fileHandleForReading.close()
             return nil
@@ -67,7 +120,6 @@ public enum SubprocessRunner: Sendable {
         let errHandle = stderrPipe.fileHandleForReading
         let stdoutBox = Box(Data())
         let stderrBox = Box(Data())
-        let timedOutBox = Box(false)
 
         let group = DispatchGroup()
         let readQueue = DispatchQueue.global(qos: .utility)
@@ -87,29 +139,17 @@ public enum SubprocessRunner: Sendable {
         let pid = process.processIdentifier
         let timerQueue = DispatchQueue.global(qos: .utility)
         let timeoutTimer = DispatchSource.makeTimerSource(queue: timerQueue)
-        let killBox = Box<DispatchSourceTimer?>(nil)
 
         timeoutTimer.schedule(deadline: .now() + .milliseconds(max(50, Int(timeoutSeconds * 1000))))
         timeoutTimer.setEventHandler {
-            timedOutBox.set(true)
-            if process.isRunning {
-                process.terminate()
-                let killTimer = DispatchSource.makeTimerSource(queue: timerQueue)
-                killTimer.schedule(deadline: .now() + .seconds(1))
-                killTimer.setEventHandler {
-                    if process.isRunning && pid > 0 {
-                        kill(pid, SIGKILL)
-                    }
-                }
-                killBox.set(killTimer)
-                killTimer.resume()
-            }
+            timeoutState.handleTimeout(pid: pid, timerQueue: timerQueue)
         }
         timeoutTimer.resume()
 
         process.waitUntilExit()
         timeoutTimer.cancel()
-        killBox.get()?.cancel()
+        timeoutState.markTerminated()
+        process.terminationHandler = nil
         group.wait()
 
         try? outHandle.close()
@@ -119,7 +159,7 @@ public enum SubprocessRunner: Sendable {
             exitCode: process.terminationStatus,
             stdout: stdoutBox.get(),
             stderr: stderrBox.get(),
-            timedOut: timedOutBox.get()
+            timedOut: timeoutState.didTimeOut
         )
     }
 }

@@ -14,30 +14,34 @@ enum ReadOnlyMountResult: Sendable {
 
 final class DiskActionService: Sendable {
     func ejectVolume(at url: URL) async -> EjectResult {
-        await withCheckedContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                do {
-                    try NSWorkspace.shared.unmountAndEjectDevice(at: url)
-                    continuation.resume(returning: .ejected)
-                } catch {
-                    MountWatchLog.actions.warning("Eject failed for \(url.path, privacy: .public): \(error.localizedDescription, privacy: .public)")
-                    let blockers = Self.findBlockers(at: url)
-                    let nsError = error as NSError
-                    let friendlyMessage = DiskUtilMessageFormatter.friendlyEjectError(
-                        domain: nsError.domain,
-                        code: nsError.code,
-                        fallbackDescription: error.localizedDescription,
-                        hasDetectedBlockers: !blockers.isEmpty
-                    )
-                    continuation.resume(
-                        returning: .blocked(
-                            message: friendlyMessage,
-                            blockers: blockers
-                        )
-                    )
-                }
+        let ejectFailure: (domain: String, code: Int, description: String)? = await MainActor.run {
+            do {
+                try NSWorkspace.shared.unmountAndEjectDevice(at: url)
+                return nil
+            } catch {
+                let nsError = error as NSError
+                return (nsError.domain, nsError.code, error.localizedDescription)
             }
         }
+
+        guard let ejectFailure else {
+            return .ejected
+        }
+
+        MountWatchLog.actions.warning("Eject failed for \(url.path, privacy: .public): \(ejectFailure.description, privacy: .public)")
+        let blockers = await Task.detached(priority: .userInitiated) {
+            Self.findBlockers(at: url)
+        }.value
+        let friendlyMessage = DiskUtilMessageFormatter.friendlyEjectError(
+            domain: ejectFailure.domain,
+            code: ejectFailure.code,
+            fallbackDescription: ejectFailure.description,
+            hasDetectedBlockers: !blockers.isEmpty
+        )
+        return .blocked(
+            message: friendlyMessage,
+            blockers: blockers
+        )
     }
 
     func unmountVolume(bsdName: String, at url: URL?) async -> EjectResult {
