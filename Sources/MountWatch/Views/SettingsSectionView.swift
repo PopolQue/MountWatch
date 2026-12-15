@@ -16,6 +16,7 @@ struct SettingsSectionView: View {
                     set: { store.toggleLaunchAtLogin($0) }
                 )
             )
+            toggleRow("Show icon in Dock", isOn: $store.settings.showInDock)
 
             if let note = store.loginItemNote {
                 Text(note)
