@@ -1,9 +1,10 @@
 import AppKit
+import MountWatchCore
 import Observation
 import SwiftUI
 
 @MainActor
-final class StatusBarController: NSObject {
+final class StatusBarController: NSObject, NSPopoverDelegate {
     private let store: MountWatchStore
     private var statusItem: NSStatusItem?
     private let popover = NSPopover()
@@ -32,6 +33,7 @@ final class StatusBarController: NSObject {
 
         popover.behavior = .transient
         popover.animates = true
+        popover.delegate = self
         popover.contentViewController = hosting
 
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -148,6 +150,28 @@ final class StatusBarController: NSObject {
         guard let button = statusItem?.button else { return }
 
         let menu = NSMenu()
+        let mountedVolumes = store.mountedExternalVolumes
+        if !mountedVolumes.isEmpty {
+            let ejectAllTitle = store.isEjectingAll ? "Ejecting All External Drives…" : "Eject All External Drives"
+            let ejectAllItem = NSMenuItem(title: ejectAllTitle, action: #selector(ejectAllMenuAction(_:)), keyEquivalent: "")
+            ejectAllItem.target = self
+            ejectAllItem.isEnabled = !store.isEjectingAll
+            menu.addItem(ejectAllItem)
+
+            for volume in mountedVolumes {
+                let item = NSMenuItem(
+                    title: "Eject \(store.displayName(for: volume))",
+                    action: #selector(ejectSingleVolumeMenuAction(_:)),
+                    keyEquivalent: ""
+                )
+                item.target = self
+                item.representedObject = volume
+                item.isEnabled = !store.ejectingVolumeIDs.contains(volume.bsdName)
+                menu.addItem(item)
+            }
+            menu.addItem(.separator())
+        }
+
         let refreshItem = NSMenuItem(title: "Refresh Now", action: #selector(refreshMenuAction(_:)), keyEquivalent: "r")
         refreshItem.target = self
         menu.addItem(refreshItem)
@@ -165,8 +189,25 @@ final class StatusBarController: NSObject {
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height + 4), in: button)
     }
 
+    @objc private func ejectAllMenuAction(_ sender: Any?) {
+        store.ejectAllExternalDrives()
+    }
+
+    @objc private func ejectSingleVolumeMenuAction(_ sender: NSMenuItem) {
+        guard let volume = sender.representedObject as? DiskVolumeInfo else { return }
+        store.eject(volume)
+    }
+
     @objc private func refreshMenuAction(_ sender: Any?) {
         store.refreshNow()
+    }
+
+    func popoverWillShow(_ notification: Notification) {
+        store.isPopoverOpen = true
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        store.isPopoverOpen = false
     }
 
     @objc private func settingsMenuAction(_ sender: Any?) {

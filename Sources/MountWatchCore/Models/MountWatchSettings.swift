@@ -50,6 +50,25 @@ public struct NotificationPreferences: Codable, Sendable, Equatable {
     }
 }
 
+public enum SleepGuardMode: String, CaseIterable, Codable, Identifiable, Sendable {
+    case off
+    case allExternal
+    case selectedDrives
+
+    public var id: String { rawValue }
+
+    public var displayLabel: String {
+        switch self {
+        case .off:
+            return "Off"
+        case .allExternal:
+            return "All External Drives"
+        case .selectedDrives:
+            return "Selected Drives Only"
+        }
+    }
+}
+
 public struct MountWatchSettings: Codable, Sendable, Equatable {
     public var preventSleepWhileChecking: Bool
     public var autoOpenFinderOnMount: Bool
@@ -71,6 +90,10 @@ public struct MountWatchSettings: Codable, Sendable, Equatable {
     public var customHubNames: [String: String]
     public var customDriveNames: [String: String]
     public var knownUSB3DriveKeys: [String]
+    public var sleepGuardMode: SleepGuardMode
+    public var sleepGuardAutoRemountOnWake: Bool
+    public var sleepGuardVolumeKeys: [String]
+    public var sleepGuardExcludedVolumeKeys: [String]
 
     public static let defaultValue = MountWatchSettings()
 
@@ -91,7 +114,11 @@ public struct MountWatchSettings: Codable, Sendable, Equatable {
         customSmartCtlPath: String = "",
         customHubNames: [String: String] = [:],
         customDriveNames: [String: String] = [:],
-        knownUSB3DriveKeys: [String] = []
+        knownUSB3DriveKeys: [String] = [],
+        sleepGuardMode: SleepGuardMode = .off,
+        sleepGuardAutoRemountOnWake: Bool = true,
+        sleepGuardVolumeKeys: [String] = [],
+        sleepGuardExcludedVolumeKeys: [String] = []
     ) {
         self.preventSleepWhileChecking = preventSleepWhileChecking
         self.autoOpenFinderOnMount = autoOpenFinderOnMount
@@ -110,6 +137,10 @@ public struct MountWatchSettings: Codable, Sendable, Equatable {
         self.customHubNames = customHubNames
         self.customDriveNames = customDriveNames
         self.knownUSB3DriveKeys = knownUSB3DriveKeys
+        self.sleepGuardMode = sleepGuardMode
+        self.sleepGuardAutoRemountOnWake = sleepGuardAutoRemountOnWake
+        self.sleepGuardVolumeKeys = sleepGuardVolumeKeys
+        self.sleepGuardExcludedVolumeKeys = sleepGuardExcludedVolumeKeys
     }
 
     public init(from decoder: Decoder) throws {
@@ -132,6 +163,10 @@ public struct MountWatchSettings: Codable, Sendable, Equatable {
         self.customHubNames = try c.decodeIfPresent([String: String].self, forKey: .customHubNames) ?? [:]
         self.customDriveNames = try c.decodeIfPresent([String: String].self, forKey: .customDriveNames) ?? [:]
         self.knownUSB3DriveKeys = try c.decodeIfPresent([String].self, forKey: .knownUSB3DriveKeys) ?? []
+        self.sleepGuardMode = try c.decodeIfPresent(SleepGuardMode.self, forKey: .sleepGuardMode) ?? d.sleepGuardMode
+        self.sleepGuardAutoRemountOnWake = try c.decodeIfPresent(Bool.self, forKey: .sleepGuardAutoRemountOnWake) ?? d.sleepGuardAutoRemountOnWake
+        self.sleepGuardVolumeKeys = try c.decodeIfPresent([String].self, forKey: .sleepGuardVolumeKeys) ?? d.sleepGuardVolumeKeys
+        self.sleepGuardExcludedVolumeKeys = try c.decodeIfPresent([String].self, forKey: .sleepGuardExcludedVolumeKeys) ?? d.sleepGuardExcludedVolumeKeys
     }
 
     public func sanitized() -> MountWatchSettings {
@@ -157,11 +192,28 @@ public struct MountWatchSettings: Codable, Sendable, Equatable {
         copy.ignoredVolumeIdentifiers = cleanedIgnored
         copy.customHubNames = Self.sanitizeAliasMap(customHubNames)
         copy.customDriveNames = Self.sanitizeAliasMap(customDriveNames)
-        var seenUSB3 = Set<String>()
-        copy.knownUSB3DriveKeys = knownUSB3DriveKeys
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty && seenUSB3.insert($0).inserted }
+        copy.knownUSB3DriveKeys = Self.deduplicateTrimmed(knownUSB3DriveKeys)
+        copy.sleepGuardVolumeKeys = Self.deduplicateTrimmed(sleepGuardVolumeKeys)
+        copy.sleepGuardExcludedVolumeKeys = Self.deduplicateTrimmed(sleepGuardExcludedVolumeKeys)
         return copy
+    }
+
+    public func shouldUnmountOnSleep(volumeKey: String) -> Bool {
+        switch sleepGuardMode {
+        case .off:
+            return false
+        case .allExternal:
+            return !sleepGuardExcludedVolumeKeys.contains(volumeKey)
+        case .selectedDrives:
+            return sleepGuardVolumeKeys.contains(volumeKey)
+        }
+    }
+
+    private static func deduplicateTrimmed(_ items: [String]) -> [String] {
+        var seen = Set<String>()
+        return items
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && seen.insert($0).inserted }
     }
 
     public func resolvedHubName(hardwareKey: String, fallback: String) -> String {

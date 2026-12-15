@@ -44,6 +44,75 @@ final class DiskActionService: Sendable {
         )
     }
 
+    func ejectWholeDisk(bsdName: String, mountedVolumeURLs: [URL]) async -> EjectResult {
+        let wholeDisk = MountWatchFormatters.extractWholeDiskBSDName(from: bsdName)
+        return await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                guard let result = SubprocessRunner.run(
+                    executableURL: URL(fileURLWithPath: "/usr/sbin/diskutil"),
+                    arguments: ["eject", "/dev/\(wholeDisk)"],
+                    timeoutSeconds: 20.0
+                ) else {
+                    MountWatchLog.actions.error("Failed to launch diskutil eject for /dev/\(wholeDisk, privacy: .public)")
+                    continuation.resume(returning: .blocked(message: "Unable to run diskutil eject.", blockers: []))
+                    return
+                }
+
+                if result.timedOut {
+                    MountWatchLog.actions.warning("diskutil eject timed out for /dev/\(wholeDisk, privacy: .public)")
+                    let blockers = Self.findBlockersAcrossURLs(mountedVolumeURLs)
+                    continuation.resume(returning: .blocked(message: "diskutil eject timed out — the drive may still be busy or unresponsive.", blockers: blockers))
+                    return
+                }
+
+                if result.exitCode == 0 {
+                    continuation.resume(returning: .ejected)
+                } else {
+                    let outText = String(data: result.stdout, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    let errText = String(data: result.stderr, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    let raw = errText.isEmpty ? (outText.isEmpty ? "diskutil exited with \(result.exitCode)" : outText) : errText
+                    let blockers = Self.findBlockersAcrossURLs(mountedVolumeURLs)
+                    let lower = raw.lowercased()
+
+                    let message: String
+                    if !blockers.isEmpty {
+                        message = "Volume is in use by the processes below."
+                    } else if lower.contains("in use") || lower.contains("busy") || lower.contains("failed to eject") || lower.contains("failed to unmount") {
+                        message = "Drive is busy — likely in use by Finder, Spotlight, or a macOS background service. Close open files or wait a moment, then retry."
+                    } else {
+                        message = DiskUtilMessageFormatter.conciseError(from: raw)
+                    }
+
+                    MountWatchLog.actions.warning("Whole-disk eject failed for /dev/\(wholeDisk, privacy: .public): \(message, privacy: .public)")
+                    continuation.resume(returning: .blocked(message: message, blockers: blockers))
+                }
+            }
+        }
+    }
+
+    static func unmountWholeDiskSync(bsdName: String, timeoutSeconds: TimeInterval = 6.0) -> Bool {
+        let wholeDisk = MountWatchFormatters.extractWholeDiskBSDName(from: bsdName)
+        guard let result = SubprocessRunner.run(
+            executableURL: URL(fileURLWithPath: "/usr/sbin/diskutil"),
+            arguments: ["unmountDisk", "/dev/\(wholeDisk)"],
+            timeoutSeconds: timeoutSeconds
+        ) else {
+            MountWatchLog.actions.error("Sleep-Guard failed to launch diskutil unmountDisk for /dev/\(wholeDisk, privacy: .public)")
+            return false
+        }
+        if result.timedOut || result.exitCode != 0 {
+            MountWatchLog.actions.warning("Sleep-Guard unmountDisk failed for /dev/\(wholeDisk, privacy: .public) (exit \(result.exitCode), timedOut=\(result.timedOut))")
+            return false
+        }
+        return true
+    }
+
+    func inspectOpenFiles(at url: URL) async -> [EjectBlocker] {
+        await Task.detached(priority: .userInitiated) {
+            Self.findBlockers(at: url)
+        }.value
+    }
+
     func unmountVolume(bsdName: String, at url: URL?) async -> EjectResult {
         let normalized = bsdName
             .replacingOccurrences(of: "/dev/r", with: "")
@@ -149,6 +218,25 @@ final class DiskActionService: Sendable {
                 NSWorkspace.shared.activateFileViewerSelecting([bundleURL])
             }
         }
+    }
+
+    private static func findBlockersAcrossURLs(_ urls: [URL]) -> [EjectBlocker] {
+        var byPID: [Int32: EjectBlocker] = [:]
+        for url in urls {
+            for blocker in findBlockers(at: url) {
+                if let existing = byPID[blocker.pid] {
+                    let mergedPaths = Array(Set(existing.openPaths + blocker.openPaths)).sorted()
+                    byPID[blocker.pid] = EjectBlocker(
+                        pid: blocker.pid,
+                        processName: existing.processName,
+                        openPaths: mergedPaths
+                    )
+                } else {
+                    byPID[blocker.pid] = blocker
+                }
+            }
+        }
+        return byPID.values.sorted { $0.processName.localizedCaseInsensitiveCompare($1.processName) == .orderedAscending }
     }
 
     private static func findBlockers(at url: URL) -> [EjectBlocker] {

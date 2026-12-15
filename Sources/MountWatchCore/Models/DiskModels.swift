@@ -696,10 +696,233 @@ public struct SmartHealthReport: Sendable, Equatable {
     }
 }
 
+public struct DiskLiveActivity: Sendable, Equatable {
+    public let wholeDiskBSDName: String
+    public let readBytesPerSecond: Double
+    public let writeBytesPerSecond: Double
+    public let iops: Double
+    public let deltaReadErrors: UInt64
+    public let deltaWriteErrors: UInt64
+    public let deltaReadRetries: UInt64
+    public let deltaWriteRetries: UInt64
+    public let sampledAt: Date
+
+    public init(
+        wholeDiskBSDName: String,
+        readBytesPerSecond: Double,
+        writeBytesPerSecond: Double,
+        iops: Double,
+        deltaReadErrors: UInt64 = 0,
+        deltaWriteErrors: UInt64 = 0,
+        deltaReadRetries: UInt64 = 0,
+        deltaWriteRetries: UInt64 = 0,
+        sampledAt: Date = Date()
+    ) {
+        self.wholeDiskBSDName = wholeDiskBSDName
+        self.readBytesPerSecond = readBytesPerSecond
+        self.writeBytesPerSecond = writeBytesPerSecond
+        self.iops = iops
+        self.deltaReadErrors = deltaReadErrors
+        self.deltaWriteErrors = deltaWriteErrors
+        self.deltaReadRetries = deltaReadRetries
+        self.deltaWriteRetries = deltaWriteRetries
+        self.sampledAt = sampledAt
+    }
+
+    public var totalBytesPerSecond: Double {
+        readBytesPerSecond + writeBytesPerSecond
+    }
+
+    public var isActivelyTransferring: Bool {
+        totalBytesPerSecond >= 1_000_000
+    }
+
+    public var compactRateLabel: String {
+        if readBytesPerSecond >= 500_000 && writeBytesPerSecond >= 500_000 {
+            return "⇅ \(MountWatchFormatters.formatSpeed(totalBytesPerSecond))"
+        }
+        if writeBytesPerSecond > readBytesPerSecond {
+            return "↑ \(MountWatchFormatters.formatSpeed(writeBytesPerSecond))"
+        }
+        return "↓ \(MountWatchFormatters.formatSpeed(readBytesPerSecond))"
+    }
+}
+
+public struct MountedDriveErrorEvent: Sendable, Equatable {
+    public let wholeDiskBSDName: String
+    public let displayName: String
+    public let volumeKey: String
+    public let readErrors: UInt64
+    public let writeErrors: UInt64
+    public let deltaErrors: UInt64
+    public let occurredAt: Date
+
+    public init(
+        wholeDiskBSDName: String,
+        displayName: String,
+        volumeKey: String,
+        readErrors: UInt64,
+        writeErrors: UInt64,
+        deltaErrors: UInt64,
+        occurredAt: Date = Date()
+    ) {
+        self.wholeDiskBSDName = wholeDiskBSDName
+        self.displayName = displayName
+        self.volumeKey = volumeKey
+        self.readErrors = readErrors
+        self.writeErrors = writeErrors
+        self.deltaErrors = deltaErrors
+        self.occurredAt = occurredAt
+    }
+}
+
+public enum DriveReliabilityTier: Int, Comparable, Codable, Sendable {
+    case ok = 0
+    case watch = 1
+    case atRisk = 2
+
+    public static func < (lhs: DriveReliabilityTier, rhs: DriveReliabilityTier) -> Bool {
+        lhs.rawValue < rhs.rawValue
+    }
+
+    public var label: String {
+        switch self {
+        case .ok:
+            return "Healthy"
+        case .watch:
+            return "Watch"
+        case .atRisk:
+            return "At Risk"
+        }
+    }
+}
+
+public struct DriveReliabilityLedger: Codable, Sendable, Equatable, Identifiable {
+    public var id: String { volumeKey }
+    public let volumeKey: String
+    public var volumeName: String
+    public var filesystem: String?
+    public let firstSeenAt: Date
+    public var lastSeenAt: Date
+    public var dirtyMountCount: Int
+    public var unexpectedDisconnectCount: Int
+    public var failedMountCount: Int
+    public var cumulativeReadErrors: UInt64
+    public var cumulativeWriteErrors: UInt64
+    public var cumulativeRetries: UInt64
+    public var peakLinkSpeedLabel: String?
+    public var peakLinkSpeedMbps: Int?
+    public var lastSmartPassed: Bool?
+    public var lastSmartTemperatureC: Int?
+    public var lastSmartCheckedAt: Date?
+    public var lastErrorAt: Date?
+
+    public init(
+        volumeKey: String,
+        volumeName: String,
+        filesystem: String? = nil,
+        firstSeenAt: Date,
+        lastSeenAt: Date,
+        dirtyMountCount: Int = 0,
+        unexpectedDisconnectCount: Int = 0,
+        failedMountCount: Int = 0,
+        cumulativeReadErrors: UInt64 = 0,
+        cumulativeWriteErrors: UInt64 = 0,
+        cumulativeRetries: UInt64 = 0,
+        peakLinkSpeedLabel: String? = nil,
+        peakLinkSpeedMbps: Int? = nil,
+        lastSmartPassed: Bool? = nil,
+        lastSmartTemperatureC: Int? = nil,
+        lastSmartCheckedAt: Date? = nil,
+        lastErrorAt: Date? = nil
+    ) {
+        self.volumeKey = volumeKey
+        self.volumeName = volumeName
+        self.filesystem = filesystem
+        self.firstSeenAt = firstSeenAt
+        self.lastSeenAt = lastSeenAt
+        self.dirtyMountCount = dirtyMountCount
+        self.unexpectedDisconnectCount = unexpectedDisconnectCount
+        self.failedMountCount = failedMountCount
+        self.cumulativeReadErrors = cumulativeReadErrors
+        self.cumulativeWriteErrors = cumulativeWriteErrors
+        self.cumulativeRetries = cumulativeRetries
+        self.peakLinkSpeedLabel = peakLinkSpeedLabel
+        self.peakLinkSpeedMbps = peakLinkSpeedMbps
+        self.lastSmartPassed = lastSmartPassed
+        self.lastSmartTemperatureC = lastSmartTemperatureC
+        self.lastSmartCheckedAt = lastSmartCheckedAt
+        self.lastErrorAt = lastErrorAt
+    }
+
+    public var totalCumulativeErrors: UInt64 {
+        cumulativeReadErrors + cumulativeWriteErrors
+    }
+
+    public var tier: DriveReliabilityTier {
+        if totalCumulativeErrors >= 5 || lastSmartPassed == false || failedMountCount >= 2 {
+            return .atRisk
+        }
+        if totalCumulativeErrors >= 1 || dirtyMountCount >= 3 || unexpectedDisconnectCount >= 3 || cumulativeRetries >= 5 {
+            return .watch
+        }
+        return .ok
+    }
+
+    public var compactBadgeLabel: String? {
+        switch tier {
+        case .ok:
+            return nil
+        case .atRisk:
+            if lastSmartPassed == false {
+                return "SMART fail"
+            }
+            if totalCumulativeErrors > 0 {
+                return "\(totalCumulativeErrors) err"
+            }
+            return "\(failedMountCount) failed"
+        case .watch:
+            if totalCumulativeErrors > 0 {
+                return "\(totalCumulativeErrors) err"
+            }
+            if dirtyMountCount >= 3 {
+                return "\(dirtyMountCount) dirty"
+            }
+            if unexpectedDisconnectCount >= 3 {
+                return "\(unexpectedDisconnectCount) unplg"
+            }
+            return "\(cumulativeRetries) retry"
+        }
+    }
+
+    public var summaryLine: String {
+        var parts: [String] = []
+        if dirtyMountCount > 0 {
+            parts.append("\(dirtyMountCount) dirty \(dirtyMountCount == 1 ? "mount" : "mounts")")
+        }
+        if unexpectedDisconnectCount > 0 {
+            parts.append("\(unexpectedDisconnectCount) unexpected \(unexpectedDisconnectCount == 1 ? "disconnect" : "disconnects")")
+        }
+        if totalCumulativeErrors > 0 {
+            parts.append("\(totalCumulativeErrors) I/O \(totalCumulativeErrors == 1 ? "error" : "errors")")
+        } else if cumulativeRetries > 0 {
+            parts.append("\(cumulativeRetries) \(cumulativeRetries == 1 ? "retry" : "retries")")
+        }
+        if let peakLinkSpeedLabel, !peakLinkSpeedLabel.isEmpty {
+            parts.append("Peak \(peakLinkSpeedLabel)")
+        }
+        if let lastSmartPassed {
+            parts.append(lastSmartPassed ? "SMART OK" : "SMART Failed")
+        }
+        return parts.isEmpty ? "Clean behavioral history" : parts.joined(separator: " · ")
+    }
+}
+
 public enum CheckEvent: Sendable, Equatable {
     case started(ActiveCheckSession)
     case healthDegraded(ActiveCheckSession, previous: DriveHealthStatus)
     case completed(CompletedCheckRecord)
+    case mountedDriveErrorsDetected(MountedDriveErrorEvent)
 }
 
 public enum MountWatchFormatters {
@@ -746,6 +969,30 @@ public enum MountWatchFormatters {
         let digits = afterDisk.prefix { $0.isNumber }
         guard !digits.isEmpty else { return cleaned }
         return "disk" + digits
+    }
+
+    public static func parseSpeedMbps(from label: String?) -> Int? {
+        guard let label else { return nil }
+        let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !trimmed.isEmpty else { return nil }
+
+        let numberToken = trimmed
+            .components(separatedBy: CharacterSet(charactersIn: "0123456789.").inverted)
+            .first(where: { !$0.isEmpty })
+        guard let numberToken, let value = Double(numberToken), value > 0 else {
+            return nil
+        }
+
+        if trimmed.contains("gbps") {
+            return Int((value * 1000.0).rounded())
+        }
+        if trimmed.contains("mbps") {
+            return Int(value.rounded())
+        }
+        if trimmed.contains("kbps") {
+            return max(1, Int((value / 1000.0).rounded()))
+        }
+        return nil
     }
 }
 

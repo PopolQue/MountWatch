@@ -330,3 +330,184 @@ struct InlineRenameBannerView: View {
         }
     }
 }
+
+struct SafeToUnplugBannerView: View {
+    let notice: SafeToUnplugNotice
+    let onDismiss: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.caption)
+                .foregroundStyle(.green)
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(notice.title)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.primary)
+                if let subtitle = notice.subtitle, !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Spacer(minLength: 4)
+
+            Button("Dismiss") {
+                onDismiss()
+            }
+            .buttonStyle(.borderless)
+            .font(.caption2)
+        }
+        .padding(8)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(.green.opacity(0.11))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(Color.green.opacity(0.28), lineWidth: 0.5)
+        )
+    }
+}
+
+struct OpenFilesBannerView: View {
+    @Bindable var store: MountWatchStore
+    let volume: DiskVolumeInfo
+    let blockers: [EjectBlocker]
+    let isLoading: Bool
+    let onDismiss: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Label("Open Files (\(volume.bsdName))", systemImage: "doc.text.magnifyingglass")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if isLoading {
+                    ProgressView().controlSize(.mini)
+                } else {
+                    Button("Refresh") {
+                        store.inspectOpenFiles(for: volume)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                }
+                if volume.isMounted {
+                    Button("Eject") {
+                        store.eject(volume)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                }
+                Button("Dismiss", action: onDismiss)
+                    .buttonStyle(.borderless)
+                    .font(.caption2)
+            }
+
+            if !isLoading && blockers.isEmpty {
+                HStack(spacing: 5) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.caption2)
+                        .foregroundStyle(.green)
+                    Text("No open files detected — ready to eject.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                ForEach(blockers.prefix(5)) { blocker in
+                    HStack(spacing: 6) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("\(blocker.processName) (PID \(blocker.pid))")
+                                .font(.caption2.weight(.medium))
+                            if let firstPath = blocker.openPaths.first {
+                                Text(firstPath)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                        }
+                        Spacer()
+                        Button("Reveal") {
+                            store.revealBlockerApp(pid: blocker.pid)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                    }
+                }
+            }
+        }
+        .padding(6)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(.quaternary.opacity(0.35))
+        )
+    }
+}
+
+struct DriveReliabilityBannerView: View {
+    let ledger: DriveReliabilityLedger
+    let onDismiss: () -> Void
+
+    private var tierColor: Color {
+        switch ledger.tier {
+        case .ok:
+            return .green
+        case .watch:
+            return .orange
+        case .atRisk:
+            return .red
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(tierColor)
+                    .frame(width: 6, height: 6)
+                Text("Drive Health History · \(ledger.tier.label)")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(ledger.tier == .ok ? .secondary : tierColor)
+                Spacer()
+                Button("Dismiss", action: onDismiss)
+                    .buttonStyle(.borderless)
+                    .font(.caption2)
+            }
+
+            Text(
+                "\(ledger.dirtyMountCount) dirty \(ledger.dirtyMountCount == 1 ? "mount" : "mounts") · "
+                    + "\(ledger.unexpectedDisconnectCount) unexpected \(ledger.unexpectedDisconnectCount == 1 ? "disconnect" : "disconnects") · "
+                    + "\(ledger.totalCumulativeErrors) lifetime I/O \(ledger.totalCumulativeErrors == 1 ? "error" : "errors") · "
+                    + "\(ledger.cumulativeRetries) \(ledger.cumulativeRetries == 1 ? "retry" : "retries")"
+            )
+            .font(.caption2.monospacedDigit())
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+
+            HStack(spacing: 8) {
+                if let peak = ledger.peakLinkSpeedLabel, !peak.isEmpty {
+                    Text("Peak link: \(peak)")
+                }
+                if let smartPassed = ledger.lastSmartPassed {
+                    let temp = ledger.lastSmartTemperatureC.map { " (\($0)°C)" } ?? ""
+                    Text("· SMART: \(smartPassed ? "PASSED" : "FAILED")\(temp)")
+                        .foregroundStyle(smartPassed ? Color.green : Color.red)
+                }
+                Spacer()
+                Text("Last seen \(PopoverDateFormatting.relative(ledger.lastSeenAt))")
+                    .foregroundStyle(.tertiary)
+            }
+            .font(.caption2.monospacedDigit())
+            .foregroundStyle(.secondary)
+        }
+        .padding(6)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(tierColor.opacity(ledger.tier == .ok ? 0.06 : 0.09))
+        )
+    }
+}

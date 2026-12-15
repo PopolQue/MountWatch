@@ -4,6 +4,71 @@ import MountWatchCore
 import Observation
 import UniformTypeIdentifiers
 
+struct SafeToUnplugNotice: Equatable, Sendable {
+    let id: UUID
+    let title: String
+    let subtitle: String?
+
+    init(id: UUID = UUID(), title: String, subtitle: String? = nil) {
+        self.id = id
+        self.title = title
+        self.subtitle = subtitle
+    }
+}
+
+private final class SleepGuardRuntimeState: @unchecked Sendable {
+    private let lock = NSLock()
+    var externalVolumes: [DiskVolumeInfo] = []
+    var settings: MountWatchSettings = .defaultValue
+    var pendingWakeVolumeKeys: Set<String> = []
+    var lastSleepFailedNames: [String] = []
+
+    func updateSnapshot(externalVolumes: [DiskVolumeInfo], settings: MountWatchSettings) {
+        lock.withLock {
+            self.externalVolumes = externalVolumes
+            self.settings = settings
+        }
+    }
+
+    func updateSettings(_ settings: MountWatchSettings) {
+        lock.withLock {
+            self.settings = settings
+        }
+    }
+
+    func snapshot() -> (externalVolumes: [DiskVolumeInfo], settings: MountWatchSettings) {
+        lock.withLock {
+            (externalVolumes, settings)
+        }
+    }
+
+    func recordSleepResults(unmountedKeys: Set<String>, failedNames: [String]) {
+        lock.withLock {
+            pendingWakeVolumeKeys.formUnion(unmountedKeys)
+            lastSleepFailedNames = failedNames
+        }
+    }
+
+    func recordSleepCandidateOutcome(succeeded: Bool, volumeKeys: [String], displayNames: [String]) {
+        lock.withLock {
+            if succeeded {
+                pendingWakeVolumeKeys.formUnion(volumeKeys)
+            } else {
+                lastSleepFailedNames.append(contentsOf: displayNames)
+            }
+        }
+    }
+
+    func consumeWakePayload() -> (unmountedKeys: Set<String>, failedNames: [String]) {
+        lock.withLock {
+            let result = (pendingWakeVolumeKeys, lastSleepFailedNames)
+            pendingWakeVolumeKeys.removeAll()
+            lastSleepFailedNames.removeAll()
+            return result
+        }
+    }
+}
+
 @MainActor
 @Observable
 final class MountWatchStore {
@@ -20,7 +85,9 @@ final class MountWatchStore {
     var externalVolumes: [DiskVolumeInfo] = []
     var externalDiskStats: [String: IOBlockStorageStats] = [:]
     var externalDiskLinks: [String: DiskLinkInfo] = [:]
+    var externalDiskActivity: [String: DiskLiveActivity] = [:]
     var volumeBaselines: [String: VolumeCheckBaseline] = [:]
+    var driveLedgers: [String: DriveReliabilityLedger] = [:]
     var hubReports: [USBHubReport] = []
     var recentHistory: [CompletedCheckRecord] = []
     var isSleepPrevented: Bool = false
@@ -28,12 +95,24 @@ final class MountWatchStore {
     var logsByDisk: [String: [SystemLogEntry]] = [:]
     var loadingLogsForDisk: Set<String> = []
     var ejectingVolumeIDs: Set<String> = []
+    var ejectingHubIDs: Set<String> = []
+    var isEjectingAll: Bool = false
+    var safeToUnplugBanner: SafeToUnplugNotice?
     var ejectBlockersByVolume: [String: (message: String, blockers: [EjectBlocker], isUnmountOnly: Bool)] = [:]
+    var inspectingOpenFilesVolumeIDs: Set<String> = []
+    var openFilesByVolume: [String: [EjectBlocker]] = [:]
     var mountingVolumeIDs: Set<String> = []
     var mountingReadOnlyIDs: Set<String> = []
     var readOnlyMountMessageByVolume: [String: String] = [:]
     var smartResultsByDisk: [String: SmartCtlResult] = [:]
     var loadingSmartForDisk: Set<String> = []
+    var isPopoverOpen: Bool = false {
+        didSet {
+            if isPopoverOpen && !oldValue {
+                refreshNow()
+            }
+        }
+    }
 
     var settings: MountWatchSettings {
         didSet {
@@ -51,6 +130,7 @@ final class MountWatchStore {
             if !oldValue.notifications.enabled && clean.notifications.enabled {
                 notificationService.requestAuthorizationInContext()
             }
+            sleepGuardState.updateSettings(clean)
             sleepTask?.cancel()
             refreshNow()
         }
@@ -88,10 +168,14 @@ final class MountWatchStore {
     private let coordinatorQueue = DispatchQueue(label: "io.github.popolque.MountWatch.coordinator", qos: .utility)
     private let notificationService = NotificationService()
     private let loginItemService = LoginItemService()
+    private let sleepGuardMonitor = SystemSleepGuardMonitor()
+    private let sleepGuardState = SleepGuardRuntimeState()
 
     private var loopTask: Task<Void, Never>?
     private var sleepTask: Task<Void, Never>?
     private var copiedClearTask: Task<Void, Never>?
+    private var safeToUnplugClearTask: Task<Void, Never>?
+    private var wakeRemountTask: Task<Void, Never>?
     private var unmountObserver: NSObjectProtocol?
     private var wakeObserver: NSObjectProtocol?
     private var testFeedbackClearTask: Task<Void, Never>?
@@ -115,6 +199,8 @@ final class MountWatchStore {
         self.historyStore.setMaxRecords(initialSettings.historyRetentionLimit)
         self.recentHistory = historyStore.loadRecords()
         self.volumeBaselines = historyStore.loadBaselines()
+        self.driveLedgers = historyStore.loadDriveLedgers()
+        self.sleepGuardState.updateSettings(initialSettings)
         self.launchAtLogin = loginItemService.isEnabled
         self.loginItemNote = loginItemService.statusMessage
     }
@@ -223,13 +309,64 @@ final class MountWatchStore {
                 MountWatchLog.app.info("System woke from sleep; refreshing disk state")
                 self?.sleepTask?.cancel()
                 self?.refreshNow()
+                self?.scheduleSleepGuardWakeRecovery(delaySeconds: 1.5)
             }
         }
+
+        let sleepState = sleepGuardState
+        let coordinatorRef = coordinator
+        sleepGuardMonitor.start(
+            onWillSleep: {
+                let snapshot = sleepState.snapshot()
+                guard snapshot.settings.sleepGuardMode != .off else { return }
+                let activeProcesses = SystemProcessScanner().scanFsckProcesses()
+                let plan = SleepGuardPlanner.planSleepUnmounts(
+                    externalVolumes: snapshot.externalVolumes,
+                    activeProcesses: activeProcesses,
+                    settings: snapshot.settings
+                )
+                guard !plan.candidates.isEmpty else { return }
+
+                for candidate in plan.candidates {
+                    for bsd in candidate.volumeBSDNames {
+                        coordinatorRef.markExpectedUnmount(bsdName: bsd, volumePath: nil)
+                    }
+                    for path in candidate.volumePaths {
+                        coordinatorRef.markExpectedUnmount(bsdName: nil, volumePath: path)
+                    }
+                }
+
+                let group = DispatchGroup()
+                let unmountQueue = DispatchQueue.global(qos: .userInitiated)
+
+                for candidate in plan.candidates {
+                    group.enter()
+                    unmountQueue.async {
+                        let ok = DiskActionService.unmountWholeDiskSync(bsdName: candidate.wholeDiskBSDName, timeoutSeconds: 6.0)
+                        sleepState.recordSleepCandidateOutcome(
+                            succeeded: ok,
+                            volumeKeys: candidate.volumeKeys,
+                            displayNames: candidate.displayNames
+                        )
+                        group.leave()
+                    }
+                }
+                group.wait()
+            },
+            onWillNotSleep: { [weak self] in
+                Task { @MainActor [weak self] in
+                    self?.scheduleSleepGuardWakeRecovery(delaySeconds: 0.35)
+                }
+            }
+        )
 
         loopTask = Task { [weak self] in
             guard let self else { return }
             while !Task.isCancelled {
-                let interval = await self.performTick()
+                let baseInterval = await self.performTick()
+                let interval = (self.isPopoverOpen && !self.externalVolumes.isEmpty)
+                    ? min(baseInterval, 1.5)
+                    : baseInterval
                 let sleeper = Task<Void, Never> {
                     _ = try? await Task.sleep(for: .seconds(interval))
                 }
@@ -245,6 +382,11 @@ final class MountWatchStore {
         loopTask = nil
         sleepTask?.cancel()
         sleepTask = nil
+        wakeRemountTask?.cancel()
+        wakeRemountTask = nil
+        safeToUnplugClearTask?.cancel()
+        safeToUnplugClearTask = nil
+        sleepGuardMonitor.stop()
         if let unmountObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(unmountObserver)
             self.unmountObserver = nil
@@ -366,6 +508,172 @@ final class MountWatchStore {
         ejectBlockersByVolume.removeValue(forKey: bsdName)
     }
 
+    func dismissSafeToUnplugBanner() {
+        safeToUnplugClearTask?.cancel()
+        safeToUnplugBanner = nil
+    }
+
+    func ejectHub(_ report: USBHubReport) {
+        guard !ejectingHubIDs.contains(report.id), !isEjectingAll else { return }
+        let wholeDisks = Set(report.attachedWholeDiskBSDNames.map { MountWatchFormatters.extractWholeDiskBSDName(from: $0) })
+        let targetVolumes = mountedExternalVolumes.filter {
+            wholeDisks.contains(MountWatchFormatters.extractWholeDiskBSDName(from: $0.wholeDiskBSDName))
+        }
+        guard !targetVolumes.isEmpty else { return }
+        let label = displayName(for: report)
+        ejectBatch(volumes: targetVolumes, hubID: report.id, label: label)
+    }
+
+    func ejectAllExternalDrives() {
+        guard !isEjectingAll else { return }
+        let targetVolumes = mountedExternalVolumes
+        guard !targetVolumes.isEmpty else { return }
+        ejectBatch(volumes: targetVolumes, hubID: nil, label: "All External Drives")
+    }
+
+    private func ejectBatch(volumes: [DiskVolumeInfo], hubID: String?, label: String) {
+        if let hubID {
+            ejectingHubIDs.insert(hubID)
+        } else {
+            isEjectingAll = true
+        }
+        safeToUnplugBanner = nil
+
+        let groupedByDisk = Dictionary(grouping: volumes) {
+            MountWatchFormatters.extractWholeDiskBSDName(from: $0.wholeDiskBSDName)
+        }
+        for vol in volumes {
+            ejectingVolumeIDs.insert(vol.bsdName)
+            ejectBlockersByVolume.removeValue(forKey: vol.bsdName)
+            readOnlyMountMessageByVolume.removeValue(forKey: vol.bsdName)
+        }
+
+        Task { [weak self] in
+            guard let self else { return }
+            let liveProcesses = await Task.detached(priority: .userInitiated) {
+                SystemProcessScanner().scanFsckProcesses()
+            }.value
+
+            var skippedForFsck = false
+            var eligibleDisks: [(wholeDisk: String, volumes: [DiskVolumeInfo])] = []
+
+            for wholeDisk in groupedByDisk.keys.sorted() {
+                let diskVolumes = groupedByDisk[wholeDisk] ?? []
+                let blockedByFsck = diskVolumes.contains { vol in
+                    MountSafetyGuard.blockingFsckProcess(
+                        forPartitionBSDName: vol.bsdName,
+                        wholeDiskBSDName: wholeDisk,
+                        activeProcesses: liveProcesses
+                    ) != nil
+                }
+                if blockedByFsck {
+                    skippedForFsck = true
+                    for vol in diskVolumes {
+                        self.ejectingVolumeIDs.remove(vol.bsdName)
+                        self.ejectBlockersByVolume[vol.bsdName] = (
+                            "Skipped: active fsck repair in progress on /dev/\(wholeDisk).",
+                            [],
+                            false
+                        )
+                    }
+                    continue
+                }
+                for vol in diskVolumes {
+                    self.coordinator.markExpectedUnmount(bsdName: vol.bsdName, volumePath: vol.volumePath)
+                }
+                eligibleDisks.append((wholeDisk, diskVolumes))
+            }
+
+            let results: [(wholeDisk: String, volumes: [DiskVolumeInfo], result: EjectResult)] = await withTaskGroup(
+                of: (String, [DiskVolumeInfo], EjectResult).self
+            ) { group in
+                for item in eligibleDisks {
+                    group.addTask { [diskActions = self.diskActions] in
+                        if item.volumes.count == 1, let url = item.volumes[0].volumePath {
+                            let res = await diskActions.ejectVolume(at: url)
+                            return (item.wholeDisk, item.volumes, res)
+                        } else {
+                            let urls = item.volumes.compactMap(\.volumePath)
+                            let res = await diskActions.ejectWholeDisk(bsdName: item.wholeDisk, mountedVolumeURLs: urls)
+                            return (item.wholeDisk, item.volumes, res)
+                        }
+                    }
+                }
+                var collected: [(String, [DiskVolumeInfo], EjectResult)] = []
+                for await entry in group {
+                    collected.append(entry)
+                }
+                return collected
+            }
+
+            var anyFailed = false
+            var ejectedDiskCount = 0
+
+            for (_, diskVolumes, result) in results {
+                for vol in diskVolumes {
+                    self.ejectingVolumeIDs.remove(vol.bsdName)
+                }
+                switch result {
+                case .ejected:
+                    ejectedDiskCount += 1
+                    for vol in diskVolumes {
+                        self.openFilesByVolume.removeValue(forKey: vol.bsdName)
+                    }
+                case .blocked(let message, let blockers):
+                    anyFailed = true
+                    if let firstVol = diskVolumes.first {
+                        self.ejectBlockersByVolume[firstVol.bsdName] = (message, blockers, false)
+                    }
+                }
+            }
+
+            if let hubID {
+                self.ejectingHubIDs.remove(hubID)
+            } else {
+                self.isEjectingAll = false
+            }
+
+            if !anyFailed && !skippedForFsck && ejectedDiskCount > 0 {
+                let title = hubID != nil
+                    ? "Safe to unplug \(label)"
+                    : "All external drives safely ejected"
+                let subtitle = "\(ejectedDiskCount) \(ejectedDiskCount == 1 ? "drive" : "drives") ejected cleanly"
+                self.showSafeToUnplugBanner(SafeToUnplugNotice(title: title, subtitle: subtitle))
+            }
+
+            self.refreshNow()
+        }
+    }
+
+    private func showSafeToUnplugBanner(_ notice: SafeToUnplugNotice) {
+        safeToUnplugBanner = notice
+        safeToUnplugClearTask?.cancel()
+        safeToUnplugClearTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(8))
+            guard !Task.isCancelled else { return }
+            if self?.safeToUnplugBanner?.id == notice.id {
+                self?.safeToUnplugBanner = nil
+            }
+        }
+    }
+
+    func inspectOpenFiles(for volume: DiskVolumeInfo) {
+        guard let url = volume.volumePath else { return }
+        guard !inspectingOpenFilesVolumeIDs.contains(volume.bsdName) else { return }
+        inspectingOpenFilesVolumeIDs.insert(volume.bsdName)
+
+        Task { [weak self] in
+            guard let self else { return }
+            let blockers = await self.diskActions.inspectOpenFiles(at: url)
+            self.inspectingOpenFilesVolumeIDs.remove(volume.bsdName)
+            self.openFilesByVolume[volume.bsdName] = blockers
+        }
+    }
+
+    func dismissOpenFiles(for bsdName: String) {
+        openFilesByVolume.removeValue(forKey: bsdName)
+    }
+
     func revealBlockerApp(pid: Int32) {
         diskActions.revealProcess(pid: pid)
     }
@@ -472,6 +780,25 @@ final class MountWatchStore {
             )
             self.loadingSmartForDisk.remove(wholeDiskBSDName)
             self.smartResultsByDisk[wholeDiskBSDName] = result
+            if case .report(let report) = result {
+                let normalized = MountWatchFormatters.extractWholeDiskBSDName(from: wholeDiskBSDName)
+                let matchingVolumes = self.externalVolumes.filter {
+                    MountWatchFormatters.extractWholeDiskBSDName(from: $0.wholeDiskBSDName) == normalized && !$0.isWholeDisk
+                }
+                let targetVolume = matchingVolumes.first ?? self.externalVolumes.first {
+                    MountWatchFormatters.extractWholeDiskBSDName(from: $0.wholeDiskBSDName) == normalized
+                }
+                let key = CheckHistoryKeys.volumeKey(for: targetVolume, fallbackBSDName: normalized)
+                let name = targetVolume?.displayName ?? report.modelName ?? normalized
+                self.historyStore.recordSmartSnapshot(
+                    volumeKey: key,
+                    volumeName: name,
+                    passed: report.passed,
+                    temperatureCelsius: report.temperatureCelsius,
+                    at: Date()
+                )
+                self.driveLedgers = self.historyStore.loadDriveLedgers()
+            }
         }
     }
 
@@ -482,6 +809,47 @@ final class MountWatchStore {
     func baseline(for volume: DiskVolumeInfo) -> VolumeCheckBaseline? {
         let key = CheckHistoryKeys.volumeKey(for: volume, fallbackBSDName: volume.bsdName)
         return volumeBaselines[key]
+    }
+
+    func ledger(for volume: DiskVolumeInfo) -> DriveReliabilityLedger? {
+        let key = CheckHistoryKeys.volumeKey(for: volume, fallbackBSDName: volume.bsdName)
+        return driveLedgers[key]
+    }
+
+    func removeDriveLedger(forVolumeKey key: String) {
+        historyStore.removeDriveLedger(forVolumeKey: key)
+        driveLedgers = historyStore.loadDriveLedgers()
+    }
+
+    func clearAllDriveLedgers() {
+        historyStore.clearDriveLedgers()
+        driveLedgers = [:]
+    }
+
+    func isSleepGuardEnabled(forVolumeKey key: String) -> Bool {
+        settings.shouldUnmountOnSleep(volumeKey: key)
+    }
+
+    func toggleSleepGuard(forVolumeKey key: String) {
+        switch settings.sleepGuardMode {
+        case .off:
+            settings.sleepGuardMode = .selectedDrives
+            if !settings.sleepGuardVolumeKeys.contains(key) {
+                settings.sleepGuardVolumeKeys.append(key)
+            }
+        case .selectedDrives:
+            if settings.sleepGuardVolumeKeys.contains(key) {
+                settings.sleepGuardVolumeKeys.removeAll { $0 == key }
+            } else {
+                settings.sleepGuardVolumeKeys.append(key)
+            }
+        case .allExternal:
+            if settings.sleepGuardExcludedVolumeKeys.contains(key) {
+                settings.sleepGuardExcludedVolumeKeys.removeAll { $0 == key }
+            } else {
+                settings.sleepGuardExcludedVolumeKeys.append(key)
+            }
+        }
     }
 
     var isNotificationsAvailable: Bool {
@@ -584,7 +952,9 @@ final class MountWatchStore {
 
     func clearAllBaselines() {
         historyStore.clearBaselines()
+        historyStore.clearDriveLedgers()
         volumeBaselines = [:]
+        driveLedgers = [:]
         refreshNow()
     }
 
@@ -717,8 +1087,11 @@ final class MountWatchStore {
             externalVolumes = realTick.externalVolumes
             externalDiskStats = realTick.externalDiskStats
             externalDiskLinks = realTick.externalDiskLinks
+            externalDiskActivity = realTick.externalDiskActivity
             volumeBaselines = realTick.volumeBaselines
+            driveLedgers = realTick.driveLedgers
             hubReports = realTick.hubReports
+            sleepGuardState.updateSnapshot(externalVolumes: realTick.externalVolumes, settings: settings)
 
             if !realTick.discoveredUSB3DriveKeys.isEmpty {
                 let existing = Set(settings.knownUSB3DriveKeys)
@@ -754,6 +1127,40 @@ final class MountWatchStore {
         } while pendingRefresh && !Task.isCancelled
 
         return lastInterval
+    }
+
+    private func scheduleSleepGuardWakeRecovery(delaySeconds: TimeInterval) {
+        wakeRemountTask?.cancel()
+        wakeRemountTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delaySeconds))
+            guard !Task.isCancelled, let self else { return }
+
+            let payload = self.sleepGuardState.consumeWakePayload()
+            if !payload.failedNames.isEmpty {
+                self.notificationService.notifySleepGuardFailure(
+                    failedNames: payload.failedNames,
+                    preferences: self.settings.notifications
+                )
+            }
+
+            guard self.settings.sleepGuardAutoRemountOnWake, !payload.unmountedKeys.isEmpty else {
+                return
+            }
+
+            _ = await self.performTick()
+            let liveProcesses = await Task.detached(priority: .userInitiated) {
+                SystemProcessScanner().scanFsckProcesses()
+            }.value
+            let toRemount = SleepGuardPlanner.planWakeRemounts(
+                previouslyUnmountedKeys: payload.unmountedKeys,
+                currentExternalVolumes: self.externalVolumes,
+                activeProcesses: liveProcesses
+            )
+            for volume in toRemount {
+                MountWatchLog.actions.info("Sleep-Guard auto-remounting \(volume.displayName, privacy: .public) (/dev/\(volume.bsdName, privacy: .public))")
+                self.mount(volume)
+            }
+        }
     }
 
     private static func loadSettings() -> MountWatchSettings {

@@ -165,6 +165,12 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
                 content.title = "\(record.volumeName) Disconnected Unexpectedly"
                 content.body = "Reconnecting this \(record.filesystem) drive will likely trigger a background fsck check."
             }
+
+        case .mountedDriveErrorsDetected(let event):
+            guard preferences.onHealthWarning else { return }
+            identifier = "mountwatch-ioerr-\(event.wholeDiskBSDName)"
+            content.title = "Hardware I/O Errors: \(event.displayName)"
+            content.body = "\(event.readErrors) read / \(event.writeErrors) write errors on /dev/\(event.wholeDiskBSDName). Back up data and check cable or enclosure."
         }
 
         let request = UNNotificationRequest(
@@ -178,6 +184,30 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
                 try await center.add(request)
             } catch {
                 MountWatchLog.notifications.error("Failed delivering notification \(identifier, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            }
+        }
+    }
+
+    func notifySleepGuardFailure(failedNames: [String], preferences: NotificationPreferences) {
+        guard !failedNames.isEmpty, preferences.enabled, preferences.onHealthWarning, let center else { return }
+
+        let content = UNMutableNotificationContent()
+        content.title = "Sleep-Guard Could Not Unmount"
+        let list = failedNames.joined(separator: ", ")
+        content.body = "Busy before sleep: \(list). Close open files or eject manually before unplugging."
+        content.sound = preferences.playSound ? .default : nil
+
+        let request = UNNotificationRequest(
+            identifier: "mountwatch-sleepguard-failed",
+            content: content,
+            trigger: nil
+        )
+        Task { [weak self] in
+            guard let self, await self.requestAuthorizationIfNeeded() else { return }
+            do {
+                try await center.add(request)
+            } catch {
+                MountWatchLog.notifications.error("Failed delivering Sleep-Guard notification: \(error.localizedDescription, privacy: .public)")
             }
         }
     }

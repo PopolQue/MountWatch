@@ -11,6 +11,7 @@ struct StorageTopologyTreeView: View {
     @State private var expandedSubHubIDs: Set<String> = []
     @State private var collapsedSubHubIDs: Set<String> = []
     @State private var expandedHubFindingIDs: Set<String> = []
+    @State private var expandedLedgerVolumeKeys: Set<String> = []
     @State private var pulsePhase = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -210,56 +211,85 @@ struct StorageTopologyTreeView: View {
             let badgeColor = severityColor(for: report.overallSeverity)
             let resolvedHubName = store.displayName(for: report)
             let hubAlias = store.customAlias(for: report)
+            let mountedOnHub = mountedVolumes(onHub: report)
+            let isEjectingHub = store.ejectingHubIDs.contains(report.id)
 
-            Button {
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
-                    if showFindings {
-                        expandedHubFindingIDs.remove(report.id)
-                    } else {
-                        expandedHubFindingIDs.insert(report.id)
+            HStack(spacing: 4) {
+                Button {
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+                        if showFindings {
+                            expandedHubFindingIDs.remove(report.id)
+                        } else {
+                            expandedHubFindingIDs.insert(report.id)
+                        }
                     }
+                } label: {
+                    HStack(spacing: 5) {
+                        Text(resolvedHubName)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+
+                        Text("[\(powerTag(for: report.powerMode))]")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+
+                        Spacer(minLength: 4)
+
+                        if report.hasOptimizationHint {
+                            Text("Optimize")
+                                .font(.caption2.weight(.medium))
+                                .foregroundStyle(Color.cyan)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(Capsule().fill(Color.cyan.opacity(0.15)))
+                        }
+
+                        if report.overallSeverity != .ok {
+                            Text(report.statusBadgeLabel)
+                                .font(.caption2.weight(.medium))
+                                .foregroundStyle(badgeColor)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(Capsule().fill(badgeColor.opacity(0.14)))
+                        }
+
+                        Image(systemName: showFindings ? "chevron.down" : "chevron.right")
+                            .font(.system(size: 8, weight: .semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .contentShape(Rectangle())
                 }
-            } label: {
-                HStack(spacing: 5) {
-                    Text(resolvedHubName)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
+                .buttonStyle(TactileButtonStyle())
+                .help(hubAlias != nil ? "OEM hardware: \(report.displayName)" : report.displayName)
 
-                    Text("[\(powerTag(for: report.powerMode))]")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-
-                    Spacer(minLength: 4)
-
-                    if report.hasOptimizationHint {
-                        Text("Optimize")
-                            .font(.caption2.weight(.medium))
-                            .foregroundStyle(Color.cyan)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(Capsule().fill(Color.cyan.opacity(0.15)))
+                if mountedOnHub.count >= 2 {
+                    Button {
+                        store.ejectHub(report)
+                    } label: {
+                        if isEjectingHub {
+                            ProgressView().controlSize(.mini)
+                        } else {
+                            Image(systemName: "eject.fill")
+                                .font(.system(size: 9))
+                        }
                     }
-
-                    if report.overallSeverity != .ok {
-                        Text(report.statusBadgeLabel)
-                            .font(.caption2.weight(.medium))
-                            .foregroundStyle(badgeColor)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(Capsule().fill(badgeColor.opacity(0.14)))
-                    }
-
-                    Image(systemName: showFindings ? "chevron.down" : "chevron.right")
-                        .font(.system(size: 8, weight: .semibold))
-                        .foregroundStyle(.tertiary)
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                    .disabled(isEjectingHub || store.isEjectingAll)
+                    .help("Safely eject all \(mountedOnHub.count) drives on \(resolvedHubName)")
+                    .accessibilityLabel("Eject all drives on \(resolvedHubName)")
                 }
-                .contentShape(Rectangle())
             }
-            .buttonStyle(TactileButtonStyle())
-            .help(hubAlias != nil ? "OEM hardware: \(report.displayName)" : report.displayName)
             .contextMenu {
+                if !mountedOnHub.isEmpty {
+                    Button("Eject All on Hub (\(mountedOnHub.count))") {
+                        store.ejectHub(report)
+                    }
+                    .disabled(isEjectingHub || store.isEjectingAll)
+                    Divider()
+                }
                 Button("Rename Hub…") {
                     onRequestRename(
                         RenameTarget(
@@ -449,6 +479,13 @@ struct StorageTopologyTreeView: View {
                             .font(.caption2.weight(.medium))
                     }
                     .foregroundStyle(Color.accentColor)
+                } else if let activity = store.externalDiskActivity[wholeDiskBSDName], activity.isActivelyTransferring {
+                    Text(activity.compactRateLabel)
+                        .font(.caption2.monospacedDigit().weight(.medium))
+                        .foregroundStyle(Color.cyan)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(Color.cyan.opacity(0.12)))
                 } else if isDegradedUSB2, let speedLabel {
                     Text(speedLabel)
                         .font(.caption2.weight(.medium))
@@ -460,6 +497,25 @@ struct StorageTopologyTreeView: View {
                     Text("eject safely")
                         .font(.caption2)
                         .foregroundStyle(.orange)
+                }
+
+                if let vol = singleVolume,
+                   let ledger = store.ledger(for: vol),
+                   let badge = ledger.compactBadgeLabel {
+                    let volKey = store.driveAliasKey(for: vol)
+                    let badgeColor: Color = ledger.tier == .atRisk ? .red : .orange
+                    Button {
+                        toggleLedgerDrawer(forVolumeKey: volKey)
+                    } label: {
+                        Text(badge)
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(badgeColor)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(Capsule().fill(badgeColor.opacity(0.13)))
+                    }
+                    .buttonStyle(.plain)
+                    .help(ledger.summaryLine)
                 }
             }
 
@@ -529,6 +585,27 @@ struct StorageTopologyTreeView: View {
                 )
             }
 
+            if let vol = singleVolume,
+               store.openFilesByVolume[vol.bsdName] != nil || store.inspectingOpenFilesVolumeIDs.contains(vol.bsdName) {
+                OpenFilesBannerView(
+                    store: store,
+                    volume: vol,
+                    blockers: store.openFilesByVolume[vol.bsdName] ?? [],
+                    isLoading: store.inspectingOpenFilesVolumeIDs.contains(vol.bsdName),
+                    onDismiss: { store.dismissOpenFiles(for: vol.bsdName) }
+                )
+            }
+
+            if let vol = singleVolume {
+                let volKey = store.driveAliasKey(for: vol)
+                if expandedLedgerVolumeKeys.contains(volKey), let ledger = store.ledger(for: vol) {
+                    DriveReliabilityBannerView(
+                        ledger: ledger,
+                        onDismiss: { toggleLedgerDrawer(forVolumeKey: volKey) }
+                    )
+                }
+            }
+
             if let smartResult {
                 SmartResultBannerView(
                     store: store,
@@ -564,6 +641,9 @@ struct StorageTopologyTreeView: View {
                     Button("Eject Safely") {
                         store.eject(vol)
                     }
+                    Button("Inspect Open Files…") {
+                        store.inspectOpenFiles(for: vol)
+                    }
                     Divider()
                 } else if vol.isExternalUnmountedPartition {
                     Button("Mount") {
@@ -576,6 +656,13 @@ struct StorageTopologyTreeView: View {
                     .disabled(blockingFsck != nil)
                     Divider()
                 }
+                Button("Drive Health History") {
+                    toggleLedgerDrawer(forVolumeKey: volKey)
+                }
+                Button(store.isSleepGuardEnabled(forVolumeKey: volKey) ? "✓ Unmount on Sleep" : "Unmount on Sleep") {
+                    store.toggleSleepGuard(forVolumeKey: volKey)
+                }
+                Divider()
                 Button("Rename Drive…") {
                     onRequestRename(
                         RenameTarget(
@@ -780,6 +867,20 @@ struct StorageTopologyTreeView: View {
                     Text(activeSession != nil ? "· fsck" : "· unmounted")
                         .font(.caption2)
                         .foregroundStyle(activeSession != nil ? Color.accentColor : .orange)
+                } else if let ledger = store.ledger(for: volume), let badge = ledger.compactBadgeLabel {
+                    let badgeColor: Color = ledger.tier == .atRisk ? .red : .orange
+                    Button {
+                        toggleLedgerDrawer(forVolumeKey: volKey)
+                    } label: {
+                        Text(badge)
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(badgeColor)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(Capsule().fill(badgeColor.opacity(0.13)))
+                    }
+                    .buttonStyle(.plain)
+                    .help(ledger.summaryLine)
                 }
 
                 Spacer(minLength: 4)
@@ -859,6 +960,23 @@ struct StorageTopologyTreeView: View {
                     isUnmountOnly: blockerInfo.isUnmountOnly
                 )
             }
+
+            if store.openFilesByVolume[volume.bsdName] != nil || store.inspectingOpenFilesVolumeIDs.contains(volume.bsdName) {
+                OpenFilesBannerView(
+                    store: store,
+                    volume: volume,
+                    blockers: store.openFilesByVolume[volume.bsdName] ?? [],
+                    isLoading: store.inspectingOpenFilesVolumeIDs.contains(volume.bsdName),
+                    onDismiss: { store.dismissOpenFiles(for: volume.bsdName) }
+                )
+            }
+
+            if expandedLedgerVolumeKeys.contains(volKey), let ledger = store.ledger(for: volume) {
+                DriveReliabilityBannerView(
+                    ledger: ledger,
+                    onDismiss: { toggleLedgerDrawer(forVolumeKey: volKey) }
+                )
+            }
         }
         .contextMenu {
             if volume.isMounted {
@@ -867,6 +985,9 @@ struct StorageTopologyTreeView: View {
                 }
                 Button("Eject Safely") {
                     store.eject(volume)
+                }
+                Button("Inspect Open Files…") {
+                    store.inspectOpenFiles(for: volume)
                 }
                 Divider()
             } else if volume.isExternalUnmountedPartition {
@@ -880,6 +1001,13 @@ struct StorageTopologyTreeView: View {
                 .disabled(blockingFsck != nil)
                 Divider()
             }
+            Button("Drive Health History") {
+                toggleLedgerDrawer(forVolumeKey: volKey)
+            }
+            Button(store.isSleepGuardEnabled(forVolumeKey: volKey) ? "✓ Unmount on Sleep" : "Unmount on Sleep") {
+                store.toggleSleepGuard(forVolumeKey: volKey)
+            }
+            Divider()
             Button("Rename Drive…") {
                 onRequestRename(
                     RenameTarget(
@@ -914,6 +1042,17 @@ struct StorageTopologyTreeView: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
+                let mountedOnHub = mountedVolumes(onHub: report)
+                if !mountedOnHub.isEmpty {
+                    let isEjectingHub = store.ejectingHubIDs.contains(report.id)
+                    Button {
+                        store.ejectHub(report)
+                    } label: {
+                        Label(isEjectingHub ? "Ejecting…" : "Eject Hub", systemImage: "eject.fill")
+                    }
+                    .buttonStyle(TactileButtonStyle())
+                    .disabled(isEjectingHub || store.isEjectingAll)
+                }
                 let copyID = "hub-\(report.id)"
                 Button {
                     store.copyHubReport(report)
@@ -945,6 +1084,23 @@ struct StorageTopologyTreeView: View {
             RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .fill(Color.primary.opacity(0.03))
         )
+    }
+
+    private func mountedVolumes(onHub report: USBHubReport) -> [DiskVolumeInfo] {
+        let wholeDisks = Set(report.attachedWholeDiskBSDNames.map { MountWatchFormatters.extractWholeDiskBSDName(from: $0) })
+        return store.mountedExternalVolumes.filter {
+            wholeDisks.contains(MountWatchFormatters.extractWholeDiskBSDName(from: $0.wholeDiskBSDName))
+        }
+    }
+
+    private func toggleLedgerDrawer(forVolumeKey key: String) {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+            if expandedLedgerVolumeKeys.contains(key) {
+                expandedLedgerVolumeKeys.remove(key)
+            } else {
+                expandedLedgerVolumeKeys.insert(key)
+            }
+        }
     }
 
     private func powerTag(for mode: USBHubPowerMode) -> String {

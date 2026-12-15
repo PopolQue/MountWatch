@@ -178,6 +178,21 @@ struct SettingsWindowView: View {
             }
 
             Section {
+                Picker("On Mac Sleep", selection: $store.settings.sleepGuardMode) {
+                    ForEach(SleepGuardMode.allCases) { mode in
+                        Text(mode.displayLabel).tag(mode)
+                    }
+                }
+
+                Toggle("Auto-remount still-connected drives on wake", isOn: $store.settings.sleepGuardAutoRemountOnWake)
+                    .disabled(store.settings.sleepGuardMode == .off)
+            } header: {
+                Text("Sleep-Guard")
+            } footer: {
+                Text("Cleanly unmounts eligible external drives before macOS sleeps (skipping any active fsck repairs) so unplugging while asleep never causes improper-eject corruption.")
+            }
+
+            Section {
                 HStack(spacing: 10) {
                     Image(nsImage: NSApp.applicationIconImage)
                         .resizable()
@@ -446,28 +461,54 @@ struct SettingsWindowView: View {
                 Text("macOS hidden system mounts and CoreSimulator runtime images are always excluded.")
             }
 
-            Section("Learned ETA Baselines") {
-                let baselines = store.volumeBaselines.values.sorted {
-                    $0.volumeName.localizedCaseInsensitiveCompare($1.volumeName) == .orderedAscending
+            Section("Drive Reliability & Baselines") {
+                let allKeys = Array(Set(store.volumeBaselines.keys).union(store.driveLedgers.keys)).sorted { lhs, rhs in
+                    let leftName = store.driveLedgers[lhs]?.volumeName ?? store.volumeBaselines[lhs]?.volumeName ?? lhs
+                    let rightName = store.driveLedgers[rhs]?.volumeName ?? store.volumeBaselines[rhs]?.volumeName ?? rhs
+                    return leftName.localizedCaseInsensitiveCompare(rightName) == .orderedAscending
                 }
 
-                if baselines.isEmpty {
-                    Text("No learned drive baselines yet. Baselines are recorded automatically when a checked drive mounts.")
+                if allKeys.isEmpty {
+                    Text("No drive reliability data or learned baselines yet. MountWatch records behavioral metrics automatically as external drives connect and mount.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else {
-                    ForEach(baselines, id: \.volumeKey) { baseline in
-                        HStack {
+                    ForEach(allKeys, id: \.self) { key in
+                        let ledger = store.driveLedgers[key]
+                        let baseline = store.volumeBaselines[key]
+                        let name = ledger?.volumeName ?? baseline?.volumeName ?? key
+
+                        HStack(alignment: .center, spacing: 8) {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(baseline.volumeName)
-                                    .font(.callout.weight(.medium))
-                                Text("\(MountWatchFormatters.formatBytes(baseline.lastBytesScanned)) · \(baseline.checkCount) \(baseline.checkCount == 1 ? "check" : "checks") · \(baseline.totalHistoricalErrors) errors · \(baseline.totalHistoricalRetries) retries")
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(.secondary)
+                                HStack(spacing: 6) {
+                                    Text(name)
+                                        .font(.callout.weight(.medium))
+                                    if let ledger, ledger.tier != .ok {
+                                        let color: Color = ledger.tier == .atRisk ? .red : .orange
+                                        Text(ledger.tier.label)
+                                            .font(.caption2.weight(.semibold))
+                                            .foregroundStyle(color)
+                                            .padding(.horizontal, 5)
+                                            .padding(.vertical, 1)
+                                            .background(Capsule().fill(color.opacity(0.14)))
+                                    }
+                                }
+
+                                if let ledger {
+                                    Text(ledger.summaryLine)
+                                        .font(.caption.monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                }
+                                if let baseline {
+                                    Text("ETA baseline: \(MountWatchFormatters.formatBytes(baseline.lastBytesScanned)) · \(baseline.checkCount) \(baseline.checkCount == 1 ? "check" : "checks")")
+                                        .font(.caption2.monospacedDigit())
+                                        .foregroundStyle(.tertiary)
+                                }
                             }
                             Spacer()
                             Button("Reset") {
-                                store.removeBaseline(forVolumeKey: baseline.volumeKey)
+                                store.removeBaseline(forVolumeKey: key)
+                                store.removeDriveLedger(forVolumeKey: key)
                             }
                             .buttonStyle(.borderless)
                         }
@@ -475,8 +516,33 @@ struct SettingsWindowView: View {
 
                     HStack {
                         Spacer()
-                        Button("Clear All Baselines", role: .destructive) {
+                        Button("Clear All Drive History", role: .destructive) {
                             store.clearAllBaselines()
+                        }
+                    }
+                }
+            }
+
+            if store.settings.sleepGuardMode != .off {
+                let connectedPartitions = store.externalVolumes.filter { !$0.isWholeDisk && !$0.isNonMountableContainerOrScheme && !$0.isVirtualDiskImage }
+                if !connectedPartitions.isEmpty {
+                    Section("Sleep-Guard Drives") {
+                        ForEach(connectedPartitions) { volume in
+                            let key = store.driveAliasKey(for: volume)
+                            Toggle(
+                                isOn: Binding(
+                                    get: { store.isSleepGuardEnabled(forVolumeKey: key) },
+                                    set: { _ in store.toggleSleepGuard(forVolumeKey: key) }
+                                )
+                            ) {
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(store.displayName(for: volume))
+                                        .font(.callout.weight(.medium))
+                                    Text("/dev/\(volume.bsdName) · \((volume.filesystemKind ?? "disk").uppercased())")
+                                        .font(.caption2.monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
                         }
                     }
                 }

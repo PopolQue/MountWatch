@@ -28,6 +28,7 @@ struct PopoverRootView: View {
     @AppStorage("MountWatch.storageViewMode") private var storageViewModeRaw: String = StorageViewMode.tree.rawValue
     @State private var showSettings = false
     @State private var expandedLogDisks: Set<String> = []
+    @State private var expandedLedgerVolumeKeys: Set<String> = []
     @State private var refreshRotation: Double = 0
     @State private var pendingReadOnlyMountVolume: DiskVolumeInfo?
     @State private var activeRenameTarget: RenameTarget?
@@ -119,6 +120,12 @@ struct PopoverRootView: View {
 
     private var middleSectionsView: some View {
         VStack(alignment: .leading, spacing: 12) {
+            if let notice = store.safeToUnplugBanner {
+                SafeToUnplugBannerView(notice: notice) {
+                    store.dismissSafeToUnplugBanner()
+                }
+            }
+
             if !store.activeSessions.isEmpty {
                 ForEach(store.activeSessions) { session in
                     let matchedHub = store.hubReport(forWholeDisk: session.wholeDiskBSDName)
@@ -499,6 +506,9 @@ struct PopoverRootView: View {
             ForEach(store.mountedExternalVolumes) { volume in
                 let stats = store.externalDiskStats[volume.wholeDiskBSDName]
                 let link = store.externalDiskLinks[volume.wholeDiskBSDName]
+                let activity = store.externalDiskActivity[volume.wholeDiskBSDName]
+                let ledger = store.ledger(for: volume)
+                let volKey = store.driveAliasKey(for: volume)
                 let baseline = store.baseline(for: volume)
                 let isEjecting = store.ejectingVolumeIDs.contains(volume.bsdName)
                 let blockerInfo = store.ejectBlockersByVolume[volume.bsdName]
@@ -516,13 +526,35 @@ struct PopoverRootView: View {
                             .lineLimit(1)
                             .truncationMode(.middle)
                             .help(store.customAlias(for: volume) != nil ? "Volume: \(volume.displayName) (/dev/\(volume.bsdName))" : store.displayName(for: volume))
-                        if volume.isNonJournaled && store.settings.showNonJournaledReminder {
+                        if let activity, activity.isActivelyTransferring {
+                            Text(activity.compactRateLabel)
+                                .font(.caption2.monospacedDigit().weight(.medium))
+                                .foregroundStyle(Color.cyan)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(Capsule().fill(Color.cyan.opacity(0.12)))
+                        } else if volume.isNonJournaled && store.settings.showNonJournaledReminder {
                             Text("eject safely")
                                 .font(.caption2)
                                 .foregroundStyle(.orange)
                                 .padding(.horizontal, 5)
                                 .padding(.vertical, 1)
                                 .background(Capsule().fill(.orange.opacity(0.12)))
+                        }
+                        if let ledger, let badge = ledger.compactBadgeLabel {
+                            let badgeColor: Color = ledger.tier == .atRisk ? .red : .orange
+                            Button {
+                                toggleLedgerDrawer(forVolumeKey: volKey)
+                            } label: {
+                                Text(badge)
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundStyle(badgeColor)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1)
+                                    .background(Capsule().fill(badgeColor.opacity(0.13)))
+                            }
+                            .buttonStyle(.plain)
+                            .help(ledger.summaryLine)
                         }
                         Spacer(minLength: 4)
                         Text(MountWatchFormatters.formatBytes(volume.mediaSizeBytes))
@@ -628,6 +660,23 @@ struct PopoverRootView: View {
                             result: smartResult
                         )
                     }
+
+                    if store.openFilesByVolume[volume.bsdName] != nil || store.inspectingOpenFilesVolumeIDs.contains(volume.bsdName) {
+                        OpenFilesBannerView(
+                            store: store,
+                            volume: volume,
+                            blockers: store.openFilesByVolume[volume.bsdName] ?? [],
+                            isLoading: store.inspectingOpenFilesVolumeIDs.contains(volume.bsdName),
+                            onDismiss: { store.dismissOpenFiles(for: volume.bsdName) }
+                        )
+                    }
+
+                    if expandedLedgerVolumeKeys.contains(volKey), let ledger {
+                        DriveReliabilityBannerView(
+                            ledger: ledger,
+                            onDismiss: { toggleLedgerDrawer(forVolumeKey: volKey) }
+                        )
+                    }
                 }
                 .padding(9)
                 .background(
@@ -639,13 +688,22 @@ struct PopoverRootView: View {
                         .strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.5)
                 )
                 .contextMenu {
-                    let volKey = store.driveAliasKey(for: volume)
                     let alias = store.customAlias(for: volume)
                     Button("Unmount (Keep Connected)") {
                         store.unmount(volume)
                     }
                     Button("Eject Safely") {
                         store.eject(volume)
+                    }
+                    Button("Inspect Open Files…") {
+                        store.inspectOpenFiles(for: volume)
+                    }
+                    Divider()
+                    Button("Drive Health History") {
+                        toggleLedgerDrawer(forVolumeKey: volKey)
+                    }
+                    Button(store.isSleepGuardEnabled(forVolumeKey: volKey) ? "✓ Unmount on Sleep" : "Unmount on Sleep") {
+                        store.toggleSleepGuard(forVolumeKey: volKey)
                     }
                     Divider()
                     Button("Rename Drive…") {
@@ -771,6 +829,23 @@ struct PopoverRootView: View {
 
                 Spacer()
 
+                if store.mountedExternalVolumes.count >= 2 {
+                    Button {
+                        store.ejectAllExternalDrives()
+                    } label: {
+                        if store.isEjectingAll {
+                            ProgressView().controlSize(.mini)
+                        } else {
+                            Label("Eject All", systemImage: "eject.fill")
+                                .font(.caption2.weight(.medium))
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                    .disabled(store.isEjectingAll)
+                    .help("Safely eject all connected external drives")
+                }
+
                 HStack(spacing: 2) {
                     viewModeButton(mode: .tree, icon: "list.bullet.indent", help: "Hardware-to-Volume Tree")
                     viewModeButton(mode: .list, icon: "list.bullet", help: "Flat Drive List")
@@ -834,6 +909,16 @@ struct PopoverRootView: View {
         .buttonStyle(.plain)
         .help(help)
         .accessibilityLabel(help)
+    }
+
+    private func toggleLedgerDrawer(forVolumeKey key: String) {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+            if expandedLedgerVolumeKeys.contains(key) {
+                expandedLedgerVolumeKeys.remove(key)
+            } else {
+                expandedLedgerVolumeKeys.insert(key)
+            }
+        }
     }
 
     private var appVersionLabel: String {

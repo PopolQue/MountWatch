@@ -5,11 +5,61 @@ public protocol CheckHistoryStoring: Sendable {
     func loadRecords() -> [CompletedCheckRecord]
     func loadBaselines() -> [String: VolumeCheckBaseline]
     func baseline(forVolumeKey key: String) -> VolumeCheckBaseline?
-    func recordCompletion(_ record: CompletedCheckRecord)
+    func recordCompletion(_ record: CompletedCheckRecord, includeInlineErrors: Bool)
     func removeBaseline(forVolumeKey key: String)
     func clearBaselines()
     func clearRecords()
     func setMaxRecords(_ limit: Int)
+    func loadDriveLedgers() -> [String: DriveReliabilityLedger]
+    func recordDriveObservation(
+        volumeKey: String,
+        volumeName: String,
+        filesystem: String?,
+        deltaReadErrors: UInt64,
+        deltaWriteErrors: UInt64,
+        deltaRetries: UInt64,
+        linkSpeedLabel: String?,
+        at timestamp: Date
+    )
+    func recordSmartSnapshot(
+        volumeKey: String,
+        volumeName: String,
+        passed: Bool?,
+        temperatureCelsius: Int?,
+        at timestamp: Date
+    )
+    func removeDriveLedger(forVolumeKey key: String)
+    func clearDriveLedgers()
+}
+
+public extension CheckHistoryStoring {
+    func recordCompletion(_ record: CompletedCheckRecord) {
+        recordCompletion(record, includeInlineErrors: true)
+    }
+
+    func loadDriveLedgers() -> [String: DriveReliabilityLedger] { [:] }
+
+    func recordDriveObservation(
+        volumeKey: String,
+        volumeName: String,
+        filesystem: String?,
+        deltaReadErrors: UInt64,
+        deltaWriteErrors: UInt64,
+        deltaRetries: UInt64,
+        linkSpeedLabel: String?,
+        at timestamp: Date
+    ) {}
+
+    func recordSmartSnapshot(
+        volumeKey: String,
+        volumeName: String,
+        passed: Bool?,
+        temperatureCelsius: Int?,
+        at timestamp: Date
+    ) {}
+
+    func removeDriveLedger(forVolumeKey key: String) {}
+    func clearDriveLedgers() {}
 }
 
 public enum CheckHistoryKeys {
@@ -85,6 +135,24 @@ public final class FileCheckHistoryStore: CheckHistoryStoring, @unchecked Sendab
     private struct Snapshot: Codable {
         var records: [CompletedCheckRecord] = []
         var baselines: [String: VolumeCheckBaseline] = [:]
+        var driveLedgers: [String: DriveReliabilityLedger] = [:]
+
+        init(
+            records: [CompletedCheckRecord] = [],
+            baselines: [String: VolumeCheckBaseline] = [:],
+            driveLedgers: [String: DriveReliabilityLedger] = [:]
+        ) {
+            self.records = records
+            self.baselines = baselines
+            self.driveLedgers = driveLedgers
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            self.records = try c.decodeIfPresent([CompletedCheckRecord].self, forKey: .records) ?? []
+            self.baselines = try c.decodeIfPresent([String: VolumeCheckBaseline].self, forKey: .baselines) ?? [:]
+            self.driveLedgers = try c.decodeIfPresent([String: DriveReliabilityLedger].self, forKey: .driveLedgers) ?? [:]
+        }
     }
 
     private let fileURL: URL
@@ -128,7 +196,117 @@ public final class FileCheckHistoryStore: CheckHistoryStoring, @unchecked Sendab
         }
     }
 
-    public func recordCompletion(_ record: CompletedCheckRecord) {
+    public func loadDriveLedgers() -> [String: DriveReliabilityLedger] {
+        lock.withLock {
+            readSnapshot().driveLedgers
+        }
+    }
+
+    public func recordDriveObservation(
+        volumeKey: String,
+        volumeName: String,
+        filesystem: String?,
+        deltaReadErrors: UInt64,
+        deltaWriteErrors: UInt64,
+        deltaRetries: UInt64,
+        linkSpeedLabel: String?,
+        at timestamp: Date
+    ) {
+        lock.withLock {
+            var snapshot = readSnapshot()
+            let existing = snapshot.driveLedgers[volumeKey]
+            var updated = existing ?? DriveReliabilityLedger(
+                volumeKey: volumeKey,
+                volumeName: volumeName,
+                filesystem: filesystem,
+                firstSeenAt: timestamp,
+                lastSeenAt: timestamp
+            )
+
+            var didChange = existing == nil
+            if !volumeName.isEmpty, updated.volumeName != volumeName {
+                updated.volumeName = volumeName
+                didChange = true
+            }
+            if let filesystem, !filesystem.isEmpty, updated.filesystem != filesystem {
+                updated.filesystem = filesystem
+                didChange = true
+            }
+            if deltaReadErrors > 0 {
+                updated.cumulativeReadErrors += deltaReadErrors
+                updated.lastErrorAt = timestamp
+                didChange = true
+            }
+            if deltaWriteErrors > 0 {
+                updated.cumulativeWriteErrors += deltaWriteErrors
+                updated.lastErrorAt = timestamp
+                didChange = true
+            }
+            if deltaRetries > 0 {
+                updated.cumulativeRetries += deltaRetries
+                didChange = true
+            }
+            if let speedMbps = MountWatchFormatters.parseSpeedMbps(from: linkSpeedLabel),
+               speedMbps > (updated.peakLinkSpeedMbps ?? 0) {
+                updated.peakLinkSpeedMbps = speedMbps
+                updated.peakLinkSpeedLabel = linkSpeedLabel
+                didChange = true
+            }
+            if abs(timestamp.timeIntervalSince(updated.lastSeenAt)) >= 600 {
+                updated.lastSeenAt = timestamp
+                didChange = true
+            }
+
+            guard didChange else { return }
+            snapshot.driveLedgers[volumeKey] = updated
+            writeSnapshot(snapshot)
+        }
+    }
+
+    public func recordSmartSnapshot(
+        volumeKey: String,
+        volumeName: String,
+        passed: Bool?,
+        temperatureCelsius: Int?,
+        at timestamp: Date
+    ) {
+        lock.withLock {
+            var snapshot = readSnapshot()
+            var ledger = snapshot.driveLedgers[volumeKey] ?? DriveReliabilityLedger(
+                volumeKey: volumeKey,
+                volumeName: volumeName,
+                firstSeenAt: timestamp,
+                lastSeenAt: timestamp
+            )
+            if !volumeName.isEmpty {
+                ledger.volumeName = volumeName
+            }
+            ledger.lastSeenAt = timestamp
+            ledger.lastSmartPassed = passed
+            ledger.lastSmartTemperatureC = temperatureCelsius
+            ledger.lastSmartCheckedAt = timestamp
+            snapshot.driveLedgers[volumeKey] = ledger
+            writeSnapshot(snapshot)
+        }
+    }
+
+    public func removeDriveLedger(forVolumeKey key: String) {
+        lock.withLock {
+            var snapshot = readSnapshot()
+            snapshot.driveLedgers.removeValue(forKey: key)
+            writeSnapshot(snapshot)
+        }
+    }
+
+    public func clearDriveLedgers() {
+        lock.withLock {
+            var snapshot = readSnapshot()
+            snapshot.driveLedgers.removeAll()
+            writeSnapshot(snapshot)
+        }
+    }
+
+    public func recordCompletion(_ record: CompletedCheckRecord, includeInlineErrors: Bool = true) {
         lock.withLock {
             var snapshot = readSnapshot()
             snapshot.records.removeAll { CheckHistoryKeys.isEphemeralSystemArtifact($0) }
@@ -179,6 +357,37 @@ public final class FileCheckHistoryStore: CheckHistoryStoring, @unchecked Sendab
                     lastCheckedAt: record.finishedAt
                 )
             }
+
+            var ledger = snapshot.driveLedgers[key] ?? DriveReliabilityLedger(
+                volumeKey: key,
+                volumeName: record.volumeName,
+                filesystem: record.filesystem,
+                firstSeenAt: record.startedAt,
+                lastSeenAt: record.finishedAt
+            )
+            ledger.volumeName = record.volumeName
+            if ledger.filesystem == nil {
+                ledger.filesystem = record.filesystem
+            }
+            ledger.lastSeenAt = max(ledger.lastSeenAt, record.finishedAt)
+            switch record.outcome {
+            case .mounted, .interrupted:
+                ledger.dirtyMountCount += 1
+            case .failedToMount:
+                ledger.dirtyMountCount += 1
+                ledger.failedMountCount += 1
+            case .unexpectedDisconnect:
+                ledger.unexpectedDisconnectCount += 1
+            }
+            if includeInlineErrors {
+                ledger.cumulativeReadErrors += record.readErrors
+                ledger.cumulativeWriteErrors += record.writeErrors
+                ledger.cumulativeRetries += record.readRetries
+                if record.readErrors + record.writeErrors > 0 {
+                    ledger.lastErrorAt = record.finishedAt
+                }
+            }
+            snapshot.driveLedgers[key] = ledger
 
             writeSnapshot(snapshot)
         }
@@ -234,11 +443,63 @@ public final class FileCheckHistoryStore: CheckHistoryStoring, @unchecked Sendab
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         do {
-            return try decoder.decode(Snapshot.self, from: data)
+            var snapshot = try decoder.decode(Snapshot.self, from: data)
+            if snapshot.driveLedgers.isEmpty && (!snapshot.baselines.isEmpty || !snapshot.records.isEmpty) {
+                snapshot.driveLedgers = Self.seedLedgers(from: snapshot)
+            }
+            return snapshot
         } catch {
             MountWatchLog.persistence.error("Failed decoding history store: \(error.localizedDescription, privacy: .public)")
             return Snapshot()
         }
+    }
+
+    private static func seedLedgers(from snapshot: Snapshot) -> [String: DriveReliabilityLedger] {
+        var ledgers: [String: DriveReliabilityLedger] = [:]
+        for (key, baseline) in snapshot.baselines {
+            ledgers[key] = DriveReliabilityLedger(
+                volumeKey: key,
+                volumeName: baseline.volumeName,
+                firstSeenAt: baseline.lastCheckedAt,
+                lastSeenAt: baseline.lastCheckedAt,
+                dirtyMountCount: baseline.checkCount,
+                cumulativeReadErrors: baseline.totalHistoricalErrors,
+                cumulativeRetries: baseline.totalHistoricalRetries
+            )
+        }
+        for record in snapshot.records {
+            let key = record.volumeKey ?? record.bsdName
+            if var existing = ledgers[key] {
+                if case .unexpectedDisconnect = record.outcome {
+                    existing.unexpectedDisconnectCount += 1
+                } else if case .failedToMount = record.outcome {
+                    existing.failedMountCount += 1
+                }
+                existing.lastSeenAt = max(existing.lastSeenAt, record.finishedAt)
+                if existing.filesystem == nil {
+                    existing.filesystem = record.filesystem
+                }
+                ledgers[key] = existing
+            } else {
+                let isDisconnect = record.outcome == .unexpectedDisconnect
+                let isFailed = record.outcome == .failedToMount
+                ledgers[key] = DriveReliabilityLedger(
+                    volumeKey: key,
+                    volumeName: record.volumeName,
+                    filesystem: record.filesystem,
+                    firstSeenAt: record.startedAt,
+                    lastSeenAt: record.finishedAt,
+                    dirtyMountCount: isDisconnect ? 0 : 1,
+                    unexpectedDisconnectCount: isDisconnect ? 1 : 0,
+                    failedMountCount: isFailed ? 1 : 0,
+                    cumulativeReadErrors: record.readErrors,
+                    cumulativeWriteErrors: record.writeErrors,
+                    cumulativeRetries: record.readRetries,
+                    lastErrorAt: (record.readErrors + record.writeErrors) > 0 ? record.finishedAt : nil
+                )
+            }
+        }
+        return ledgers
     }
 
     private func writeSnapshot(_ snapshot: Snapshot) {

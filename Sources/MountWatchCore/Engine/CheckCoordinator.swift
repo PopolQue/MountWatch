@@ -5,7 +5,9 @@ public struct TickResult: Sendable {
     public let externalVolumes: [DiskVolumeInfo]
     public let externalDiskStats: [String: IOBlockStorageStats]
     public let externalDiskLinks: [String: DiskLinkInfo]
+    public let externalDiskActivity: [String: DiskLiveActivity]
     public let volumeBaselines: [String: VolumeCheckBaseline]
+    public let driveLedgers: [String: DriveReliabilityLedger]
     public let hubReports: [USBHubReport]
     public let discoveredUSB3DriveKeys: Set<String>
     public let recentHistory: [CompletedCheckRecord]
@@ -18,7 +20,9 @@ public struct TickResult: Sendable {
         externalVolumes: [DiskVolumeInfo],
         externalDiskStats: [String: IOBlockStorageStats],
         externalDiskLinks: [String: DiskLinkInfo] = [:],
+        externalDiskActivity: [String: DiskLiveActivity] = [:],
         volumeBaselines: [String: VolumeCheckBaseline] = [:],
+        driveLedgers: [String: DriveReliabilityLedger] = [:],
         hubReports: [USBHubReport] = [],
         discoveredUSB3DriveKeys: Set<String> = [],
         recentHistory: [CompletedCheckRecord],
@@ -30,7 +34,9 @@ public struct TickResult: Sendable {
         self.externalVolumes = externalVolumes
         self.externalDiskStats = externalDiskStats
         self.externalDiskLinks = externalDiskLinks
+        self.externalDiskActivity = externalDiskActivity
         self.volumeBaselines = volumeBaselines
+        self.driveLedgers = driveLedgers
         self.hubReports = hubReports
         self.discoveredUSB3DriveKeys = discoveredUSB3DriveKeys
         self.recentHistory = recentHistory
@@ -66,6 +72,9 @@ public final class CheckCoordinator: @unchecked Sendable {
     private var previouslyMountedExternal: [String: DiskVolumeInfo] = [:]
     private var expectedCleanUnmountPaths: Set<String> = []
     private var expectedCleanUnmountBSDNames: Set<String> = []
+    private var previousDiskStatsByWholeDisk: [String: IOBlockStorageStats] = [:]
+    private var creditedStatsByWholeDisk: [String: (readErrors: UInt64, writeErrors: UInt64, retries: UInt64)] = [:]
+    private var lastLiveErrorAlertByWholeDisk: [String: (errorTotal: UInt64, alertedAt: Date)] = [:]
     private let lock = NSLock()
 
     private struct PendingCompletion {
@@ -211,6 +220,15 @@ public final class CheckCoordinator: @unchecked Sendable {
             diskLinks: diskLinksCache
         )
         knownUSB3DriveKeys.formUnion(discoveredUSB3Keys)
+
+        let diskActivity = updateLiveDiskTelemetryAndLedgers(
+            externalVolumes: externalVolumes,
+            diskStatsCache: diskStatsCache,
+            diskLinksCache: diskLinksCache,
+            activeFsckWholeDisks: activeFsckWholeDisks,
+            now: now,
+            events: &events
+        )
 
         for process in processes {
             let key = sessionKey(for: process)
@@ -420,7 +438,9 @@ public final class CheckCoordinator: @unchecked Sendable {
             externalVolumes: externalVolumes,
             externalDiskStats: diskStatsCache,
             externalDiskLinks: diskLinksCache,
+            externalDiskActivity: diskActivity,
             volumeBaselines: historyStore?.loadBaselines() ?? [:],
+            driveLedgers: historyStore?.loadDriveLedgers() ?? [:],
             hubReports: hubReports,
             discoveredUSB3DriveKeys: discoveredUSB3Keys,
             recentHistory: recentHistory,
@@ -428,6 +448,140 @@ public final class CheckCoordinator: @unchecked Sendable {
             isSleepPrevented: sleepPreventer.isAssertionActive,
             recommendedPollInterval: recommendedInterval
         )
+    }
+
+    private func updateLiveDiskTelemetryAndLedgers(
+        externalVolumes: [DiskVolumeInfo],
+        diskStatsCache: [String: IOBlockStorageStats],
+        diskLinksCache: [String: DiskLinkInfo],
+        activeFsckWholeDisks: Set<String>,
+        now: Date,
+        events: inout [CheckEvent]
+    ) -> [String: DiskLiveActivity] {
+        let volumesByWholeDisk = Dictionary(grouping: externalVolumes) {
+            MountWatchFormatters.extractWholeDiskBSDName(from: $0.wholeDiskBSDName)
+        }
+        let presentWholeDisks = Set(volumesByWholeDisk.keys).union(activeFsckWholeDisks)
+
+        for key in previousDiskStatsByWholeDisk.keys where !presentWholeDisks.contains(key) {
+            previousDiskStatsByWholeDisk.removeValue(forKey: key)
+            creditedStatsByWholeDisk.removeValue(forKey: key)
+            lastLiveErrorAlertByWholeDisk.removeValue(forKey: key)
+        }
+
+        var activityByWholeDisk: [String: DiskLiveActivity] = [:]
+
+        for wholeDisk in volumesByWholeDisk.keys.sorted() {
+            guard let current = diskStatsCache[wholeDisk] else { continue }
+            let volumes = volumesByWholeDisk[wholeDisk] ?? []
+            let preferredVolume = volumes.first(where: { !$0.isWholeDisk && $0.isMounted })
+                ?? volumes.first(where: { !$0.isWholeDisk })
+                ?? volumes.first
+            guard let preferredVolume, !preferredVolume.isVirtualDiskImage else {
+                previousDiskStatsByWholeDisk[wholeDisk] = current
+                continue
+            }
+
+            let volumeKey = CheckHistoryKeys.volumeKey(for: preferredVolume, fallbackBSDName: wholeDisk)
+            let linkSpeed = diskLinksCache[wholeDisk]?.usbSpeedLabel ?? diskLinksCache[wholeDisk]?.protocolName
+            let prev = previousDiskStatsByWholeDisk[wholeDisk]
+
+            var readBps = 0.0
+            var writeBps = 0.0
+            var iops = 0.0
+
+            if let prev {
+                let dt = current.sampledAt.timeIntervalSince(prev.sampledAt)
+                if dt > 0.05 {
+                    let dRead = current.bytesRead >= prev.bytesRead ? Double(current.bytesRead - prev.bytesRead) : 0
+                    let dWrite = current.bytesWritten >= prev.bytesWritten ? Double(current.bytesWritten - prev.bytesWritten) : 0
+                    let dReadOps = current.readOperations >= prev.readOperations ? Double(current.readOperations - prev.readOperations) : 0
+                    let dWriteOps = current.writeOperations >= prev.writeOperations ? Double(current.writeOperations - prev.writeOperations) : 0
+                    readBps = dRead / dt
+                    writeBps = dWrite / dt
+                    iops = (dReadOps + dWriteOps) / dt
+                }
+            }
+
+            let deltaReadErrors: UInt64
+            let deltaWriteErrors: UInt64
+            let deltaRetries: UInt64
+
+            if let credited = creditedStatsByWholeDisk[wholeDisk] {
+                deltaReadErrors = current.readErrors >= credited.readErrors ? (current.readErrors - credited.readErrors) : current.readErrors
+                deltaWriteErrors = current.writeErrors >= credited.writeErrors ? (current.writeErrors - credited.writeErrors) : current.writeErrors
+                deltaRetries = current.totalRetries >= credited.retries ? (current.totalRetries - credited.retries) : current.totalRetries
+            } else {
+                // First sighting of this disk attachment: avoid re-crediting stale pre-launch kernel counters
+                // if the drive was already attached with pre-existing errors; start tracking from baseline.
+                deltaReadErrors = 0
+                deltaWriteErrors = 0
+                deltaRetries = 0
+            }
+            creditedStatsByWholeDisk[wholeDisk] = (current.readErrors, current.writeErrors, current.totalRetries)
+
+            let deltaReadRetries: UInt64
+            let deltaWriteRetries: UInt64
+            if let prev {
+                deltaReadRetries = current.readRetries >= prev.readRetries ? (current.readRetries - prev.readRetries) : 0
+                deltaWriteRetries = current.writeRetries >= prev.writeRetries ? (current.writeRetries - prev.writeRetries) : 0
+            } else {
+                deltaReadRetries = 0
+                deltaWriteRetries = 0
+            }
+
+            activityByWholeDisk[wholeDisk] = DiskLiveActivity(
+                wholeDiskBSDName: wholeDisk,
+                readBytesPerSecond: readBps,
+                writeBytesPerSecond: writeBps,
+                iops: iops,
+                deltaReadErrors: deltaReadErrors,
+                deltaWriteErrors: deltaWriteErrors,
+                deltaReadRetries: deltaReadRetries,
+                deltaWriteRetries: deltaWriteRetries,
+                sampledAt: now
+            )
+
+            historyStore?.recordDriveObservation(
+                volumeKey: volumeKey,
+                volumeName: preferredVolume.displayName,
+                filesystem: preferredVolume.filesystemKind?.uppercased(),
+                deltaReadErrors: deltaReadErrors,
+                deltaWriteErrors: deltaWriteErrors,
+                deltaRetries: deltaRetries,
+                linkSpeedLabel: linkSpeed,
+                at: now
+            )
+
+            let newErrorCount = deltaReadErrors + deltaWriteErrors
+            if newErrorCount > 0,
+               !activeFsckWholeDisks.contains(wholeDisk),
+               volumes.contains(where: { !$0.isWholeDisk && $0.isMounted }) {
+                let lastAlert = lastLiveErrorAlertByWholeDisk[wholeDisk]
+                let cooldownElapsed = lastAlert.map { now.timeIntervalSince($0.alertedAt) >= 300 } ?? true
+                let errorsClimbed = lastAlert.map { current.totalErrors > $0.errorTotal } ?? true
+                if cooldownElapsed && errorsClimbed {
+                    lastLiveErrorAlertByWholeDisk[wholeDisk] = (current.totalErrors, now)
+                    events.append(
+                        .mountedDriveErrorsDetected(
+                            MountedDriveErrorEvent(
+                                wholeDiskBSDName: wholeDisk,
+                                displayName: preferredVolume.displayName,
+                                volumeKey: volumeKey,
+                                readErrors: current.readErrors,
+                                writeErrors: current.writeErrors,
+                                deltaErrors: newErrorCount,
+                                occurredAt: now
+                            )
+                        )
+                    )
+                }
+            }
+
+            previousDiskStatsByWholeDisk[wholeDisk] = current
+        }
+
+        return activityByWholeDisk
     }
 
     private func enrichDiskLinks(_ links: inout [String: DiskLinkInfo], with hubReports: [USBHubReport]) {
@@ -564,7 +718,7 @@ public final class CheckCoordinator: @unchecked Sendable {
         if recentHistory.count > maxCompletedHistory {
             recentHistory.removeLast(recentHistory.count - maxCompletedHistory)
         }
-        historyStore?.recordCompletion(record)
+        historyStore?.recordCompletion(record, includeInlineErrors: false)
     }
 
     private func sessionKey(for process: FsckProcessInfo) -> String {
