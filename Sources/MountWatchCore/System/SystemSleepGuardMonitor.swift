@@ -6,6 +6,7 @@ public final class SystemSleepGuardMonitor: @unchecked Sendable {
     private static let messageCanSystemSleep: UInt32 = 0xe000_0270
     private static let messageSystemWillSleep: UInt32 = 0xe000_0280
     private static let messageSystemWillNotSleep: UInt32 = 0xe000_0290
+    private static let queueKey = DispatchSpecificKey<UInt8>()
 
     private let lock = NSLock()
     private let queue = DispatchQueue(label: "io.github.popolque.MountWatch.sleepguard", qos: .userInitiated)
@@ -19,7 +20,9 @@ public final class SystemSleepGuardMonitor: @unchecked Sendable {
     private var onWillSleepHandler: (@Sendable () -> Void)?
     private var onWillNotSleepHandler: (@Sendable () -> Void)?
 
-    public init() {}
+    public init() {
+        queue.setSpecific(key: Self.queueKey, value: 1)
+    }
 
     deinit {
         stop()
@@ -65,8 +68,8 @@ public final class SystemSleepGuardMonitor: @unchecked Sendable {
     }
 
     public func stop() {
-        lock.withLock {
-            guard !isStopped else { return }
+        let didStop: Bool = lock.withLock {
+            guard !isStopped else { return false }
             isStopped = true
             onWillSleepHandler = nil
             onWillNotSleepHandler = nil
@@ -83,6 +86,11 @@ public final class SystemSleepGuardMonitor: @unchecked Sendable {
                 IOServiceClose(rootPort)
                 rootPort = 0
             }
+            return true
+        }
+
+        if didStop && DispatchQueue.getSpecific(key: Self.queueKey) == nil {
+            queue.sync {}
         }
     }
 

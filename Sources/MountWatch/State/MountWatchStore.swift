@@ -59,12 +59,30 @@ private final class SleepGuardRuntimeState: @unchecked Sendable {
         }
     }
 
-    func consumeWakePayload() -> (unmountedKeys: Set<String>, failedNames: [String]) {
+    func consumeFailedNames() -> [String] {
         lock.withLock {
-            let result = (pendingWakeVolumeKeys, lastSleepFailedNames)
-            pendingWakeVolumeKeys.removeAll()
+            let names = lastSleepFailedNames
             lastSleepFailedNames.removeAll()
-            return result
+            return names
+        }
+    }
+
+    func pendingWakeKeys() -> Set<String> {
+        lock.withLock {
+            pendingWakeVolumeKeys
+        }
+    }
+
+    func resolveWakeKeys(_ keys: Set<String>) {
+        guard !keys.isEmpty else { return }
+        lock.withLock {
+            pendingWakeVolumeKeys.subtract(keys)
+        }
+    }
+
+    func clearPendingWakeKeys() {
+        lock.withLock {
+            pendingWakeVolumeKeys.removeAll()
         }
     }
 }
@@ -319,7 +337,8 @@ final class MountWatchStore {
             onWillSleep: {
                 let snapshot = sleepState.snapshot()
                 guard snapshot.settings.sleepGuardMode != .off else { return }
-                let activeProcesses = SystemProcessScanner().scanFsckProcesses()
+                let sleepStartedAt = Date()
+                let activeProcesses = SystemProcessScanner().scanFsckProcesses(psTimeoutSeconds: 1.5)
                 let plan = SleepGuardPlanner.planSleepUnmounts(
                     externalVolumes: snapshot.externalVolumes,
                     activeProcesses: activeProcesses,
@@ -336,19 +355,46 @@ final class MountWatchStore {
                     }
                 }
 
+                let elapsed = Date().timeIntervalSince(sleepStartedAt)
+                let unmountTimeout = max(2.0, min(5.5, 7.0 - elapsed))
+
                 let group = DispatchGroup()
                 let unmountQueue = DispatchQueue.global(qos: .userInitiated)
 
                 for candidate in plan.candidates {
-                    group.enter()
-                    unmountQueue.async {
-                        let ok = DiskActionService.unmountWholeDiskSync(bsdName: candidate.wholeDiskBSDName, timeoutSeconds: 6.0)
-                        sleepState.recordSleepCandidateOutcome(
-                            succeeded: ok,
-                            volumeKeys: candidate.volumeKeys,
-                            displayNames: candidate.displayNames
-                        )
-                        group.leave()
+                    if candidate.unmountWholeDisk {
+                        group.enter()
+                        unmountQueue.async {
+                            let ok = DiskActionService.unmountWholeDiskSync(
+                                bsdName: candidate.wholeDiskBSDName,
+                                timeoutSeconds: unmountTimeout
+                            )
+                            sleepState.recordSleepCandidateOutcome(
+                                succeeded: ok,
+                                volumeKeys: candidate.volumeKeys,
+                                displayNames: candidate.displayNames
+                            )
+                            group.leave()
+                        }
+                    } else {
+                        for idx in candidate.volumeBSDNames.indices {
+                            let bsd = candidate.volumeBSDNames[idx]
+                            let key = idx < candidate.volumeKeys.count ? candidate.volumeKeys[idx] : bsd
+                            let name = idx < candidate.displayNames.count ? candidate.displayNames[idx] : bsd
+                            group.enter()
+                            unmountQueue.async {
+                                let ok = DiskActionService.unmountPartitionSync(
+                                    bsdName: bsd,
+                                    timeoutSeconds: unmountTimeout
+                                )
+                                sleepState.recordSleepCandidateOutcome(
+                                    succeeded: ok,
+                                    volumeKeys: [key],
+                                    displayNames: [name]
+                                )
+                                group.leave()
+                            }
+                        }
                     }
                 }
                 group.wait()
@@ -621,7 +667,20 @@ final class MountWatchStore {
                     }
                 case .blocked(let message, let blockers):
                     anyFailed = true
-                    if let firstVol = diskVolumes.first {
+                    var matchedVolume = false
+                    for vol in diskVolumes {
+                        guard let volPath = vol.volumePath?.standardizedFileURL.path else { continue }
+                        let matchingBlockers = blockers.filter { blocker in
+                            blocker.openPaths.contains { path in
+                                path == volPath || path.hasPrefix(volPath + "/")
+                            }
+                        }
+                        if !matchingBlockers.isEmpty {
+                            matchedVolume = true
+                            self.ejectBlockersByVolume[vol.bsdName] = (message, matchingBlockers, false)
+                        }
+                    }
+                    if !matchedVolume, let firstVol = diskVolumes.first {
                         self.ejectBlockersByVolume[firstVol.bsdName] = (message, blockers, false)
                     }
                 }
@@ -1131,34 +1190,72 @@ final class MountWatchStore {
 
     private func scheduleSleepGuardWakeRecovery(delaySeconds: TimeInterval) {
         wakeRemountTask?.cancel()
+        let attemptDelays: [TimeInterval] = delaySeconds < 1.0
+            ? [delaySeconds, 1.5, 3.0]
+            : [delaySeconds, 2.0, 3.5, 5.0]
+
         wakeRemountTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(delaySeconds))
-            guard !Task.isCancelled, let self else { return }
+            for wait in attemptDelays {
+                try? await Task.sleep(for: .seconds(wait))
+                guard !Task.isCancelled, let self else { return }
 
-            let payload = self.sleepGuardState.consumeWakePayload()
-            if !payload.failedNames.isEmpty {
-                self.notificationService.notifySleepGuardFailure(
-                    failedNames: payload.failedNames,
-                    preferences: self.settings.notifications
+                let failedNames = self.sleepGuardState.consumeFailedNames()
+                if !failedNames.isEmpty {
+                    self.notificationService.notifySleepGuardFailure(
+                        failedNames: failedNames,
+                        preferences: self.settings.notifications
+                    )
+                }
+
+                let pending = self.sleepGuardState.pendingWakeKeys()
+                guard !pending.isEmpty else {
+                    return
+                }
+                guard self.settings.sleepGuardAutoRemountOnWake else {
+                    self.sleepGuardState.clearPendingWakeKeys()
+                    return
+                }
+
+                _ = await self.performTick()
+                guard !Task.isCancelled else { return }
+
+                let alreadyMounted = SleepGuardPlanner.alreadyMountedKeys(
+                    from: pending,
+                    in: self.externalVolumes
                 )
+                if !alreadyMounted.isEmpty {
+                    self.sleepGuardState.resolveWakeKeys(alreadyMounted)
+                }
+
+                let remaining = self.sleepGuardState.pendingWakeKeys()
+                if remaining.isEmpty {
+                    return
+                }
+
+                let liveProcesses = await Task.detached(priority: .userInitiated) {
+                    SystemProcessScanner().scanFsckProcesses(psTimeoutSeconds: 2.0)
+                }.value
+                guard !Task.isCancelled else { return }
+
+                let toRemount = SleepGuardPlanner.planWakeRemounts(
+                    previouslyUnmountedKeys: remaining,
+                    currentExternalVolumes: self.externalVolumes,
+                    activeProcesses: liveProcesses
+                )
+                for volume in toRemount {
+                    MountWatchLog.actions.info("Sleep-Guard auto-remounting \(volume.displayName, privacy: .public) (/dev/\(volume.bsdName, privacy: .public))")
+                    self.mount(volume)
+                    let key = CheckHistoryKeys.volumeKey(for: volume, fallbackBSDName: volume.bsdName)
+                    self.sleepGuardState.resolveWakeKeys([key])
+                }
+
+                if self.sleepGuardState.pendingWakeKeys().isEmpty {
+                    return
+                }
             }
 
-            guard self.settings.sleepGuardAutoRemountOnWake, !payload.unmountedKeys.isEmpty else {
-                return
-            }
-
-            _ = await self.performTick()
-            let liveProcesses = await Task.detached(priority: .userInitiated) {
-                SystemProcessScanner().scanFsckProcesses()
-            }.value
-            let toRemount = SleepGuardPlanner.planWakeRemounts(
-                previouslyUnmountedKeys: payload.unmountedKeys,
-                currentExternalVolumes: self.externalVolumes,
-                activeProcesses: liveProcesses
-            )
-            for volume in toRemount {
-                MountWatchLog.actions.info("Sleep-Guard auto-remounting \(volume.displayName, privacy: .public) (/dev/\(volume.bsdName, privacy: .public))")
-                self.mount(volume)
+            if !Task.isCancelled {
+                self?.sleepGuardState.clearPendingWakeKeys()
             }
         }
     }

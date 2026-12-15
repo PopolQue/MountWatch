@@ -6,19 +6,22 @@ public struct SleepUnmountCandidate: Sendable, Equatable {
     public let displayNames: [String]
     public let volumeBSDNames: [String]
     public let volumePaths: [URL]
+    public let unmountWholeDisk: Bool
 
     public init(
         wholeDiskBSDName: String,
         volumeKeys: [String],
         displayNames: [String],
         volumeBSDNames: [String],
-        volumePaths: [URL]
+        volumePaths: [URL],
+        unmountWholeDisk: Bool = true
     ) {
         self.wholeDiskBSDName = wholeDiskBSDName
         self.volumeKeys = volumeKeys
         self.displayNames = displayNames
         self.volumeBSDNames = volumeBSDNames
         self.volumePaths = volumePaths
+        self.unmountWholeDisk = unmountWholeDisk
     }
 }
 
@@ -61,24 +64,32 @@ public enum SleepGuardPlanner: Sendable {
         for wholeDisk in grouped.keys.sorted() {
             guard let volumes = grouped[wholeDisk], !volumes.isEmpty else { continue }
 
-            let eligibleForPolicy: Bool
+            let targetVolumes: [DiskVolumeInfo]
+            let unmountWholeDisk: Bool
+
             switch settings.sleepGuardMode {
             case .off:
-                eligibleForPolicy = false
+                continue
             case .allExternal:
-                eligibleForPolicy = volumes.allSatisfy { vol in
+                let allAllowed = volumes.allSatisfy { vol in
                     let key = CheckHistoryKeys.volumeKey(for: vol, fallbackBSDName: vol.bsdName)
                     return settings.shouldUnmountOnSleep(volumeKey: key)
                 }
+                guard allAllowed else { continue }
+                targetVolumes = volumes
+                unmountWholeDisk = true
             case .selectedDrives:
-                eligibleForPolicy = volumes.contains { vol in
+                let excluded = Set(settings.sleepGuardExcludedVolumeKeys)
+                let selected = volumes.filter { vol in
                     let key = CheckHistoryKeys.volumeKey(for: vol, fallbackBSDName: vol.bsdName)
-                    return settings.shouldUnmountOnSleep(volumeKey: key)
+                    return settings.shouldUnmountOnSleep(volumeKey: key) && !excluded.contains(key)
                 }
+                guard !selected.isEmpty else { continue }
+                targetVolumes = selected
+                unmountWholeDisk = (selected.count == volumes.count)
             }
-            guard eligibleForPolicy else { continue }
 
-            let isBlockedByFsck = volumes.contains { vol in
+            let isBlockedByFsck = targetVolumes.contains { vol in
                 MountSafetyGuard.blockingFsckProcess(
                     forPartitionBSDName: vol.bsdName,
                     wholeDiskBSDName: wholeDisk,
@@ -86,14 +97,14 @@ public enum SleepGuardPlanner: Sendable {
                 ) != nil
             }
             if isBlockedByFsck {
-                skippedForFsckNames.append(contentsOf: volumes.map(\.displayName))
+                skippedForFsckNames.append(contentsOf: targetVolumes.map(\.displayName))
                 continue
             }
 
-            let keys = volumes.map { CheckHistoryKeys.volumeKey(for: $0, fallbackBSDName: $0.bsdName) }
-            let names = volumes.map(\.displayName)
-            let bsdNames = volumes.map(\.bsdName)
-            let paths = volumes.compactMap(\.volumePath)
+            let keys = targetVolumes.map { CheckHistoryKeys.volumeKey(for: $0, fallbackBSDName: $0.bsdName) }
+            let names = targetVolumes.map(\.displayName)
+            let bsdNames = targetVolumes.map(\.bsdName)
+            let paths = targetVolumes.compactMap(\.volumePath)
 
             candidates.append(
                 SleepUnmountCandidate(
@@ -101,7 +112,8 @@ public enum SleepGuardPlanner: Sendable {
                     volumeKeys: keys,
                     displayNames: names,
                     volumeBSDNames: bsdNames,
-                    volumePaths: paths
+                    volumePaths: paths,
+                    unmountWholeDisk: unmountWholeDisk
                 )
             )
         }
@@ -130,5 +142,20 @@ public enum SleepGuardPlanner: Sendable {
                 activeProcesses: activeProcesses
             ) == nil
         }
+    }
+
+    public static func alreadyMountedKeys(
+        from previouslyUnmountedKeys: Set<String>,
+        in currentExternalVolumes: [DiskVolumeInfo]
+    ) -> Set<String> {
+        guard !previouslyUnmountedKeys.isEmpty else { return [] }
+        var mounted: Set<String> = []
+        for volume in currentExternalVolumes where !volume.isWholeDisk && volume.isMounted {
+            let key = CheckHistoryKeys.volumeKey(for: volume, fallbackBSDName: volume.bsdName)
+            if previouslyUnmountedKeys.contains(key) {
+                mounted.insert(key)
+            }
+        }
+        return mounted
     }
 }

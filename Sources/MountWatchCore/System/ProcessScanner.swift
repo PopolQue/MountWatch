@@ -15,6 +15,10 @@ public final class SystemProcessScanner: ProcessScanning {
     }
 
     public func scanFsckProcesses() -> [FsckProcessInfo] {
+        scanFsckProcesses(psTimeoutSeconds: 5.0)
+    }
+
+    public func scanFsckProcesses(psTimeoutSeconds: TimeInterval) -> [FsckProcessInfo] {
         let snapshot = scanKernelProcessTable()
         guard !snapshot.fsckPIDs.isEmpty else {
             return []
@@ -28,7 +32,7 @@ public final class SystemProcessScanner: ProcessScanning {
                 "LC_ALL": "C",
                 "LANG": "C",
             ],
-            timeoutSeconds: 5.0
+            timeoutSeconds: max(0.5, psTimeoutSeconds)
         ), !result.timedOut else {
             return []
         }

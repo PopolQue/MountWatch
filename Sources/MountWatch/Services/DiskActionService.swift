@@ -107,6 +107,25 @@ final class DiskActionService: Sendable {
         return true
     }
 
+    static func unmountPartitionSync(bsdName: String, timeoutSeconds: TimeInterval = 5.0) -> Bool {
+        let normalized = bsdName
+            .replacingOccurrences(of: "/dev/r", with: "")
+            .replacingOccurrences(of: "/dev/", with: "")
+        guard let result = SubprocessRunner.run(
+            executableURL: URL(fileURLWithPath: "/usr/sbin/diskutil"),
+            arguments: ["unmount", "/dev/\(normalized)"],
+            timeoutSeconds: timeoutSeconds
+        ) else {
+            MountWatchLog.actions.error("Sleep-Guard failed to launch diskutil unmount for /dev/\(normalized, privacy: .public)")
+            return false
+        }
+        if result.timedOut || result.exitCode != 0 {
+            MountWatchLog.actions.warning("Sleep-Guard unmount failed for /dev/\(normalized, privacy: .public) (exit \(result.exitCode), timedOut=\(result.timedOut))")
+            return false
+        }
+        return true
+    }
+
     func inspectOpenFiles(at url: URL) async -> [EjectBlocker] {
         await Task.detached(priority: .userInitiated) {
             Self.findBlockers(at: url)

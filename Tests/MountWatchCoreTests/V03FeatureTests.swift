@@ -378,20 +378,50 @@ struct V03FeatureTests {
         #expect(allPlan.candidates.count == 1)
         #expect(allPlan.candidates.first?.wholeDiskBSDName == "disk6")
 
-        // 3. Selected drives + active fsck safety guard on disk6
+        // 3. Selected drives on multi-partition disk only targets selected partition (per-partition unmount) + fsck guard on disk6
         let selectedSettings = MountWatchSettings(
             sleepGuardMode: .selectedDrives,
-            sleepGuardVolumeKeys: ["UUID-WORK", "UUID-BACKUP"]
+            sleepGuardVolumeKeys: ["UUID-WORK", "UUID-BACKUP"],
+            sleepGuardExcludedVolumeKeys: ["UUID-SCRATCH"]
         )
         let fsckPlan = SleepGuardPlanner.planSleepUnmounts(
             externalVolumes: allVolumes,
             activeProcesses: [makeFsckProcess(partition: "disk6s1", wholeDisk: "disk6")],
             settings: selectedSettings
         )
-        #expect(fsckPlan.candidates.map(\.wholeDiskBSDName) == ["disk4"])
+        #expect(fsckPlan.candidates.count == 1)
+        #expect(fsckPlan.candidates.first?.wholeDiskBSDName == "disk4")
+        #expect(fsckPlan.candidates.first?.unmountWholeDisk == false)
+        #expect(fsckPlan.candidates.first?.volumeBSDNames == ["disk4s1"])
+        #expect(fsckPlan.candidates.first?.volumeKeys == ["UUID-WORK"])
         #expect(fsckPlan.skippedForFsckNames == ["Backup"])
 
-        // 4. Wake remount matches by volumeUUID even when BSD disk number changes (disk6s1 -> disk9s1)
+        // Selecting both partitions on disk4 enables whole-disk unmount
+        let bothSelectedPlan = SleepGuardPlanner.planSleepUnmounts(
+            externalVolumes: [disk4Part1, disk4Part2],
+            activeProcesses: [],
+            settings: MountWatchSettings(
+                sleepGuardMode: .selectedDrives,
+                sleepGuardVolumeKeys: ["UUID-WORK", "UUID-SCRATCH"]
+            )
+        )
+        #expect(bothSelectedPlan.candidates.first?.unmountWholeDisk == true)
+
+        // 4. Wake remount retry & alreadyMountedKeys across slow USB re-enumeration
+        var pendingWakeKeys: Set<String> = ["UUID-WORK", "UUID-BACKUP"]
+        // Attempt 1: UUID-WORK already mounted by macOS, UUID-BACKUP not enumerated yet
+        let already1 = SleepGuardPlanner.alreadyMountedKeys(from: pendingWakeKeys, in: [disk4Part1])
+        #expect(already1 == ["UUID-WORK"])
+        pendingWakeKeys.subtract(already1)
+        let attempt1Remounts = SleepGuardPlanner.planWakeRemounts(
+            previouslyUnmountedKeys: pendingWakeKeys,
+            currentExternalVolumes: [disk4Part1],
+            activeProcesses: []
+        )
+        #expect(attempt1Remounts.isEmpty)
+        #expect(pendingWakeKeys == ["UUID-BACKUP"])
+
+        // Attempt 2: UUID-BACKUP finally enumerates as disk9s1
         let remountedDisk9 = DiskVolumeInfo(
             bsdName: "disk9s1",
             wholeDiskBSDName: "disk9",
@@ -408,12 +438,12 @@ struct V03FeatureTests {
             isWritable: true,
             isBrowsable: true
         )
-        let remounts = SleepGuardPlanner.planWakeRemounts(
-            previouslyUnmountedKeys: ["UUID-BACKUP"],
-            currentExternalVolumes: [remountedDisk9],
+        let attempt2Remounts = SleepGuardPlanner.planWakeRemounts(
+            previouslyUnmountedKeys: pendingWakeKeys,
+            currentExternalVolumes: [disk4Part1, remountedDisk9],
             activeProcesses: []
         )
-        #expect(remounts.map(\.bsdName) == ["disk9s1"])
+        #expect(attempt2Remounts.map(\.bsdName) == ["disk9s1"])
     }
 
     @Test("MountWatchSettings decodes legacy JSON without Sleep-Guard fields and sanitizes duplicates")
