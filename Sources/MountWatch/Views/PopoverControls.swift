@@ -185,9 +185,10 @@ struct SmartResultBannerView: View {
 
             switch result {
             case .report(let report):
+                let dotColor: Color = report.passed == false ? .red : (report.passed == true ? .green : .secondary)
                 HStack(spacing: 6) {
                     Circle()
-                        .fill(report.passed == false ? .red : .green)
+                        .fill(dotColor)
                         .frame(width: 6, height: 6)
                     Text(report.summary)
                         .font(.caption2.monospacedDigit())
@@ -205,9 +206,15 @@ struct SmartResultBannerView: View {
                     .controlSize(.mini)
                 }
             case .unsupported(let reason):
-                Text(reason)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                HStack(alignment: .top, spacing: 5) {
+                    Image(systemName: "info.circle")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    Text(reason)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
         .padding(6)

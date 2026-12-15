@@ -157,7 +157,7 @@ public final class SmartCtlReader: SmartHealthReading {
                 if direct.timedOut || sat.timedOut {
                     continuation.resume(returning: .unsupported("S.M.A.R.T. query timed out — this USB bridge may be unresponsive."))
                 } else {
-                    continuation.resume(returning: .unsupported("USB enclosure did not expose S.M.A.R.T. attributes (macOS blocks SAT pass-through on most USB drives)"))
+                    continuation.resume(returning: .unsupported("S.M.A.R.T. not available through this enclosure (macOS blocks SAT pass-through on most USB bridges)."))
                 }
             }
         }
