@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-15
+
+### Changed
+- Clarified S.M.A.R.T. banner states so unsupported USB enclosures explicitly report "not available through this enclosure" and partial S.M.A.R.T. reports without pass/fail use a neutral indicator.
+
 ### Fixed
 - Fixed an IOKit `io_object_t` double-release in `IOKitDiskStatsReader` when a media node has no `IOBlockStorageDriver` parent (e.g., virtual disk images).
 - Fixed `diskarbitrationd` detection in `SystemProcessScanner` (handling Darwin's 16-char `MAXCOMLEN` `p_comm` truncation and confirming via `proc_name`) so system-triggered `fsck` checks report accurately.
