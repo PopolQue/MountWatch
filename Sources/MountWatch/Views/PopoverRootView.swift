@@ -922,7 +922,7 @@ struct PopoverRootView: View {
     }
 
     private var appVersionLabel: String {
-        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.2.4"
+        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.3.0"
         return "MountWatch v\(ver)"
     }
 

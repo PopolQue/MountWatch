@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-15
+
+### Added
+- **Hub-Level `Eject Hub` & `Eject All` ("Safe to Unplug"):** Atomic whole-disk and hub-wide safe eject with live `fsck` safety guards, per-volume `lsof` blocker attribution, right-click menu bar quick eject, and an auto-dismissing green **Safe to unplug** confirmation banner.
+- **Zero-Sudo Sleep-Guard (`Unmount on Sleep` & `Auto-Remount on Wake`):** Opt-in `IORegisterForSystemPower` hook that cleanly unmounts eligible external drives before macOS sleeps (preventing improper-eject corruption when unplugging asleep) and automatically remounts still-attached drives by `volumeUUID` on wake with retry backoff.
+- **Live Mounted-Drive Activity & Error Alerts:** Tracks live `IOBlockStorageDriver` throughput pills (`↑ / ↓ MB/s`) while the popover is open, fires deduplicated macOS alerts if hardware read/write errors climb mid-session, and adds proactive right-click **Inspect Open Files…** (`lsof`).
+- **Drive Reliability Ledger ("Drive Passport"):** Extends `history.json` with backwards-compatible per-drive behavioral ledgers tracking dirty mounts, unexpected disconnects, failed mounts, lifetime IOKit errors/retries, peak negotiated link speed, and S.M.A.R.T. snapshots — surfaced via quiet `.watch` / `.atRisk` pills, inline **Drive Health History** drawers, and **Settings → Drives & Tools**.
+- **Graphical Launch & Optional Dock Icon:** Opening `MountWatch.app` interactively from Finder, Spotlight, Launchpad, or Dock automatically opens the popover (keeping Login Item launches silent in the menu bar), alongside a **Show icon in Dock** toggle (in both **Quick Settings** and **Settings → General**) and a native Dock menu.
+
+### Fixed
+- Credited initial I/O errors on newly plugged-in drives after launch without re-crediting stale pre-launch kernel counters.
+- Enforced a bounded Sleep-Guard pre-sleep budget (`<= 7s` inside the 8s `IOAllowPowerChange` cap), per-partition `diskutil unmount` for partial multi-volume `.selectedDrives` selection, and safe serial-queue drain on `SystemSleepGuardMonitor.stop()`.
+
 ## [0.2.4] - 2026-12-15
 
 ### Fixed

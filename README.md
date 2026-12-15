@@ -32,13 +32,14 @@ On a multi-terabyte spinning drive, that silent repair can take **15–60+ minut
 ### USB Hub & Drive Diagnostics
 - **Unified Hub Routing Tree:** Pairs logical USB 3 and companion USB 2.0 controllers into one physical hub view with signal-encoded rails, flagging `480 Mbps` bottlenecks and port-swap opportunities when a USB 3 drive is plugged into a USB 2.0 hub port.
 - **Tiered Bus-Power Tracking:** Evaluates allocated current (`mA`) against the host port budget and flags multi-HDD spin-up / high-draw surge risk (`< 70%` healthy, `70–89%` or `>= 2` rotational / `>= 800 mA` drives caution, `>= 90%` or overcurrent overload) alongside live bus fault counters.
-- **IOKit Error & S.M.A.R.T. Monitoring:** Tracks per-device read/write errors, retry counts, and rotational vs. solid-state media type without `sudo`. Inline `SMART` inspection activates on native S.M.A.R.T. transports (Thunderbolt, USB4, NVMe, PCIe, SATA), with right-click probing for USB bridges.
+- **IOKit Errors, Live Activity & S.M.A.R.T.:** Tracks per-device read/write errors, retry counts, and live mounted throughput (`↑ / ↓ MB/s`), firing mid-session hardware error alerts without `sudo`. Inline `SMART` activates on native S.M.A.R.T. transports (Thunderbolt, USB4, NVMe, PCIe, SATA), with right-click probing for USB bridges.
+- **Drive Reliability Ledger:** Accumulates per-UUID behavioral history (dirty mounts, unexpected disconnects, lifetime IOKit errors/retries, peak link speed, and S.M.A.R.T. snapshots) in `history.json` — giving meaningful drive health even on S.M.A.R.T.-blocked USB enclosures.
 
 ### Recovery & Customization
-- **Safe Eject & Blocker Lookup:** Unmounts volumes cleanly and surfaces locking processes via `lsof` (`Reveal` / `Retry`) when an eject is blocked, plus unexpected disconnect alerts.
-- **Guarded Read-Only Mount:** One-click `diskutil mount readOnly` for stubborn volumes, blocked from running while an active `fsck` pass holds the device.
-- **Noise Filtering & Aliases:** Filters out macOS APFS physical stores and container whole-disks from `.dmg` mounts, supports local display aliases for hubs and drives without altering exported diagnostics, and tails `diskarbitrationd`/kernel logs on demand.
-- **4-Tab Settings (`⌘,`):** Configure poll intervals, stall/grace thresholds, menu bar readout (`Speed`, `ETA`, `Elapsed`, `Icon Only`), granular notifications, ignored volumes, and `history.json` export.
+- **Eject Hub, `Eject All` & Open Files Lookup:** Safely eject an entire hub or all connected drives at once with a **Safe to unplug** confirmation, inspect open files proactively via `lsof`, or surface locking processes (`Reveal` / `Retry`) when an eject is blocked.
+- **Zero-Sudo Sleep-Guard:** Optional pre-sleep `diskutil unmountDisk` (`All External Drives` or `Selected Drives Only`, skipping active `fsck` checks) with UUID-matched auto-remount on wake so unplugging while asleep never corrupts exFAT/HFS+ drives.
+- **Guarded Mount & Read-Only Recovery:** One-click `Mount` and `Mount Read-Only` (`diskutil mount readOnly`) for unmounted-but-connected volumes, blocked from running while an active `fsck` pass holds the device.
+- **Noise Filtering, Aliases & Dock Toggle:** Filters out macOS APFS physical stores and container whole-disks from `.dmg` mounts, supports local display aliases without altering exported diagnostics, tails `diskarbitrationd`/kernel logs on demand, opens the popover on app-icon launch, and includes an optional **Show icon in Dock** toggle.
 
 ---
 
