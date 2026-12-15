@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-15
+
+### Fixed
+- Detached `standardInput` (`FileHandle.nullDevice`) in `SubprocessRunner` so child utilities (`diskutil`, `smartctl`, `lsof`, `ps`, `log`) can never hang waiting on stdin.
+- Replaced cross-thread `Process.isRunning` / `Process.terminate()` timer calls in `SubprocessRunner` with lock-guarded `TimeoutState` + `terminationHandler` and POSIX `SIGTERM`/`SIGKILL` signaling.
+- Routed `NSWorkspace.shared.unmountAndEjectDevice(at:)` in `DiskActionService.ejectVolume(at:)` onto `@MainActor` while keeping `lsof` blocker lookup off the main thread.
+
+### Changed
+- Removed the last remaining nil-guarded force-unwrap in `StorageTopologyTreeView` so the entire codebase has zero force-unwraps (`!`), `try!`, `as!`, or `fatalError`.
+
 ## [0.2.3] - 2026-12-15
 
 ### Changed
