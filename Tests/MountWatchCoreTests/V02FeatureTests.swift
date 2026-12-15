@@ -371,7 +371,10 @@ struct V02FeatureTests {
         #expect(!SystemProcessScanner.isDiskArbitrationProcessName("diskutility"))
         #expect(!SystemProcessScanner.isDiskArbitrationProcessName("diskarbitrationd-helper"))
     }
+}
 
+@Suite("SubprocessRunner", .serialized)
+struct SubprocessRunnerTests {
     @Test("SubprocessRunner drains large concurrent stdout and stderr without pipe deadlock")
     func subprocessRunnerDrainsLargeStdoutAndStderr() {
         let script = """

@@ -98,19 +98,21 @@ public enum SubprocessRunner: Sendable {
 
         let stdoutPipe = Pipe()
         let stderrPipe = Pipe()
-        process.standardInput = FileHandle.nullDevice
+        let nullInput = FileHandle(forReadingAtPath: "/dev/null")
+        if let nullInput {
+            process.standardInput = nullInput
+        }
+        defer {
+            try? nullInput?.close()
+        }
         process.standardOutput = stdoutPipe
         process.standardError = stderrPipe
 
         let timeoutState = TimeoutState()
-        process.terminationHandler = { _ in
-            timeoutState.markTerminated()
-        }
 
         do {
             try process.run()
         } catch {
-            process.terminationHandler = nil
             try? stdoutPipe.fileHandleForReading.close()
             try? stderrPipe.fileHandleForReading.close()
             return nil
@@ -149,7 +151,6 @@ public enum SubprocessRunner: Sendable {
         process.waitUntilExit()
         timeoutTimer.cancel()
         timeoutState.markTerminated()
-        process.terminationHandler = nil
         group.wait()
 
         try? outHandle.close()
