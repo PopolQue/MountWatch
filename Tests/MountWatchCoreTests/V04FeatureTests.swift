@@ -299,4 +299,202 @@ struct V04FeatureTests {
         let sameRes = ReleaseUpdateChecker.parseGitHubReleaseJSON(Data(newerJSON.utf8), currentVersion: "0.4.0")
         #expect(sameRes == .upToDate(currentVersion: "0.4.0"))
     }
+
+    @Test("DriveRepairTrend detects insufficient data, jitter noise floor, lengthening, throughput drop, and atRisk")
+    func repairTrendClassificationAndTier() {
+        let baseDate = Date(timeIntervalSince1970: 1_700_000_000)
+
+        // < 3 meaningful samples (ignores < 3s and .unexpectedDisconnect)
+        let insufficient = DriveReliabilityLedger(
+            volumeKey: "VOL-1",
+            volumeName: "Backup",
+            firstSeenAt: baseDate,
+            lastSeenAt: baseDate,
+            repairHistory: [
+                DriveRepairSample(completedAt: baseDate, durationSeconds: 2.0, bytesScanned: 100_000_000),
+                DriveRepairSample(completedAt: baseDate.addingTimeInterval(120), durationSeconds: 20.0, bytesScanned: 1_000_000_000, outcome: .unexpectedDisconnect),
+                DriveRepairSample(completedAt: baseDate.addingTimeInterval(240), durationSeconds: 20.0, bytesScanned: 1_000_000_000),
+                DriveRepairSample(completedAt: baseDate.addingTimeInterval(360), durationSeconds: 50.0, bytesScanned: 1_000_000_000)
+            ]
+        )
+        #expect(insufficient.meaningfulRepairSamples.count == 2)
+        #expect(insufficient.repairTrend == .insufficientData)
+        #expect(insufficient.tier == .ok)
+
+        // Jitter below +15s delta floor stays stable
+        let jitter = DriveReliabilityLedger(
+            volumeKey: "VOL-2",
+            volumeName: "Thumb",
+            firstSeenAt: baseDate,
+            lastSeenAt: baseDate,
+            repairHistory: [
+                DriveRepairSample(completedAt: baseDate, durationSeconds: 5.0, bytesScanned: 500_000_000),
+                DriveRepairSample(completedAt: baseDate.addingTimeInterval(120), durationSeconds: 6.0, bytesScanned: 600_000_000),
+                DriveRepairSample(completedAt: baseDate.addingTimeInterval(240), durationSeconds: 12.0, bytesScanned: 1_200_000_000)
+            ]
+        )
+        #expect(jitter.repairTrend == .stable)
+        #expect(jitter.tier == .ok)
+
+        // Lengthening without throughput drop -> .watch
+        let steadyThroughput = DriveReliabilityLedger(
+            volumeKey: "VOL-3",
+            volumeName: "Archive",
+            firstSeenAt: baseDate,
+            lastSeenAt: baseDate,
+            repairHistory: [
+                DriveRepairSample(completedAt: baseDate, durationSeconds: 20.0, bytesScanned: 2_000_000_000),
+                DriveRepairSample(completedAt: baseDate.addingTimeInterval(120), durationSeconds: 24.0, bytesScanned: 2_400_000_000),
+                DriveRepairSample(completedAt: baseDate.addingTimeInterval(240), durationSeconds: 45.0, bytesScanned: 4_500_000_000)
+            ]
+        )
+        if case let .lengthening(ratio, baseline, latest, throughputDropped) = steadyThroughput.repairTrend {
+            #expect(ratio >= 2.2)
+            #expect(baseline == 20.0)
+            #expect(latest == 45.0)
+            #expect(throughputDropped == false)
+        } else {
+            Issue.record("Expected lengthening trend")
+        }
+        #expect(steadyThroughput.tier == .watch)
+        #expect(steadyThroughput.compactBadgeLabel == "↑ 2.2×")
+
+        // Severe lengthening (>= 2.5x) with throughput drop -> .atRisk
+        let degradedThroughput = DriveReliabilityLedger(
+            volumeKey: "VOL-4",
+            volumeName: "FailingHDD",
+            firstSeenAt: baseDate,
+            lastSeenAt: baseDate,
+            repairHistory: [
+                DriveRepairSample(completedAt: baseDate, durationSeconds: 20.0, bytesScanned: 2_000_000_000),
+                DriveRepairSample(completedAt: baseDate.addingTimeInterval(120), durationSeconds: 24.0, bytesScanned: 2_400_000_000),
+                DriveRepairSample(completedAt: baseDate.addingTimeInterval(240), durationSeconds: 60.0, bytesScanned: 2_000_000_000)
+            ]
+        )
+        if case let .lengthening(ratio, _, _, throughputDropped) = degradedThroughput.repairTrend {
+            #expect(ratio == 3.0)
+            #expect(throughputDropped == true)
+        } else {
+            Issue.record("Expected lengthening trend with throughput drop")
+        }
+        #expect(degradedThroughput.tier == .atRisk)
+        #expect(degradedThroughput.compactBadgeLabel == "↑ 3.0×")
+        #expect(degradedThroughput.recentDurationProgression == "00:20 → 00:24 → 01:00")
+    }
+
+    @Test("FileCheckHistoryStore caps repairHistory at 20 samples and backfills v0.3 JSON ledgers")
+    func repairHistoryPersistenceCapAndBackfill() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mw-repair-history-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let historyURL = tempDir.appendingPathComponent("history.json")
+        let store = FileCheckHistoryStore(fileURL: historyURL)
+        let baseDate = Date(timeIntervalSince1970: 1_700_000_000)
+
+        for idx in 0..<25 {
+            let started = baseDate.addingTimeInterval(Double(idx) * 300)
+            let duration = TimeInterval(10 + idx)
+            let record = CompletedCheckRecord(
+                volumeName: "CapDrive",
+                bsdName: "disk9s1",
+                filesystem: "exfat",
+                startedAt: started,
+                finishedAt: started.addingTimeInterval(duration),
+                durationSeconds: duration,
+                outcome: .mounted(URL(fileURLWithPath: "/Volumes/CapDrive")),
+                totalBytesRead: 1_000_000_000,
+                totalBytesWritten: 0,
+                readErrors: 0,
+                writeErrors: 0,
+                readRetries: 0,
+                volumeKey: "UUID-CAP"
+            )
+            store.recordCompletion(record)
+        }
+
+        let loaded = store.loadDriveLedgers()["UUID-CAP"]
+        #expect(loaded?.repairHistory.count == FileCheckHistoryStore.maxRepairSamplesPerDrive)
+        #expect(loaded?.repairHistory.first?.durationSeconds == 15.0)
+        #expect(loaded?.repairHistory.last?.durationSeconds == 34.0)
+
+        // Verify v0.3 JSON without repairHistory field decodes and backfills from records
+        let legacyURL = tempDir.appendingPathComponent("legacy-history.json")
+        let legacyJSON = """
+        {
+          "baselines": {},
+          "driveLedgers": {
+            "UUID-LEGACY": {
+              "cumulativeReadErrors": 0,
+              "cumulativeRetries": 0,
+              "cumulativeWriteErrors": 0,
+              "dirtyMountCount": 3,
+              "failedMountCount": 0,
+              "firstSeenAt": "2026-01-01T00:00:00Z",
+              "lastSeenAt": "2026-01-03T00:00:00Z",
+              "unexpectedDisconnectCount": 0,
+              "volumeKey": "UUID-LEGACY",
+              "volumeName": "LegacyDrive"
+            }
+          },
+          "records": [
+            {
+              "bsdName": "disk7s1",
+              "durationSeconds": 60,
+              "filesystem": "exfat",
+              "finishedAt": "2026-01-03T00:01:00Z",
+              "id": "00000000-0000-0000-0000-000000000003",
+              "outcome": {"mounted":{"_0":"file:///Volumes/LegacyDrive"}},
+              "readErrors": 0,
+              "readRetries": 0,
+              "startedAt": "2026-01-03T00:00:00Z",
+              "totalBytesRead": 1000000000,
+              "totalBytesWritten": 0,
+              "volumeKey": "UUID-LEGACY",
+              "volumeName": "LegacyDrive",
+              "writeErrors": 0
+            },
+            {
+              "bsdName": "disk7s1",
+              "durationSeconds": 22,
+              "filesystem": "exfat",
+              "finishedAt": "2026-01-02T00:00:22Z",
+              "id": "00000000-0000-0000-0000-000000000002",
+              "outcome": {"mounted":{"_0":"file:///Volumes/LegacyDrive"}},
+              "readErrors": 0,
+              "readRetries": 0,
+              "startedAt": "2026-01-02T00:00:00Z",
+              "totalBytesRead": 1000000000,
+              "totalBytesWritten": 0,
+              "volumeKey": "UUID-LEGACY",
+              "volumeName": "LegacyDrive",
+              "writeErrors": 0
+            },
+            {
+              "bsdName": "disk7s1",
+              "durationSeconds": 20,
+              "filesystem": "exfat",
+              "finishedAt": "2026-01-01T00:00:20Z",
+              "id": "00000000-0000-0000-0000-000000000001",
+              "outcome": {"mounted":{"_0":"file:///Volumes/LegacyDrive"}},
+              "readErrors": 0,
+              "readRetries": 0,
+              "startedAt": "2026-01-01T00:00:00Z",
+              "totalBytesRead": 1000000000,
+              "totalBytesWritten": 0,
+              "volumeKey": "UUID-LEGACY",
+              "volumeName": "LegacyDrive",
+              "writeErrors": 0
+            }
+          ]
+        }
+        """
+        try Data(legacyJSON.utf8).write(to: legacyURL)
+        let legacyStore = FileCheckHistoryStore(fileURL: legacyURL)
+        let legacyLedger = legacyStore.loadDriveLedgers()["UUID-LEGACY"]
+        #expect(legacyLedger?.repairHistory.count == 3)
+        #expect(legacyLedger?.repairHistory.map(\.durationSeconds) == [20.0, 22.0, 60.0])
+        #expect(legacyLedger?.repairTrend.isLengthening == true)
+    }
 }

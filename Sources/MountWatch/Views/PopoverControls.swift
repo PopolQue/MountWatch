@@ -488,6 +488,40 @@ struct DriveReliabilityBannerView: View {
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
 
+            if let progression = ledger.recentDurationProgression {
+                let recent = Array(ledger.meaningfulRepairSamples.suffix(8))
+                let maxDuration = max(recent.map(\.durationSeconds).max() ?? 1.0, 1.0)
+                HStack(alignment: .bottom, spacing: 6) {
+                    HStack(alignment: .bottom, spacing: 2) {
+                        ForEach(Array(recent.enumerated()), id: \.element.id) { index, sample in
+                            let normalized = max(0.2, sample.durationSeconds / maxDuration)
+                            let isLatest = index == recent.count - 1
+                            RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                                .fill(isLatest && ledger.repairTrend.isLengthening ? tierColor : Color.secondary.opacity(0.55))
+                                .frame(width: 4, height: CGFloat(4.0 + normalized * 10.0))
+                        }
+                    }
+                    .frame(height: 14, alignment: .bottom)
+
+                    Text("Repairs: \(progression)")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.head)
+                }
+            }
+
+            if case let .lengthening(ratio, baselineSeconds, latestSeconds, throughputDropped) = ledger.repairTrend {
+                let dropNote = throughputDropped ? " · throughput dropped" : ""
+                Text(
+                    "Repairs taking \(String(format: "%.1f", ratio))× longer "
+                        + "(\(MountWatchFormatters.formatElapsed(baselineSeconds)) → \(MountWatchFormatters.formatElapsed(latestSeconds)))\(dropNote)"
+                )
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(tierColor)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+
             HStack(spacing: 8) {
                 if let peak = ledger.peakLinkSpeedLabel, !peak.isEmpty {
                     Text("Peak link: \(peak)")

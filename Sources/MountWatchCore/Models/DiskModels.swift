@@ -910,6 +910,59 @@ public enum DriveReliabilityTier: Int, Comparable, Codable, Sendable {
     }
 }
 
+public struct DriveRepairSample: Codable, Sendable, Equatable, Identifiable {
+    public let id: UUID
+    public let completedAt: Date
+    public let durationSeconds: TimeInterval
+    public let bytesScanned: UInt64
+    public let readErrors: UInt64
+    public let writeErrors: UInt64
+    public let retries: UInt64
+    public let outcome: CheckOutcome
+
+    public init(
+        id: UUID = UUID(),
+        completedAt: Date,
+        durationSeconds: TimeInterval,
+        bytesScanned: UInt64 = 0,
+        readErrors: UInt64 = 0,
+        writeErrors: UInt64 = 0,
+        retries: UInt64 = 0,
+        outcome: CheckOutcome = .mounted(URL(fileURLWithPath: "/Volumes"))
+    ) {
+        self.id = id
+        self.completedAt = completedAt
+        self.durationSeconds = durationSeconds
+        self.bytesScanned = bytesScanned
+        self.readErrors = readErrors
+        self.writeErrors = writeErrors
+        self.retries = retries
+        self.outcome = outcome
+    }
+
+    public var averageBytesPerSecond: Double {
+        guard durationSeconds > 0, bytesScanned > 0 else { return 0 }
+        return Double(bytesScanned) / durationSeconds
+    }
+
+    public var totalErrors: UInt64 {
+        readErrors + writeErrors
+    }
+}
+
+public enum DriveRepairTrend: Sendable, Equatable {
+    case insufficientData
+    case stable
+    case lengthening(ratio: Double, baselineSeconds: TimeInterval, latestSeconds: TimeInterval, throughputDropped: Bool)
+
+    public var isLengthening: Bool {
+        if case .lengthening = self {
+            return true
+        }
+        return false
+    }
+}
+
 public struct DriveReliabilityLedger: Codable, Sendable, Equatable, Identifiable {
     public var id: String { volumeKey }
     public let volumeKey: String
@@ -929,6 +982,28 @@ public struct DriveReliabilityLedger: Codable, Sendable, Equatable, Identifiable
     public var lastSmartTemperatureC: Int?
     public var lastSmartCheckedAt: Date?
     public var lastErrorAt: Date?
+    public var repairHistory: [DriveRepairSample]
+
+    private enum CodingKeys: String, CodingKey {
+        case volumeKey
+        case volumeName
+        case filesystem
+        case firstSeenAt
+        case lastSeenAt
+        case dirtyMountCount
+        case unexpectedDisconnectCount
+        case failedMountCount
+        case cumulativeReadErrors
+        case cumulativeWriteErrors
+        case cumulativeRetries
+        case peakLinkSpeedLabel
+        case peakLinkSpeedMbps
+        case lastSmartPassed
+        case lastSmartTemperatureC
+        case lastSmartCheckedAt
+        case lastErrorAt
+        case repairHistory
+    }
 
     public init(
         volumeKey: String,
@@ -947,7 +1022,8 @@ public struct DriveReliabilityLedger: Codable, Sendable, Equatable, Identifiable
         lastSmartPassed: Bool? = nil,
         lastSmartTemperatureC: Int? = nil,
         lastSmartCheckedAt: Date? = nil,
-        lastErrorAt: Date? = nil
+        lastErrorAt: Date? = nil,
+        repairHistory: [DriveRepairSample] = []
     ) {
         self.volumeKey = volumeKey
         self.volumeName = volumeName
@@ -966,17 +1042,113 @@ public struct DriveReliabilityLedger: Codable, Sendable, Equatable, Identifiable
         self.lastSmartTemperatureC = lastSmartTemperatureC
         self.lastSmartCheckedAt = lastSmartCheckedAt
         self.lastErrorAt = lastErrorAt
+        self.repairHistory = repairHistory
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        volumeKey = try container.decode(String.self, forKey: .volumeKey)
+        volumeName = try container.decode(String.self, forKey: .volumeName)
+        filesystem = try container.decodeIfPresent(String.self, forKey: .filesystem)
+        firstSeenAt = try container.decode(Date.self, forKey: .firstSeenAt)
+        lastSeenAt = try container.decode(Date.self, forKey: .lastSeenAt)
+        dirtyMountCount = try container.decode(Int.self, forKey: .dirtyMountCount)
+        unexpectedDisconnectCount = try container.decode(Int.self, forKey: .unexpectedDisconnectCount)
+        failedMountCount = try container.decode(Int.self, forKey: .failedMountCount)
+        cumulativeReadErrors = try container.decode(UInt64.self, forKey: .cumulativeReadErrors)
+        cumulativeWriteErrors = try container.decode(UInt64.self, forKey: .cumulativeWriteErrors)
+        cumulativeRetries = try container.decode(UInt64.self, forKey: .cumulativeRetries)
+        peakLinkSpeedLabel = try container.decodeIfPresent(String.self, forKey: .peakLinkSpeedLabel)
+        peakLinkSpeedMbps = try container.decodeIfPresent(Int.self, forKey: .peakLinkSpeedMbps)
+        lastSmartPassed = try container.decodeIfPresent(Bool.self, forKey: .lastSmartPassed)
+        lastSmartTemperatureC = try container.decodeIfPresent(Int.self, forKey: .lastSmartTemperatureC)
+        lastSmartCheckedAt = try container.decodeIfPresent(Date.self, forKey: .lastSmartCheckedAt)
+        lastErrorAt = try container.decodeIfPresent(Date.self, forKey: .lastErrorAt)
+        repairHistory = try container.decodeIfPresent([DriveRepairSample].self, forKey: .repairHistory) ?? []
     }
 
     public var totalCumulativeErrors: UInt64 {
         cumulativeReadErrors + cumulativeWriteErrors
     }
 
+    public var meaningfulRepairSamples: [DriveRepairSample] {
+        repairHistory
+            .filter { $0.durationSeconds >= 3.0 && $0.outcome != .unexpectedDisconnect }
+            .sorted { $0.completedAt < $1.completedAt }
+    }
+
+    public var repairTrend: DriveRepairTrend {
+        let samples = meaningfulRepairSamples
+        guard samples.count >= 3 else {
+            return .insufficientData
+        }
+
+        let baselineCount = max(1, samples.count - 2)
+        let baselineSamples = Array(samples.prefix(baselineCount))
+        let baselineSeconds = Self.median(baselineSamples.map(\.durationSeconds))
+        guard baselineSeconds > 0 else {
+            return .insufficientData
+        }
+
+        let latest = samples[samples.count - 1]
+        let previous = samples[samples.count - 2]
+        let recentSeconds = (previous.durationSeconds + latest.durationSeconds) / 2.0
+
+        let latestRatio = latest.durationSeconds / baselineSeconds
+        let recentRatio = recentSeconds / baselineSeconds
+        let deltaSeconds = latest.durationSeconds - baselineSeconds
+
+        guard latestRatio >= 1.5, recentRatio >= 1.35, deltaSeconds >= 15.0 else {
+            return .stable
+        }
+
+        let baselineSpeeds = baselineSamples.map(\.averageBytesPerSecond).filter { $0 > 0 }
+        let throughputDropped: Bool
+        if !baselineSpeeds.isEmpty, latest.averageBytesPerSecond > 0 {
+            let baselineThroughput = Self.median(baselineSpeeds)
+            throughputDropped = latest.averageBytesPerSecond <= baselineThroughput * 0.65
+        } else {
+            throughputDropped = false
+        }
+
+        return .lengthening(
+            ratio: latestRatio,
+            baselineSeconds: baselineSeconds,
+            latestSeconds: latest.durationSeconds,
+            throughputDropped: throughputDropped
+        )
+    }
+
+    public var recentDurationProgression: String? {
+        let samples = meaningfulRepairSamples
+        guard !samples.isEmpty else { return nil }
+        return samples.suffix(5)
+            .map { MountWatchFormatters.formatElapsed($0.durationSeconds) }
+            .joined(separator: " → ")
+    }
+
+    private static func median(_ values: [Double]) -> Double {
+        let sorted = values.sorted()
+        guard !sorted.isEmpty else { return 0 }
+        let mid = sorted.count / 2
+        if sorted.count.isMultiple(of: 2) {
+            return (sorted[mid - 1] + sorted[mid]) / 2.0
+        }
+        return sorted[mid]
+    }
+
     public var tier: DriveReliabilityTier {
-        if totalCumulativeErrors >= 5 || lastSmartPassed == false || failedMountCount >= 2 {
+        let isSevereSlowdown: Bool
+        if case let .lengthening(ratio, _, _, _) = repairTrend, ratio >= 2.5 {
+            isSevereSlowdown = true
+        } else {
+            isSevereSlowdown = false
+        }
+
+        if totalCumulativeErrors >= 5 || lastSmartPassed == false || failedMountCount >= 2 || isSevereSlowdown {
             return .atRisk
         }
-        if totalCumulativeErrors >= 1 || dirtyMountCount >= 3 || unexpectedDisconnectCount >= 3 || cumulativeRetries >= 5 {
+        if totalCumulativeErrors >= 1 || dirtyMountCount >= 3 || unexpectedDisconnectCount >= 3 || cumulativeRetries >= 5 || repairTrend.isLengthening {
             return .watch
         }
         return .ok
@@ -993,10 +1165,16 @@ public struct DriveReliabilityLedger: Codable, Sendable, Equatable, Identifiable
             if totalCumulativeErrors > 0 {
                 return "\(totalCumulativeErrors) err"
             }
+            if case let .lengthening(ratio, _, _, _) = repairTrend, ratio >= 2.5 {
+                return "↑ \(String(format: "%.1f", ratio))×"
+            }
             return "\(failedMountCount) failed"
         case .watch:
             if totalCumulativeErrors > 0 {
                 return "\(totalCumulativeErrors) err"
+            }
+            if case let .lengthening(ratio, _, _, _) = repairTrend {
+                return "↑ \(String(format: "%.1f", ratio))×"
             }
             if dirtyMountCount >= 3 {
                 return "\(dirtyMountCount) dirty"
@@ -1020,6 +1198,9 @@ public struct DriveReliabilityLedger: Codable, Sendable, Equatable, Identifiable
             parts.append("\(totalCumulativeErrors) I/O \(totalCumulativeErrors == 1 ? "error" : "errors")")
         } else if cumulativeRetries > 0 {
             parts.append("\(cumulativeRetries) \(cumulativeRetries == 1 ? "retry" : "retries")")
+        }
+        if case let .lengthening(ratio, _, _, _) = repairTrend {
+            parts.append("Repairs ↑ \(String(format: "%.1f", ratio))× slower")
         }
         if let peakLinkSpeedLabel, !peakLinkSpeedLabel.isEmpty {
             parts.append("Peak \(peakLinkSpeedLabel)")

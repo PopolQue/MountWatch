@@ -42,6 +42,7 @@ struct SettingsWindowView: View {
     @State private var selectedPane: SettingsPane = .general
     @State private var newIgnoredVolume = ""
     @State private var showResetConfirmation = false
+    @State private var expandedRepairHistoryKeys: Set<String> = []
 
     var body: some View {
         HStack(spacing: 0) {
@@ -516,39 +517,88 @@ struct SettingsWindowView: View {
                         let baseline = store.volumeBaselines[key]
                         let name = ledger?.volumeName ?? baseline?.volumeName ?? key
 
-                        HStack(alignment: .center, spacing: 8) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                HStack(spacing: 6) {
-                                    Text(name)
-                                        .font(.callout.weight(.medium))
-                                    if let ledger, ledger.tier != .ok {
-                                        let color: Color = ledger.tier == .atRisk ? .red : .orange
-                                        Text(ledger.tier.label)
-                                            .font(.caption2.weight(.semibold))
-                                            .foregroundStyle(color)
-                                            .padding(.horizontal, 5)
-                                            .padding(.vertical, 1)
-                                            .background(Capsule().fill(color.opacity(0.14)))
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(alignment: .center, spacing: 8) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack(spacing: 6) {
+                                        Text(name)
+                                            .font(.callout.weight(.medium))
+                                        if let ledger, ledger.tier != .ok {
+                                            let color: Color = ledger.tier == .atRisk ? .red : .orange
+                                            Text(ledger.tier.label)
+                                                .font(.caption2.weight(.semibold))
+                                                .foregroundStyle(color)
+                                                .padding(.horizontal, 5)
+                                                .padding(.vertical, 1)
+                                                .background(Capsule().fill(color.opacity(0.14)))
+                                        }
+                                    }
+
+                                    if let ledger {
+                                        Text(ledger.summaryLine)
+                                            .font(.caption.monospacedDigit())
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    if let baseline {
+                                        Text("ETA baseline: \(MountWatchFormatters.formatBytes(baseline.lastBytesScanned)) · \(baseline.checkCount) \(baseline.checkCount == 1 ? "check" : "checks")")
+                                            .font(.caption2.monospacedDigit())
+                                            .foregroundStyle(.tertiary)
                                     }
                                 }
+                                Spacer()
+                                Button("Reset") {
+                                    store.removeBaseline(forVolumeKey: key)
+                                    store.removeDriveLedger(forVolumeKey: key)
+                                    expandedRepairHistoryKeys.remove(key)
+                                }
+                                .buttonStyle(.borderless)
+                            }
 
-                                if let ledger {
-                                    Text(ledger.summaryLine)
-                                        .font(.caption.monospacedDigit())
+                            if let ledger, !ledger.repairHistory.isEmpty {
+                                DisclosureGroup(
+                                    isExpanded: Binding(
+                                        get: { expandedRepairHistoryKeys.contains(key) },
+                                        set: { isExpanded in
+                                            if isExpanded {
+                                                expandedRepairHistoryKeys.insert(key)
+                                            } else {
+                                                expandedRepairHistoryKeys.remove(key)
+                                            }
+                                        }
+                                    )
+                                ) {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        ForEach(ledger.repairHistory.reversed()) { sample in
+                                            HStack(spacing: 8) {
+                                                Text(sample.completedAt.formatted(date: .abbreviated, time: .shortened))
+                                                    .foregroundStyle(.secondary)
+                                                Text(MountWatchFormatters.formatElapsed(sample.durationSeconds))
+                                                    .fontWeight(.medium)
+                                                if sample.bytesScanned > 0 {
+                                                    let speed = sample.averageBytesPerSecond > 0
+                                                        ? " (\(MountWatchFormatters.formatSpeed(sample.averageBytesPerSecond)))"
+                                                        : ""
+                                                    Text("\(MountWatchFormatters.formatBytes(sample.bytesScanned))\(speed)")
+                                                        .foregroundStyle(.secondary)
+                                                }
+                                                if sample.totalErrors > 0 {
+                                                    Text("\(sample.totalErrors) err")
+                                                        .foregroundStyle(.red)
+                                                }
+                                                Spacer()
+                                                Text(repairOutcomeLabel(sample.outcome))
+                                                    .foregroundStyle(.tertiary)
+                                            }
+                                            .font(.caption2.monospacedDigit())
+                                        }
+                                    }
+                                    .padding(.top, 4)
+                                } label: {
+                                    Text("Repair History (\(ledger.repairHistory.count))")
+                                        .font(.caption2.weight(.medium))
                                         .foregroundStyle(.secondary)
                                 }
-                                if let baseline {
-                                    Text("ETA baseline: \(MountWatchFormatters.formatBytes(baseline.lastBytesScanned)) · \(baseline.checkCount) \(baseline.checkCount == 1 ? "check" : "checks")")
-                                        .font(.caption2.monospacedDigit())
-                                        .foregroundStyle(.tertiary)
-                                }
                             }
-                            Spacer()
-                            Button("Reset") {
-                                store.removeBaseline(forVolumeKey: key)
-                                store.removeDriveLedger(forVolumeKey: key)
-                            }
-                            .buttonStyle(.borderless)
                         }
                     }
 
@@ -814,5 +864,18 @@ struct SettingsWindowView: View {
         guard !trimmed.isEmpty else { return }
         store.addIgnoredVolume(trimmed)
         newIgnoredVolume = ""
+    }
+
+    private func repairOutcomeLabel(_ outcome: CheckOutcome) -> String {
+        switch outcome {
+        case .mounted:
+            return "Mounted"
+        case .failedToMount:
+            return "Mount Failed"
+        case .interrupted:
+            return "Interrupted"
+        case .unexpectedDisconnect:
+            return "Disconnected"
+        }
     }
 }

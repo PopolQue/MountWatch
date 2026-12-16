@@ -167,6 +167,14 @@ enum MountWatchCLI {
         }
         for ledger in ledgers {
             print("[\(ledger.tier.label)] \(ledger.volumeName) (\(ledger.volumeKey)) — \(ledger.summaryLine)")
+            if let progression = ledger.recentDurationProgression {
+                let count = ledger.meaningfulRepairSamples.count
+                if case let .lengthening(ratio, _, _, _) = ledger.repairTrend {
+                    print("    Repairs (\(count)): \(progression) [↑ \(String(format: "%.1f", ratio))× slower]")
+                } else {
+                    print("    Repairs (\(count)): \(progression)")
+                }
+            }
         }
     }
 

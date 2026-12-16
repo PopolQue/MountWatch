@@ -92,7 +92,8 @@ public enum DiagnosticReportBuilder: Sendable {
             lines.append("- No recorded drive reliability history")
         } else {
             for ledger in driveLedgers.values.sorted(by: { $0.volumeName.localizedCaseInsensitiveCompare($1.volumeName) == .orderedAscending }) {
-                lines.append("- **\(ledger.volumeName)** (`\(ledger.volumeKey)`) [\(ledger.tier.label)]: \(ledger.summaryLine)")
+                let repairNote = ledger.recentDurationProgression.map { " · Repairs: \($0)" } ?? ""
+                lines.append("- **\(ledger.volumeName)** (`\(ledger.volumeKey)`) [\(ledger.tier.label)]: \(ledger.summaryLine)\(repairNote)")
             }
         }
         lines.append("")

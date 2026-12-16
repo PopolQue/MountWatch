@@ -387,6 +387,9 @@ public final class FileCheckHistoryStore: CheckHistoryStoring, @unchecked Sendab
                     ledger.lastErrorAt = record.finishedAt
                 }
             }
+            if let sample = Self.makeRepairSample(from: record) {
+                Self.appendRepairSample(sample, to: &ledger.repairHistory)
+            }
             snapshot.driveLedgers[key] = ledger
 
             writeSnapshot(snapshot)
@@ -446,6 +449,8 @@ public final class FileCheckHistoryStore: CheckHistoryStoring, @unchecked Sendab
             var snapshot = try decoder.decode(Snapshot.self, from: data)
             if snapshot.driveLedgers.isEmpty && (!snapshot.baselines.isEmpty || !snapshot.records.isEmpty) {
                 snapshot.driveLedgers = Self.seedLedgers(from: snapshot)
+            } else if !snapshot.records.isEmpty {
+                Self.backfillRepairHistory(into: &snapshot.driveLedgers, from: snapshot.records)
             }
             return snapshot
         } catch {
@@ -499,7 +504,59 @@ public final class FileCheckHistoryStore: CheckHistoryStoring, @unchecked Sendab
                 )
             }
         }
+        backfillRepairHistory(into: &ledgers, from: snapshot.records)
         return ledgers
+    }
+
+    public static let maxRepairSamplesPerDrive = 20
+
+    private static func makeRepairSample(from record: CompletedCheckRecord) -> DriveRepairSample? {
+        guard record.outcome != .unexpectedDisconnect, record.durationSeconds >= 1.0 else {
+            return nil
+        }
+        return DriveRepairSample(
+            completedAt: record.finishedAt,
+            durationSeconds: record.durationSeconds,
+            bytesScanned: record.totalBytesRead,
+            readErrors: record.readErrors,
+            writeErrors: record.writeErrors,
+            retries: record.readRetries,
+            outcome: record.outcome
+        )
+    }
+
+    private static func appendRepairSample(_ sample: DriveRepairSample, to history: inout [DriveRepairSample]) {
+        if let existingIdx = history.lastIndex(where: {
+            $0.outcome == sample.outcome && abs($0.completedAt.timeIntervalSince(sample.completedAt)) < 60
+        }) {
+            history[existingIdx] = sample
+        } else {
+            history.append(sample)
+        }
+        history.sort { $0.completedAt < $1.completedAt }
+        if history.count > maxRepairSamplesPerDrive {
+            history.removeFirst(history.count - maxRepairSamplesPerDrive)
+        }
+    }
+
+    private static func backfillRepairHistory(
+        into ledgers: inout [String: DriveReliabilityLedger],
+        from records: [CompletedCheckRecord]
+    ) {
+        let grouped = Dictionary(grouping: records) { $0.volumeKey ?? $0.bsdName }
+        for (key, var ledger) in ledgers where ledger.repairHistory.isEmpty {
+            guard let matchingRecords = grouped[key], !matchingRecords.isEmpty else { continue }
+            var history: [DriveRepairSample] = []
+            for record in matchingRecords.sorted(by: { $0.finishedAt < $1.finishedAt }) {
+                if let sample = makeRepairSample(from: record) {
+                    appendRepairSample(sample, to: &history)
+                }
+            }
+            if !history.isEmpty {
+                ledger.repairHistory = history
+                ledgers[key] = ledger
+            }
+        }
     }
 
     private func writeSnapshot(_ snapshot: Snapshot) {
