@@ -109,13 +109,6 @@ public final class SystemBackgroundDiskWorkReader: BackgroundDiskWorkReading, @u
     ) -> [String: DiskBackgroundContext] {
         var contexts: [String: DiskBackgroundContext] = [:]
 
-        for volume in volumes where !volume.isWholeDisk && !volume.isMounted && volume.isEncrypted {
-            let whole = MountWatchFormatters.extractWholeDiskBSDName(from: volume.wholeDiskBSDName)
-            if !activeFsckWholeDisks.contains(whole) {
-                contexts[volume.bsdName] = DiskBackgroundContext(kind: .encryptedLocked, detail: nil)
-            }
-        }
-
         let mountedExternal = volumes.filter { !$0.isWholeDisk && $0.isMounted && !$0.isVirtualDiskImage }
         guard !mountedExternal.isEmpty else { return contexts }
 
@@ -163,13 +156,13 @@ public final class SystemBackgroundDiskWorkReader: BackgroundDiskWorkReading, @u
     }
 
     private func readTmutilStatusRateLimited(now: Date) -> BackgroundWorkParser.TmutilStatus? {
-        let cached: BackgroundWorkParser.TmutilStatus? = lock.withLock {
+        let cached: (hit: Bool, status: BackgroundWorkParser.TmutilStatus?) = lock.withLock {
             if let last = lastTmutilQueryAt, now.timeIntervalSince(last) < 10.0 {
-                return cachedTmutilStatus
+                return (true, cachedTmutilStatus)
             }
-            return nil
+            return (false, nil)
         }
-        if let cached { return cached }
+        if cached.hit { return cached.status }
 
         guard let result = SubprocessRunner.run(
             executableURL: URL(fileURLWithPath: "/usr/bin/tmutil"),
@@ -177,6 +170,10 @@ public final class SystemBackgroundDiskWorkReader: BackgroundDiskWorkReading, @u
             timeoutSeconds: 3.0
         ), !result.timedOut, result.exitCode == 0,
            let text = String(data: result.stdout, encoding: .utf8) else {
+            lock.withLock {
+                lastTmutilQueryAt = now
+                cachedTmutilStatus = nil
+            }
             return nil
         }
 

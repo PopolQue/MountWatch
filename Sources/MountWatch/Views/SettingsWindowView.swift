@@ -630,6 +630,7 @@ struct SettingsWindowView: View {
                     Button(store.copiedFeedbackID == "full-diagnostic-report" ? "Copied Report" : "Copy Full Diagnostic Report") {
                         store.copyFullDiagnosticReport()
                     }
+                    .help("Copies a Markdown summary for bug reports (includes volume names, hardware models, and recent disk logs)")
                 }
             } header: {
                 Text("S.M.A.R.T. & History Data")
@@ -801,7 +802,7 @@ struct SettingsWindowView: View {
     }
 
     private var appVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.3.0"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? MountWatchVersion.fallback
     }
 
     private var appBuild: String {

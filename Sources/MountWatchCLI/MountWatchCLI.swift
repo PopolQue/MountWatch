@@ -230,7 +230,7 @@ enum MountWatchCLI {
     }
 
     private static func printVersion() {
-        let envVer = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.3.0"
+        let envVer = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? MountWatchVersion.fallback
         print("mountwatch \(envVer)")
     }
 
@@ -245,8 +245,13 @@ enum MountWatchCLI {
               mountwatch ledger [--json]            Show per-drive reliability ledger from history.json
               mountwatch wait [--disk <name|bsd>] [--timeout <sec>]
                                                     Block until matching fsck checks finish
+                                                    (exit 0: clear/completed, 1: timed out, 2: failed while waiting)
               mountwatch --version                  Print version
               mountwatch --help                     Show this help
+
+            LOCATION:
+              Bundled at MountWatch.app/Contents/MacOS/mountwatch-cli
+              Symlinked as 'mountwatch' on PATH when installed via Homebrew Cask.
             """
         )
     }

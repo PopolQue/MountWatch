@@ -887,7 +887,7 @@ final class MountWatchStore {
     func checkForUpdates() {
         guard !isCheckingForUpdates else { return }
         isCheckingForUpdates = true
-        let currentVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.3.0"
+        let currentVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? MountWatchVersion.fallback
 
         Task { [weak self] in
             guard let self else { return }
@@ -898,7 +898,7 @@ final class MountWatchStore {
     }
 
     func copyFullDiagnosticReport() {
-        let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.3.0"
+        let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? MountWatchVersion.fallback
         let appBuild = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
         let macOSVersion = ProcessInfo.processInfo.operatingSystemVersionString
         let allLogs = logsByDisk.values.flatMap { $0 }

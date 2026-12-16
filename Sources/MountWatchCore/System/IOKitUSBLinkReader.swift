@@ -140,7 +140,14 @@ public enum PCIeThunderboltLinkParser: Sendable {
         maxSpeedGbps: Int?
     ) -> (label: String, isDegraded: Bool)? {
         guard let currentSpeedGbps, currentSpeedGbps > 0 else { return nil }
-        let totalGbps = currentSpeedGbps * max(1, lanes ?? 1)
+        let laneCount = max(1, lanes ?? 1)
+        let multiplied = currentSpeedGbps * laneCount
+        let totalGbps: Int
+        if let maxSpeedGbps, maxSpeedGbps > 0 {
+            totalGbps = multiplied <= maxSpeedGbps ? multiplied : currentSpeedGbps
+        } else {
+            totalGbps = currentSpeedGbps <= 20 ? multiplied : currentSpeedGbps
+        }
         let isDegraded = maxSpeedGbps.map { totalGbps < $0 } ?? false
         return ("\(totalGbps) Gbps", isDegraded)
     }

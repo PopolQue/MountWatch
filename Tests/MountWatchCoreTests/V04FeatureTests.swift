@@ -78,6 +78,18 @@ struct V04FeatureTests {
         let tbSlow = PCIeThunderboltLinkParser.parseThunderboltSpeed(currentSpeedGbps: 10, lanes: 2, maxSpeedGbps: 40)
         #expect(tbSlow?.label == "20 Gbps")
         #expect(tbSlow?.isDegraded == true)
+
+        let tb4Aggregate = PCIeThunderboltLinkParser.parseThunderboltSpeed(currentSpeedGbps: 40, lanes: 2, maxSpeedGbps: 40)
+        #expect(tb4Aggregate?.label == "40 Gbps")
+        #expect(tb4Aggregate?.isDegraded == false)
+
+        let tb4NilMax = PCIeThunderboltLinkParser.parseThunderboltSpeed(currentSpeedGbps: 40, lanes: 2, maxSpeedGbps: nil)
+        #expect(tb4NilMax?.label == "40 Gbps")
+        #expect(tb4NilMax?.isDegraded == false)
+
+        let tb5PerLane = PCIeThunderboltLinkParser.parseThunderboltSpeed(currentSpeedGbps: 40, lanes: 2, maxSpeedGbps: 80)
+        #expect(tb5PerLane?.label == "80 Gbps")
+        #expect(tb5PerLane?.isDegraded == false)
     }
 
     @Test("CheckCoordinator flags peak-speed downgrade, refreshes free space, and detects encrypted locked APFS")
