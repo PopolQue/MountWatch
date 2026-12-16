@@ -25,21 +25,35 @@ On a multi-terabyte spinning drive, that silent repair can take **15–60+ minut
 ## Features
 
 ### Pre-Mount `fsck` & Sleep Protection
-- **Live Repair Telemetry:** Detects active `fsck_exfat`, `fsck_msdos`, `fsck_apfs`, `fsck_hfs`, `fsck_udf`, `fsck_fskit`, and `fsck_cs` processes before volumes mount—showing live MB/s throughput, a 60-second sparkline, bytes scanned, and elapsed time.
+- **Pre-Mount `fsck` & Repair-Trend Telemetry:** Detects active `fsck_exfat`, `fsck_msdos`, `fsck_apfs`, `fsck_hfs`, `fsck_udf`, `fsck_fskit`, and `fsck_cs` processes before volumes mount—showing live MB/s throughput, a 60-second sparkline, bytes scanned, elapsed time, and per-drive repair duration history that flags lengthening repairs (`↑ X.X×`).
 - **Learned Per-Drive ETAs:** Persists historical scan throughput per volume in `~/Library/Application Support/MountWatch/history.json` to estimate remaining repair time.
 - **Automatic Idle-Sleep Prevention:** Holds a scoped `IOPMAssertion` while an `fsck` pass is running so macOS does not sleep mid-repair.
 
 ### USB Hub & Drive Diagnostics
-- **Unified Hub Routing Tree:** Pairs logical USB 3 and companion USB 2.0 controllers into one physical hub view with signal-encoded rails, flagging `480 Mbps` bottlenecks and port-swap opportunities when a USB 3 drive is plugged into a USB 2.0 hub port.
+- **Unified Hub, Thunderbolt & PCIe Tree:** Pairs logical USB 3 and companion USB 2.0 controllers into one physical hub view, inspects Thunderbolt/USB4/PCIe lane speeds, and flags `480 Mbps` bottlenecks, port-swap opportunities, and drives running below their own historical peak speed.
 - **Tiered Bus-Power Tracking:** Evaluates allocated current (`mA`) against the host port budget and flags multi-HDD spin-up / high-draw surge risk (`< 70%` healthy, `70–89%` or `>= 2` rotational / `>= 800 mA` drives caution, `>= 90%` or overcurrent overload) alongside live bus fault counters.
-- **IOKit Errors, Live Activity & S.M.A.R.T.:** Tracks per-device read/write errors, retry counts, and live mounted throughput (`↑ / ↓ MB/s`), firing mid-session hardware error alerts without `sudo`. Inline `SMART` activates on native S.M.A.R.T. transports (Thunderbolt, USB4, NVMe, PCIe, SATA), with right-click probing for USB bridges.
-- **Drive Reliability Ledger:** Accumulates per-UUID behavioral history (dirty mounts, unexpected disconnects, lifetime IOKit errors/retries, peak link speed, and S.M.A.R.T. snapshots) in `history.json` — giving meaningful drive health even on S.M.A.R.T.-blocked USB enclosures.
+- **Native IOKit S.M.A.R.T., IOKit Errors & Background Context:** Reads NVMe & ATA S.M.A.R.T. metrics (temperature, SSD life %, TBW, unsafe shutdowns, media/sector & UDMA CRC errors) directly via IOKit with zero `smartmontools` dependency, polls native-capable drives in the background with overheat/wear alerts, tracks live IOKit read/write errors, and surfaces **Time Machine**, **Spotlight**, **Low Space**, and **Locked APFS** badges.
+- **Drive Reliability Ledger:** Accumulates per-UUID behavioral history (dirty mounts, unexpected disconnects, lifetime IOKit errors/retries, peak link speed, repair duration trends, and up to 20 S.M.A.R.T. snapshots) in `history.json` — giving meaningful drive health even on S.M.A.R.T.-blocked USB enclosures.
 
 ### Recovery & Customization
 - **Eject Hub, `Eject All` & Open Files Lookup:** Safely eject an entire hub or all connected drives at once with a **Safe to unplug** confirmation, inspect open files proactively via `lsof`, or surface locking processes (`Reveal` / `Retry`) when an eject is blocked.
 - **Zero-Sudo Sleep-Guard:** Optional pre-sleep `diskutil unmountDisk` (`All External Drives` or `Selected Drives Only`, skipping active `fsck` checks) with UUID-matched auto-remount on wake so unplugging while asleep never corrupts exFAT/HFS+ drives.
 - **Guarded Mount & Read-Only Recovery:** One-click `Mount` and `Mount Read-Only` (`diskutil mount readOnly`) for unmounted-but-connected volumes, blocked from running while an active `fsck` pass holds the device.
-- **Noise Filtering, Aliases & Dock Toggle:** Filters out macOS APFS physical stores and container whole-disks from `.dmg` mounts, supports local display aliases without altering exported diagnostics, tails `diskarbitrationd`/kernel logs on demand, opens the popover on app-icon launch, and includes an optional **Show icon in Dock** toggle.
+- **Global Shortcuts, Diagnostics & System Settings UI:** Carbon global hotkeys (toggle popover / eject all without Accessibility permissions), one-click Markdown diagnostic reports, manual GitHub Release update checks, and a 6-pane macOS Sequoia System Settings window (`General`, `Monitoring`, `Sleep-Guard`, `S.M.A.R.T. & Health`, `Notifications`, `Drives & Data`) with live search.
+
+---
+
+## Command-Line Interface (CLI)
+
+`MountWatch.app` bundles `mountwatch-cli` (automatically symlinked as `mountwatch` on `PATH` when installed via Homebrew Cask):
+
+```bash
+mountwatch status [--json]                          # Active fsck checks and external volumes
+mountwatch hubs [--json]                            # USB hub topology, power budgets, and hints
+mountwatch ledger [--json]                          # Per-drive reliability & repair history
+mountwatch smart [<disk>] [--json]                  # Native IOKit (+ smartctl) S.M.A.R.T. health
+mountwatch wait [--disk <name|bsd>] [--timeout <s>] # Wait for active fsck checks to finish
+```
 
 ---
 
@@ -68,7 +82,8 @@ flowchart LR
 ## Requirements
 
 - **macOS 15.0 (Sequoia)** or later (Universal binary: Apple Silicon `arm64` + Intel `x86_64`)
-- **Optional:** `brew install smartmontools` if you want `smartctl` S.M.A.R.T. metrics on supported Thunderbolt, USB4, NVMe, PCIe, or SATA enclosures (or USB bridges with a SAT SMART driver)
+- **Built-in S.M.A.R.T.:** Native IOKit NVMe & ATA S.M.A.R.T. works out of the box on Thunderbolt, USB4, PCIe, and SATA with zero extra packages
+- **Optional:** `brew install smartmontools` for probing supported USB-to-NVMe/SATA bridges (`sat`, `sntjmicron`, `sntrealtek`, `sntasmedia`)
 
 ---
 
@@ -122,7 +137,7 @@ If you enabled **Launch at Login**, turn it off in **Quick Settings** (or **Syst
 
 ## Safety & Scope
 
-- **Offline & private:** Zero network requests, zero analytics, zero telemetry.
+- **Offline & private:** Zero telemetry, analytics, or automatic network calls (only an explicit, user-clicked **Check for Updates** button queries GitHub Releases).
 - **Read-only background monitoring:** DiskArbitration listeners, IOKit registry reads, and log tailing never modify disk state or request `sudo`.
 - **Guarded user actions:** Safe eject (`diskutil unmountDisk` / `eject`) and read-only mount (`diskutil mount readOnly`) only run on explicit click and refuse to clash with an active `fsck` pass.
 - **No `fsck` termination:** MountWatch never kills running `fsck_*` processes, as interrupting a repair pass can leave volume metadata inconsistent.

@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-16
+
+### Added
+- **Native Zero-Dependency IOKit S.M.A.R.T. Reader:** Added `MountWatchIOKitSmart` C bridge (`IONVMeSMARTInterface` + `IOATASMARTInterface`) and pure-Swift binary parsers (`IOKitSmartReader`) so Thunderbolt, USB4, PCIe NVMe, and native SATA drives report S.M.A.R.T. health out of the box with zero `sudo` and zero `smartmontools` dependency.
+- **DriveDx-Grade Health Metrics & Background Alerts:** Extracts SSD wear (`% used` / life remaining), available spare %, lifetime TBW, unsafe shutdowns, media/sector errors, UDMA CRC cable errors (`ATA ID 199`), and critical warning flags; adds 30-minute background polling for native-capable drives, clickable inline temperature pills (`40°C`), an upgraded popover inspector grid, and proactive overheat/wear/error alerts.
+- **Per-Drive `fsck` Repair History & Slowdown Detection:** Tracks up to 20 chronological `fsck` durations and throughput samples per drive (with `v0.3` JSON backfill), flags lengthening repair trends (`↑ X.X×`) while separating true read-speed drops from larger metadata scans, and renders repair mini-bars in the popover + expandable history in Settings.
+- **Thunderbolt / USB4 / PCIe Inspection & Peak-Speed Downgrades:** Detects PCIe Gen/lane speeds, USB4 tunnels, and negotiated Thunderbolt speeds alongside peak-speed downgrade warnings, volume free-space / `[LOW]` badges, and background work context (**Time Machine**, **Spotlight** indexing, **Encrypted Locked** APFS).
+- **Bundled `mountwatch-cli`, Global Hotkeys & Diagnostics:** Added `mountwatch-cli` (`status`, `hubs`, `ledger`, `smart`, `wait`, all with `--json`), Carbon global shortcuts (no Accessibility permissions needed), one-click Markdown diagnostic reports, and manual GitHub Release update checks.
+
+### Changed
+- **macOS Sequoia System Settings Redesign (`⌘,`):** Upgraded Settings into a resizable `NavigationSplitView` window with a translucent sidebar, live settings search, colored squircle icon tiles across 6 focused panes (`General`, `Monitoring`, `Sleep-Guard`, `S.M.A.R.T. & Health`, `Notifications`, `Drives & Data`), and a read-only **Internal Mac SSD** inspect card.
+- Expanded `smartctl` USB-bridge fallback probing to include `-d sat`, `-d sntjmicron`, `-d sntrealtek`, and `-d sntasmedia` with a 6s per-probe timeout.
+
 ## [0.3.0] - 2026-12-15
 
 ### Added
