@@ -212,6 +212,35 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
+    func notifySmartAlert(
+        volumeName: String,
+        wholeDiskBSDName: String,
+        alert: SmartAlert,
+        preferences: NotificationPreferences
+    ) {
+        guard preferences.enabled, preferences.onSmartAlert, let center else { return }
+
+        let content = UNMutableNotificationContent()
+        content.title = "\(volumeName): \(alert.title)"
+        content.body = alert.body
+        content.sound = preferences.playSound ? .default : nil
+
+        let identifier = "mountwatch-smart-\(wholeDiskBSDName)-\(alert.kind.rawValue)"
+        let request = UNNotificationRequest(
+            identifier: identifier,
+            content: content,
+            trigger: nil
+        )
+        Task { [weak self] in
+            guard let self, await self.requestAuthorizationIfNeeded() else { return }
+            do {
+                try await center.add(request)
+            } catch {
+                MountWatchLog.notifications.error("Failed delivering SMART alert \(identifier, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            }
+        }
+    }
+
     func sendTestNotification(playSound: Bool) async -> (status: NotificationPermissionStatus, delivered: Bool) {
         guard let center else { return (.unavailable, false) }
         let granted = await requestAuthorizationIfNeeded()

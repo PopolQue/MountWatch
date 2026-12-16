@@ -124,7 +124,13 @@ final class MountWatchStore {
     var mountingReadOnlyIDs: Set<String> = []
     var readOnlyMountMessageByVolume: [String: String] = [:]
     var smartResultsByDisk: [String: SmartCtlResult] = [:]
+    var backgroundSmartReportsByDisk: [String: SmartHealthReport] = [:]
     var loadingSmartForDisk: Set<String> = []
+    var internalSystemSmartResult: SmartCtlResult?
+    var isLoadingInternalSmart: Bool = false
+    private var lastSmartPollByDisk: [String: Date] = [:]
+    private var smartAlertCooldowns: [String: Date] = [:]
+    private var backgroundSmartTask: Task<Void, Never>?
     var updateCheckResult: UpdateCheckResult?
     var isCheckingForUpdates: Bool = false
     var isPopoverOpen: Bool = false {
@@ -437,6 +443,8 @@ final class MountWatchStore {
         wakeRemountTask = nil
         safeToUnplugClearTask?.cancel()
         safeToUnplugClearTask = nil
+        backgroundSmartTask?.cancel()
+        backgroundSmartTask = nil
         sleepGuardMonitor.stop()
         if let unmountObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(unmountObserver)
@@ -845,24 +853,94 @@ final class MountWatchStore {
             self.loadingSmartForDisk.remove(wholeDiskBSDName)
             self.smartResultsByDisk[wholeDiskBSDName] = result
             if case .report(let report) = result {
-                let normalized = MountWatchFormatters.extractWholeDiskBSDName(from: wholeDiskBSDName)
-                let matchingVolumes = self.externalVolumes.filter {
-                    MountWatchFormatters.extractWholeDiskBSDName(from: $0.wholeDiskBSDName) == normalized && !$0.isWholeDisk
-                }
-                let targetVolume = matchingVolumes.first ?? self.externalVolumes.first {
-                    MountWatchFormatters.extractWholeDiskBSDName(from: $0.wholeDiskBSDName) == normalized
-                }
-                let key = CheckHistoryKeys.volumeKey(for: targetVolume, fallbackBSDName: normalized)
-                let name = targetVolume?.displayName ?? report.modelName ?? normalized
-                self.historyStore.recordSmartSnapshot(
-                    volumeKey: key,
-                    volumeName: name,
-                    passed: report.passed,
-                    temperatureCelsius: report.temperatureCelsius,
-                    at: Date()
-                )
-                self.driveLedgers = self.historyStore.loadDriveLedgers()
+                self.recordSmartReportAndEvaluateAlerts(report, forWholeDisk: wholeDiskBSDName)
             }
+        }
+    }
+
+    func inspectInternalSystemSSD() {
+        guard !isLoadingInternalSmart else { return }
+        isLoadingInternalSmart = true
+        let targetBSD = IOKitSmartReader.detectInternalSystemDiskBSDName() ?? "disk0"
+
+        Task { [weak self] in
+            guard let self else { return }
+            let result = await self.smartReader.readSmartHealth(
+                forWholeDiskBSDName: targetBSD,
+                customPath: self.settings.customSmartCtlPath
+            )
+            self.isLoadingInternalSmart = false
+            self.internalSystemSmartResult = result
+        }
+    }
+
+    func cachedSmartReport(forWholeDisk wholeDiskBSDName: String) -> SmartHealthReport? {
+        if case .report(let report) = smartResultsByDisk[wholeDiskBSDName] {
+            return report
+        }
+        return backgroundSmartReportsByDisk[wholeDiskBSDName]
+    }
+
+    func toggleSmartBanner(forWholeDisk wholeDiskBSDName: String) {
+        if smartResultsByDisk[wholeDiskBSDName] != nil {
+            smartResultsByDisk.removeValue(forKey: wholeDiskBSDName)
+        } else if let cached = backgroundSmartReportsByDisk[wholeDiskBSDName] {
+            smartResultsByDisk[wholeDiskBSDName] = .report(cached)
+        } else {
+            inspectSmart(forWholeDisk: wholeDiskBSDName)
+        }
+    }
+
+    private func recordSmartReportAndEvaluateAlerts(
+        _ report: SmartHealthReport,
+        forWholeDisk wholeDiskBSDName: String
+    ) {
+        let normalized = MountWatchFormatters.extractWholeDiskBSDName(from: wholeDiskBSDName)
+        backgroundSmartReportsByDisk[normalized] = report
+        let now = Date()
+        lastSmartPollByDisk[normalized] = now
+
+        let matchingVolumes = externalVolumes.filter {
+            MountWatchFormatters.extractWholeDiskBSDName(from: $0.wholeDiskBSDName) == normalized && !$0.isWholeDisk
+        }
+        let targetVolume = matchingVolumes.first ?? externalVolumes.first {
+            MountWatchFormatters.extractWholeDiskBSDName(from: $0.wholeDiskBSDName) == normalized
+        }
+        let key = CheckHistoryKeys.volumeKey(for: targetVolume, fallbackBSDName: normalized)
+        let name = targetVolume?.displayName ?? report.modelName ?? normalized
+        let previousLedger = driveLedgers[key]
+
+        historyStore.recordSmartReport(
+            volumeKey: key,
+            volumeName: name,
+            report: report,
+            at: now
+        )
+        driveLedgers = historyStore.loadDriveLedgers()
+
+        let isRotational = hubReports.contains { hubReport in
+            hubReport.rootNodes.contains { $0.wholeDiskBSDName == normalized && $0.isRotational }
+        } || (report.driveKind == .ata && report.percentageUsed == nil)
+        let alerts = SmartAlertEvaluator.evaluate(
+            report: report,
+            previousLedger: previousLedger,
+            isRotational: isRotational,
+            nvmeTempThresholdC: settings.smartTempWarningCelsiusNVMe,
+            hddTempThresholdC: settings.smartTempWarningCelsiusHDD
+        )
+        for alert in alerts {
+            let cooldownKey = "\(key)-\(alert.kind.rawValue)"
+            if let lastAlert = smartAlertCooldowns[cooldownKey],
+               now.timeIntervalSince(lastAlert) < 6 * 3600 {
+                continue
+            }
+            smartAlertCooldowns[cooldownKey] = now
+            notificationService.notifySmartAlert(
+                volumeName: name,
+                wholeDiskBSDName: normalized,
+                alert: alert,
+                preferences: settings.notifications
+            )
         }
     }
 
@@ -914,6 +992,7 @@ final class MountWatchStore {
             diskContexts: externalDiskContexts,
             hubReports: hubReports,
             driveLedgers: driveLedgers,
+            smartReports: backgroundSmartReportsByDisk,
             customHubAliases: settings.customHubNames,
             customDriveAliases: settings.customDriveNames,
             recentHistory: recentHistory,
@@ -971,10 +1050,13 @@ final class MountWatchStore {
         protocolName: String?,
         link: DiskLinkInfo?
     ) -> Bool {
-        guard resolvedSmartCtlPath() != nil else { return false }
         if case .report = smartResultsByDisk[wholeDiskBSDName] {
             return true
         }
+        if IOKitSmartReader.capability(forWholeDiskBSDName: wholeDiskBSDName) != .none {
+            return true
+        }
+        guard resolvedSmartCtlPath() != nil else { return false }
         return SmartCtlReader.supportsNativeSmart(
             protocolName: link?.protocolName ?? protocolName,
             isUSB4Tunnel: link?.isUSB4Tunnel ?? false
@@ -1233,7 +1315,67 @@ final class MountWatchStore {
             lastInterval = realTick.recommendedPollInterval
         } while pendingRefresh && !Task.isCancelled
 
+        maybeScheduleBackgroundSmartPolls()
         return lastInterval
+    }
+
+    private func maybeScheduleBackgroundSmartPolls() {
+        let activeWholeDisks = Set(externalVolumes.filter { !$0.isVirtualDiskImage }.map(\.wholeDiskBSDName))
+        lastSmartPollByDisk = lastSmartPollByDisk.filter { activeWholeDisks.contains($0.key) }
+        backgroundSmartReportsByDisk = backgroundSmartReportsByDisk.filter { activeWholeDisks.contains($0.key) }
+
+        guard settings.enableBackgroundSmartMonitoring,
+              backgroundSmartTask == nil
+        else {
+            return
+        }
+
+        let checkingWholeDisks = Set(activeSessions.map {
+            MountWatchFormatters.extractWholeDiskBSDName(from: $0.partitionBSDName)
+        })
+        let pollInterval = TimeInterval(settings.smartPollIntervalMinutes * 60)
+        let now = Date()
+
+        var seenDisks = Set<String>()
+        var dueDisks: [String] = []
+        for vol in externalVolumes where !vol.isWholeDisk && !vol.isVirtualDiskImage && vol.isMounted {
+            let whole = vol.wholeDiskBSDName
+            guard seenDisks.insert(whole).inserted else { continue }
+            guard !checkingWholeDisks.contains(whole) else { continue }
+            if let lastPoll = lastSmartPollByDisk[whole], now.timeIntervalSince(lastPoll) < pollInterval {
+                continue
+            }
+
+            let link = externalDiskLinks[whole]
+            let iokitCapable = IOKitSmartReader.capability(forWholeDiskBSDName: whole) != .none
+            let smartctlCapable = resolvedSmartCtlPath() != nil && SmartCtlReader.supportsNativeSmart(
+                protocolName: link?.protocolName ?? vol.protocolName,
+                isUSB4Tunnel: link?.isUSB4Tunnel ?? false
+            )
+            if iokitCapable || smartctlCapable {
+                dueDisks.append(whole)
+            }
+        }
+
+        guard !dueDisks.isEmpty else { return }
+        let customPath = settings.customSmartCtlPath
+        let reader = smartReader
+
+        backgroundSmartTask = Task { [weak self] in
+            defer {
+                self?.backgroundSmartTask = nil
+            }
+            for disk in dueDisks {
+                if Task.isCancelled { return }
+                let result = await reader.readSmartHealth(forWholeDiskBSDName: disk, customPath: customPath)
+                guard !Task.isCancelled, let self else { return }
+                if case .report(let report) = result {
+                    self.recordSmartReportAndEvaluateAlerts(report, forWholeDisk: disk)
+                } else {
+                    self.lastSmartPollByDisk[disk] = Date()
+                }
+            }
+        }
     }
 
     private func scheduleSleepGuardWakeRecovery(delaySeconds: TimeInterval) {

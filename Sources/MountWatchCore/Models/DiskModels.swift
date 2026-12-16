@@ -748,7 +748,78 @@ public struct EjectBlocker: Identifiable, Sendable, Equatable {
     }
 }
 
-public struct SmartHealthReport: Sendable, Equatable {
+public enum SmartDataSource: String, Codable, Sendable, Equatable {
+    case iokitNVMe
+    case iokitATA
+    case smartctl
+
+    public var displayLabel: String {
+        switch self {
+        case .iokitNVMe:
+            return "IOKit NVMe"
+        case .iokitATA:
+            return "IOKit ATA"
+        case .smartctl:
+            return "smartctl"
+        }
+    }
+}
+
+public enum SmartDriveKind: String, Codable, Sendable, Equatable {
+    case nvme
+    case ata
+    case unknown
+}
+
+public enum SmartHealthStatus: String, Codable, Sendable, Equatable {
+    case healthy
+    case warning
+    case failing
+
+    public var label: String {
+        switch self {
+        case .healthy:
+            return "Healthy"
+        case .warning:
+            return "Warning"
+        case .failing:
+            return "Failing"
+        }
+    }
+}
+
+public struct SmartAttribute: Codable, Sendable, Equatable, Identifiable {
+    public let id: Int
+    public let name: String
+    public let rawValue: UInt64
+    public let formattedValue: String
+    public let current: Int?
+    public let worst: Int?
+    public let threshold: Int?
+    public let severity: SmartHealthStatus
+
+    public init(
+        id: Int,
+        name: String,
+        rawValue: UInt64,
+        formattedValue: String,
+        current: Int? = nil,
+        worst: Int? = nil,
+        threshold: Int? = nil,
+        severity: SmartHealthStatus = .healthy
+    ) {
+        self.id = id
+        self.name = name
+        self.rawValue = rawValue
+        self.formattedValue = formattedValue
+        self.current = current
+        self.worst = worst
+        self.threshold = threshold
+        self.severity = severity
+    }
+}
+
+public struct SmartHealthReport: Codable, Sendable, Equatable {
     public let wholeDiskBSDName: String
     public let passed: Bool?
     public let temperatureCelsius: Int?
@@ -758,6 +829,22 @@ public struct SmartHealthReport: Sendable, Equatable {
     public let modelName: String?
     public let summary: String
 
+    public let source: SmartDataSource
+    public let driveKind: SmartDriveKind
+    public let percentageUsed: Int?
+    public let availableSparePercent: Int?
+    public let availableSpareThresholdPercent: Int?
+    public let dataUnitsReadBytes: UInt64?
+    public let dataUnitsWrittenBytes: UInt64?
+    public let unsafeShutdowns: UInt64?
+    public let powerCycles: UInt64?
+    public let mediaErrors: UInt64?
+    public let criticalWarningFlags: UInt8?
+    public let uncorrectableSectors: Int?
+    public let crcErrorCount: Int?
+    public let commandTimeouts: Int?
+    public let keyAttributes: [SmartAttribute]
+
     public init(
         wholeDiskBSDName: String,
         passed: Bool?,
@@ -766,7 +853,22 @@ public struct SmartHealthReport: Sendable, Equatable {
         reallocatedSectors: Int?,
         pendingSectors: Int?,
         modelName: String?,
-        summary: String
+        summary: String,
+        source: SmartDataSource = .smartctl,
+        driveKind: SmartDriveKind = .unknown,
+        percentageUsed: Int? = nil,
+        availableSparePercent: Int? = nil,
+        availableSpareThresholdPercent: Int? = nil,
+        dataUnitsReadBytes: UInt64? = nil,
+        dataUnitsWrittenBytes: UInt64? = nil,
+        unsafeShutdowns: UInt64? = nil,
+        powerCycles: UInt64? = nil,
+        mediaErrors: UInt64? = nil,
+        criticalWarningFlags: UInt8? = nil,
+        uncorrectableSectors: Int? = nil,
+        crcErrorCount: Int? = nil,
+        commandTimeouts: Int? = nil,
+        keyAttributes: [SmartAttribute] = []
     ) {
         self.wholeDiskBSDName = wholeDiskBSDName
         self.passed = passed
@@ -776,6 +878,132 @@ public struct SmartHealthReport: Sendable, Equatable {
         self.pendingSectors = pendingSectors
         self.modelName = modelName
         self.summary = summary
+        self.source = source
+        self.driveKind = driveKind
+        self.percentageUsed = percentageUsed
+        self.availableSparePercent = availableSparePercent
+        self.availableSpareThresholdPercent = availableSpareThresholdPercent
+        self.dataUnitsReadBytes = dataUnitsReadBytes
+        self.dataUnitsWrittenBytes = dataUnitsWrittenBytes
+        self.unsafeShutdowns = unsafeShutdowns
+        self.powerCycles = powerCycles
+        self.mediaErrors = mediaErrors
+        self.criticalWarningFlags = criticalWarningFlags
+        self.uncorrectableSectors = uncorrectableSectors
+        self.crcErrorCount = crcErrorCount
+        self.commandTimeouts = commandTimeouts
+        self.keyAttributes = keyAttributes
+    }
+
+    public var lifeRemainingPercent: Int? {
+        percentageUsed.map { max(0, 100 - $0) }
+    }
+
+    public var totalMediaOrSectorErrors: UInt64 {
+        switch driveKind {
+        case .nvme:
+            return mediaErrors ?? UInt64(max(0, reallocatedSectors ?? 0))
+        case .ata, .unknown:
+            let realloc = UInt64(max(0, reallocatedSectors ?? 0))
+            let pending = UInt64(max(0, pendingSectors ?? 0))
+            let uncorr = UInt64(max(0, uncorrectableSectors ?? 0))
+            return max(mediaErrors ?? 0, realloc + pending + uncorr)
+        }
+    }
+
+    public var criticalWarningDescriptions: [String] {
+        guard let flags = criticalWarningFlags, flags != 0 else { return [] }
+        var result: [String] = []
+        if (flags & 0x01) != 0 { result.append("Available spare below threshold") }
+        if (flags & 0x02) != 0 { result.append("Temperature threshold exceeded") }
+        if (flags & 0x04) != 0 { result.append("NVM subsystem reliability degraded") }
+        if (flags & 0x08) != 0 { result.append("Media placed in read-only mode") }
+        if (flags & 0x10) != 0 { result.append("Volatile memory backup device failed") }
+        if result.isEmpty { result.append("Critical warning flag 0x\(String(flags, radix: 16))") }
+        return result
+    }
+
+    public var isSpareLow: Bool {
+        guard let spare = availableSparePercent, let thresh = availableSpareThresholdPercent else {
+            return false
+        }
+        return spare <= thresh
+    }
+
+    public var overallHealth: SmartHealthStatus {
+        if passed == false
+            || (criticalWarningFlags ?? 0) != 0
+            || (percentageUsed ?? 0) >= 98
+            || (uncorrectableSectors ?? 0) > 0
+            || (pendingSectors ?? 0) > 0
+            || (mediaErrors ?? 0) > 0
+            || isSpareLow {
+            return .failing
+        }
+        if (reallocatedSectors ?? 0) > 0
+            || (percentageUsed ?? 0) >= 85
+            || (crcErrorCount ?? 0) >= 5
+            || (temperatureCelsius ?? 0) >= 65 {
+            return .warning
+        }
+        return .healthy
+    }
+
+    public var healthAlerts: [String] {
+        var alerts = criticalWarningDescriptions
+        if passed == false && alerts.isEmpty {
+            alerts.append("Drive reported S.M.A.R.T. health failure")
+        }
+        if let used = percentageUsed, used >= 85 {
+            alerts.append("SSD wear at \(used)% (\(max(0, 100 - used))% life remaining)")
+        }
+        if let uncorr = uncorrectableSectors, uncorr > 0 {
+            alerts.append("\(uncorr) uncorrectable \(uncorr == 1 ? "sector" : "sectors") detected")
+        }
+        if let pending = pendingSectors, pending > 0 {
+            alerts.append("\(pending) pending \(pending == 1 ? "sector" : "sectors") awaiting reallocation")
+        }
+        if let realloc = reallocatedSectors, realloc > 0, driveKind != .nvme {
+            alerts.append("\(realloc) reallocated \(realloc == 1 ? "sector" : "sectors")")
+        }
+        if let media = mediaErrors, media > 0 {
+            alerts.append("\(media) NVMe media/integrity \(media == 1 ? "error" : "errors")")
+        }
+        if let crc = crcErrorCount, crc >= 5 {
+            alerts.append("\(crc) UDMA CRC errors — inspect cable or enclosure")
+        }
+        if let temp = temperatureCelsius, temp >= 65 {
+            alerts.append("Elevated drive temperature (\(temp)°C)")
+        }
+        return alerts
+    }
+}
+
+public struct DriveSmartSnapshot: Codable, Sendable, Equatable, Identifiable {
+    public let id: UUID
+    public let recordedAt: Date
+    public let temperatureCelsius: Int?
+    public let percentageUsed: Int?
+    public let mediaOrSectorErrors: UInt64
+    public let crcErrors: Int?
+    public let passed: Bool?
+
+    public init(
+        id: UUID = UUID(),
+        recordedAt: Date,
+        temperatureCelsius: Int?,
+        percentageUsed: Int?,
+        mediaOrSectorErrors: UInt64,
+        crcErrors: Int?,
+        passed: Bool?
+    ) {
+        self.id = id
+        self.recordedAt = recordedAt
+        self.temperatureCelsius = temperatureCelsius
+        self.percentageUsed = percentageUsed
+        self.mediaOrSectorErrors = mediaOrSectorErrors
+        self.crcErrors = crcErrors
+        self.passed = passed
     }
 }
 
@@ -981,6 +1209,12 @@ public struct DriveReliabilityLedger: Codable, Sendable, Equatable, Identifiable
     public var lastSmartPassed: Bool?
     public var lastSmartTemperatureC: Int?
     public var lastSmartCheckedAt: Date?
+    public var lastSmartWearPercent: Int?
+    public var lastSmartTotalWrittenBytes: UInt64?
+    public var lastSmartMediaErrors: UInt64?
+    public var lastSmartCrcErrors: Int?
+    public var peakSmartTemperatureC: Int?
+    public var smartSnapshots: [DriveSmartSnapshot]
     public var lastErrorAt: Date?
     public var repairHistory: [DriveRepairSample]
 
@@ -1001,6 +1235,12 @@ public struct DriveReliabilityLedger: Codable, Sendable, Equatable, Identifiable
         case lastSmartPassed
         case lastSmartTemperatureC
         case lastSmartCheckedAt
+        case lastSmartWearPercent
+        case lastSmartTotalWrittenBytes
+        case lastSmartMediaErrors
+        case lastSmartCrcErrors
+        case peakSmartTemperatureC
+        case smartSnapshots
         case lastErrorAt
         case repairHistory
     }
@@ -1022,6 +1262,12 @@ public struct DriveReliabilityLedger: Codable, Sendable, Equatable, Identifiable
         lastSmartPassed: Bool? = nil,
         lastSmartTemperatureC: Int? = nil,
         lastSmartCheckedAt: Date? = nil,
+        lastSmartWearPercent: Int? = nil,
+        lastSmartTotalWrittenBytes: UInt64? = nil,
+        lastSmartMediaErrors: UInt64? = nil,
+        lastSmartCrcErrors: Int? = nil,
+        peakSmartTemperatureC: Int? = nil,
+        smartSnapshots: [DriveSmartSnapshot] = [],
         lastErrorAt: Date? = nil,
         repairHistory: [DriveRepairSample] = []
     ) {
@@ -1041,6 +1287,12 @@ public struct DriveReliabilityLedger: Codable, Sendable, Equatable, Identifiable
         self.lastSmartPassed = lastSmartPassed
         self.lastSmartTemperatureC = lastSmartTemperatureC
         self.lastSmartCheckedAt = lastSmartCheckedAt
+        self.lastSmartWearPercent = lastSmartWearPercent
+        self.lastSmartTotalWrittenBytes = lastSmartTotalWrittenBytes
+        self.lastSmartMediaErrors = lastSmartMediaErrors
+        self.lastSmartCrcErrors = lastSmartCrcErrors
+        self.peakSmartTemperatureC = peakSmartTemperatureC
+        self.smartSnapshots = smartSnapshots
         self.lastErrorAt = lastErrorAt
         self.repairHistory = repairHistory
     }
@@ -1063,6 +1315,12 @@ public struct DriveReliabilityLedger: Codable, Sendable, Equatable, Identifiable
         lastSmartPassed = try container.decodeIfPresent(Bool.self, forKey: .lastSmartPassed)
         lastSmartTemperatureC = try container.decodeIfPresent(Int.self, forKey: .lastSmartTemperatureC)
         lastSmartCheckedAt = try container.decodeIfPresent(Date.self, forKey: .lastSmartCheckedAt)
+        lastSmartWearPercent = try container.decodeIfPresent(Int.self, forKey: .lastSmartWearPercent)
+        lastSmartTotalWrittenBytes = try container.decodeIfPresent(UInt64.self, forKey: .lastSmartTotalWrittenBytes)
+        lastSmartMediaErrors = try container.decodeIfPresent(UInt64.self, forKey: .lastSmartMediaErrors)
+        lastSmartCrcErrors = try container.decodeIfPresent(Int.self, forKey: .lastSmartCrcErrors)
+        peakSmartTemperatureC = try container.decodeIfPresent(Int.self, forKey: .peakSmartTemperatureC)
+        smartSnapshots = try container.decodeIfPresent([DriveSmartSnapshot].self, forKey: .smartSnapshots) ?? []
         lastErrorAt = try container.decodeIfPresent(Date.self, forKey: .lastErrorAt)
         repairHistory = try container.decodeIfPresent([DriveRepairSample].self, forKey: .repairHistory) ?? []
     }
@@ -1145,10 +1403,22 @@ public struct DriveReliabilityLedger: Codable, Sendable, Equatable, Identifiable
             isSevereSlowdown = false
         }
 
-        if totalCumulativeErrors >= 5 || lastSmartPassed == false || failedMountCount >= 2 || isSevereSlowdown {
+        if totalCumulativeErrors >= 5
+            || lastSmartPassed == false
+            || failedMountCount >= 2
+            || isSevereSlowdown
+            || (lastSmartWearPercent ?? 0) >= 95
+            || (lastSmartMediaErrors ?? 0) >= 5 {
             return .atRisk
         }
-        if totalCumulativeErrors >= 1 || dirtyMountCount >= 3 || unexpectedDisconnectCount >= 3 || cumulativeRetries >= 5 || repairTrend.isLengthening {
+        if totalCumulativeErrors >= 1
+            || dirtyMountCount >= 3
+            || unexpectedDisconnectCount >= 3
+            || cumulativeRetries >= 5
+            || repairTrend.isLengthening
+            || (lastSmartWearPercent ?? 0) >= 85
+            || (lastSmartMediaErrors ?? 0) >= 1
+            || (lastSmartCrcErrors ?? 0) >= 5 {
             return .watch
         }
         return .ok
@@ -1162,6 +1432,12 @@ public struct DriveReliabilityLedger: Codable, Sendable, Equatable, Identifiable
             if lastSmartPassed == false {
                 return "SMART fail"
             }
+            if let media = lastSmartMediaErrors, media >= 5 {
+                return "\(media) media err"
+            }
+            if let wear = lastSmartWearPercent, wear >= 95 {
+                return "\(wear)% wear"
+            }
             if totalCumulativeErrors > 0 {
                 return "\(totalCumulativeErrors) err"
             }
@@ -1172,6 +1448,15 @@ public struct DriveReliabilityLedger: Codable, Sendable, Equatable, Identifiable
         case .watch:
             if totalCumulativeErrors > 0 {
                 return "\(totalCumulativeErrors) err"
+            }
+            if let media = lastSmartMediaErrors, media >= 1 {
+                return "\(media) media err"
+            }
+            if let wear = lastSmartWearPercent, wear >= 85 {
+                return "\(wear)% wear"
+            }
+            if let crc = lastSmartCrcErrors, crc >= 5 {
+                return "\(crc) CRC err"
             }
             if case let .lengthening(ratio, _, _, _) = repairTrend {
                 return "↑ \(String(format: "%.1f", ratio))×"
@@ -1206,7 +1491,14 @@ public struct DriveReliabilityLedger: Codable, Sendable, Equatable, Identifiable
             parts.append("Peak \(peakLinkSpeedLabel)")
         }
         if let lastSmartPassed {
-            parts.append(lastSmartPassed ? "SMART OK" : "SMART Failed")
+            var smartPart = lastSmartPassed ? "SMART OK" : "SMART Failed"
+            if let wear = lastSmartWearPercent {
+                smartPart += " · \(max(0, 100 - wear))% life"
+            }
+            parts.append(smartPart)
+        }
+        if let peakTemp = peakSmartTemperatureC {
+            parts.append("Peak \(peakTemp)°C")
         }
         return parts.isEmpty ? "Clean behavioral history" : parts.joined(separator: " · ")
     }

@@ -277,19 +277,21 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
 
         if settingsWindow == nil {
             let hosting = NSHostingController(rootView: SettingsWindowView(store: store))
-            hosting.sizingOptions = [.preferredContentSize, .intrinsicContentSize]
             let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 660, height: 500),
-                styleMask: [.titled, .closable],
+                contentRect: NSRect(x: 0, y: 0, width: 740, height: 560),
+                styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                 backing: .buffered,
                 defer: false
             )
             window.title = "MountWatch Settings"
-            window.titlebarAppearsTransparent = false
+            window.titlebarAppearsTransparent = true
+            window.toolbarStyle = .unified
+            window.minSize = NSSize(width: 680, height: 480)
+            window.maxSize = NSSize(width: 960, height: 860)
             window.isReleasedWhenClosed = false
             window.contentViewController = hosting
-            window.setFrameAutosaveName("MountWatchSettingsWindow")
-            if !window.setFrameUsingName("MountWatchSettingsWindow") {
+            window.setFrameAutosaveName("MountWatchSettingsWindowV2")
+            if !window.setFrameUsingName("MountWatchSettingsWindowV2") {
                 window.center()
             }
             settingsWindow = window

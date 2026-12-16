@@ -28,6 +28,12 @@ public protocol CheckHistoryStoring: Sendable {
         temperatureCelsius: Int?,
         at timestamp: Date
     )
+    func recordSmartReport(
+        volumeKey: String,
+        volumeName: String,
+        report: SmartHealthReport,
+        at timestamp: Date
+    )
     func removeDriveLedger(forVolumeKey key: String)
     func clearDriveLedgers()
 }
@@ -55,6 +61,13 @@ public extension CheckHistoryStoring {
         volumeName: String,
         passed: Bool?,
         temperatureCelsius: Int?,
+        at timestamp: Date
+    ) {}
+
+    func recordSmartReport(
+        volumeKey: String,
+        volumeName: String,
+        report: SmartHealthReport,
         at timestamp: Date
     ) {}
 
@@ -284,7 +297,79 @@ public final class FileCheckHistoryStore: CheckHistoryStoring, @unchecked Sendab
             ledger.lastSeenAt = timestamp
             ledger.lastSmartPassed = passed
             ledger.lastSmartTemperatureC = temperatureCelsius
+            if let temperatureCelsius {
+                ledger.peakSmartTemperatureC = max(ledger.peakSmartTemperatureC ?? temperatureCelsius, temperatureCelsius)
+            }
             ledger.lastSmartCheckedAt = timestamp
+            snapshot.driveLedgers[volumeKey] = ledger
+            writeSnapshot(snapshot)
+        }
+    }
+
+    public static let maxSmartSnapshotsPerDrive = 20
+
+    public func recordSmartReport(
+        volumeKey: String,
+        volumeName: String,
+        report: SmartHealthReport,
+        at timestamp: Date = Date()
+    ) {
+        lock.withLock {
+            var snapshot = readSnapshot()
+            var ledger = snapshot.driveLedgers[volumeKey] ?? DriveReliabilityLedger(
+                volumeKey: volumeKey,
+                volumeName: volumeName,
+                firstSeenAt: timestamp,
+                lastSeenAt: timestamp
+            )
+            if !volumeName.isEmpty {
+                ledger.volumeName = volumeName
+            }
+            ledger.lastSeenAt = max(ledger.lastSeenAt, timestamp)
+            ledger.lastSmartPassed = report.passed
+            ledger.lastSmartTemperatureC = report.temperatureCelsius
+            if let temp = report.temperatureCelsius {
+                ledger.peakSmartTemperatureC = max(ledger.peakSmartTemperatureC ?? temp, temp)
+            }
+            if let wear = report.percentageUsed {
+                ledger.lastSmartWearPercent = wear
+            }
+            if let written = report.dataUnitsWrittenBytes {
+                ledger.lastSmartTotalWrittenBytes = written
+            }
+            let mediaErrs = report.totalMediaOrSectorErrors
+            if mediaErrs > 0 || ledger.lastSmartMediaErrors != nil {
+                ledger.lastSmartMediaErrors = max(ledger.lastSmartMediaErrors ?? 0, mediaErrs)
+            }
+            if let crc = report.crcErrorCount {
+                ledger.lastSmartCrcErrors = max(ledger.lastSmartCrcErrors ?? 0, crc)
+            }
+            ledger.lastSmartCheckedAt = timestamp
+
+            let entry = DriveSmartSnapshot(
+                recordedAt: timestamp,
+                temperatureCelsius: report.temperatureCelsius,
+                percentageUsed: report.percentageUsed,
+                mediaOrSectorErrors: mediaErrs,
+                crcErrors: report.crcErrorCount,
+                passed: report.passed
+            )
+
+            if let last = ledger.smartSnapshots.last,
+               abs(timestamp.timeIntervalSince(last.recordedAt)) < 1800,
+               last.temperatureCelsius == entry.temperatureCelsius,
+               last.percentageUsed == entry.percentageUsed,
+               last.mediaOrSectorErrors == entry.mediaOrSectorErrors,
+               last.crcErrors == entry.crcErrors,
+               last.passed == entry.passed {
+                ledger.smartSnapshots[ledger.smartSnapshots.count - 1] = entry
+            } else {
+                ledger.smartSnapshots.append(entry)
+                if ledger.smartSnapshots.count > Self.maxSmartSnapshotsPerDrive {
+                    ledger.smartSnapshots.removeFirst(ledger.smartSnapshots.count - Self.maxSmartSnapshotsPerDrive)
+                }
+            }
+
             snapshot.driveLedgers[volumeKey] = ledger
             writeSnapshot(snapshot)
         }

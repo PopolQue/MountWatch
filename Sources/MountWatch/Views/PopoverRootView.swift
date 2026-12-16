@@ -486,11 +486,9 @@ struct PopoverRootView: View {
                             store.removeCustomDriveName(forVolumeKey: volKey)
                         }
                     }
-                    if store.resolvedSmartCtlPath() != nil {
-                        Divider()
-                        Button("Check S.M.A.R.T.") {
-                            store.inspectSmart(forWholeDisk: volume.wholeDiskBSDName)
-                        }
+                    Divider()
+                    Button("Check S.M.A.R.T.") {
+                        store.inspectSmart(forWholeDisk: volume.wholeDiskBSDName)
                     }
                 }
             }
@@ -572,6 +570,22 @@ struct PopoverRootView: View {
                             }
                             .buttonStyle(.plain)
                             .help(ledger.summaryLine)
+                        }
+                        if let smartCached = store.cachedSmartReport(forWholeDisk: volume.wholeDiskBSDName),
+                           let temp = smartCached.temperatureCelsius {
+                            let tempColor: Color = smartCached.overallHealth == .failing ? .red : (temp >= 65 || smartCached.overallHealth == .warning ? .orange : .secondary)
+                            Button {
+                                store.toggleSmartBanner(forWholeDisk: volume.wholeDiskBSDName)
+                            } label: {
+                                Text("\(temp)°C")
+                                    .font(.caption2.monospacedDigit().weight(.medium))
+                                    .foregroundStyle(tempColor)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1)
+                                    .background(Capsule().fill(tempColor.opacity(0.13)))
+                            }
+                            .buttonStyle(.plain)
+                            .help(smartCached.summary)
                         }
                         Spacer(minLength: 4)
                         Text(MountWatchFormatters.formatBytes(volume.mediaSizeBytes))
@@ -740,11 +754,9 @@ struct PopoverRootView: View {
                             store.removeCustomDriveName(forVolumeKey: volKey)
                         }
                     }
-                    if store.resolvedSmartCtlPath() != nil {
-                        Divider()
-                        Button("Check S.M.A.R.T.") {
-                            store.inspectSmart(forWholeDisk: volume.wholeDiskBSDName)
-                        }
+                    Divider()
+                    Button("Check S.M.A.R.T.") {
+                        store.inspectSmart(forWholeDisk: volume.wholeDiskBSDName)
                     }
                 }
             }

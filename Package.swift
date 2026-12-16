@@ -23,7 +23,17 @@ let package = Package(
     ],
     targets: [
         .target(
+            name: "MountWatchIOKitSmart",
+            path: "Sources/MountWatchIOKitSmart",
+            publicHeadersPath: "include",
+            linkerSettings: [
+                .linkedFramework("IOKit"),
+                .linkedFramework("CoreFoundation"),
+            ]
+        ),
+        .target(
             name: "MountWatchCore",
+            dependencies: ["MountWatchIOKitSmart"],
             linkerSettings: [
                 .linkedFramework("DiskArbitration"),
                 .linkedFramework("IOKit"),

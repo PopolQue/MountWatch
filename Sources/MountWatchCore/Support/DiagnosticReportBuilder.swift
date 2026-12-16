@@ -12,6 +12,7 @@ public enum DiagnosticReportBuilder: Sendable {
         diskContexts: [String: DiskBackgroundContext],
         hubReports: [USBHubReport],
         driveLedgers: [String: DriveReliabilityLedger],
+        smartReports: [String: SmartHealthReport] = [:],
         customHubAliases: [String: String],
         customDriveAliases: [String: String],
         recentHistory: [CompletedCheckRecord],
@@ -69,7 +70,8 @@ public enum DiagnosticReportBuilder: Sendable {
                     statsNote = ""
                 }
                 let contextNote = diskContexts[vol.bsdName].map { " · Context: \($0.badgeLabel)" } ?? ""
-                lines.append("- `/dev/\(vol.bsdName)` **\(vol.displayName)**\(aliasNote) [\(fs), \(state)]\(freeNote)\(linkNote)\(statsNote)\(contextNote)")
+                let smartNote = smartReports[vol.wholeDiskBSDName].map { " · SMART [\($0.source.displayLabel)]: \($0.summary)" } ?? ""
+                lines.append("- `/dev/\(vol.bsdName)` **\(vol.displayName)**\(aliasNote) [\(fs), \(state)]\(freeNote)\(linkNote)\(statsNote)\(contextNote)\(smartNote)")
             }
         }
         lines.append("")

@@ -21,6 +21,8 @@ enum MountWatchCLI {
             runHubs(json: args.contains("--json"))
         case "ledger":
             runLedger(json: args.contains("--json"))
+        case "smart":
+            runSmart(args: Array(args.dropFirst()))
         case "wait":
             runWait(args: Array(args.dropFirst()))
         default:
@@ -242,6 +244,87 @@ enum MountWatchCLI {
         print("mountwatch \(envVer)")
     }
 
+    private static func runSmart(args: [String]) {
+        let json = args.contains("--json")
+        let diskArg = args.first(where: { !$0.hasPrefix("-") })
+        let reader = SmartCtlReader()
+
+        let targets: [String]
+        if let diskArg {
+            targets = [MountWatchFormatters.extractWholeDiskBSDName(from: diskArg)]
+        } else {
+            let (coordinator, monitor) = makeCoordinator(loadHistory: false)
+            defer { monitor.stop() }
+            let tick = coordinator.tick()
+            var seen = Set<String>()
+            var ordered: [String] = []
+            for vol in tick.externalVolumes where !vol.isVirtualDiskImage {
+                if seen.insert(vol.wholeDiskBSDName).inserted {
+                    ordered.append(vol.wholeDiskBSDName)
+                }
+            }
+            targets = ordered
+        }
+
+        if targets.isEmpty {
+            if json {
+                print("[]")
+            } else {
+                print("No external disks attached. Pass a disk name (e.g. 'mountwatch smart disk0') to inspect a specific drive.")
+            }
+            return
+        }
+
+        let box = SmartResultsBox()
+        let group = DispatchGroup()
+        for bsd in targets {
+            group.enter()
+            Task {
+                let res = await reader.readSmartHealth(forWholeDiskBSDName: bsd, customPath: nil)
+                box.set(res, for: bsd)
+                group.leave()
+            }
+        }
+        group.wait()
+
+        let results = targets.compactMap { bsd -> CLISmartEntry? in
+            guard let res = box.get(for: bsd) else { return nil }
+            switch res {
+            case .report(let report):
+                return CLISmartEntry(wholeDiskBSDName: bsd, status: "ok", report: report, message: nil)
+            case .notInstalled:
+                return CLISmartEntry(wholeDiskBSDName: bsd, status: "not_installed", report: nil, message: "No native IOKit SMART interface and smartctl not installed")
+            case .unsupported(let reason):
+                return CLISmartEntry(wholeDiskBSDName: bsd, status: "unsupported", report: nil, message: reason)
+            }
+        }
+
+        if json {
+            if diskArg != nil, let single = results.first {
+                printJSON(single)
+            } else {
+                printJSON(results)
+            }
+            return
+        }
+
+        for entry in results {
+            if let report = entry.report {
+                let model = report.modelName.map { " (\($0))" } ?? ""
+                print("[\(report.overallHealth.label.uppercased())] /dev/\(entry.wholeDiskBSDName)\(model) [\(report.source.displayLabel)]")
+                print("  \(report.summary)")
+                for attr in report.keyAttributes {
+                    print("    - \(attr.name): \(attr.formattedValue)")
+                }
+                for alert in report.healthAlerts {
+                    print("    ! \(alert)")
+                }
+            } else {
+                print("[UNAVAILABLE] /dev/\(entry.wholeDiskBSDName) — \(entry.message ?? entry.status)")
+            }
+        }
+    }
+
     private static func printHelp() {
         print(
             """
@@ -251,6 +334,7 @@ enum MountWatchCLI {
               mountwatch status [--json]            Show active fsck checks and external volumes
               mountwatch hubs [--json]              Show USB hub topology, power budgets, and hints
               mountwatch ledger [--json]            Show per-drive reliability ledger from history.json
+              mountwatch smart [<disk>] [--json]    Inspect S.M.A.R.T. health (native IOKit + smartctl)
               mountwatch wait [--disk <name|bsd>] [--timeout <sec>]
                                                     Block until matching fsck checks finish
                                                     (exit 0: clear/completed, 1: timed out, 2: failed while waiting)
@@ -325,4 +409,24 @@ private struct CLIHubOutput: Encodable {
     let totalFaults: Int
     let severity: Int
     let findings: [String]
+}
+
+private struct CLISmartEntry: Encodable {
+    let wholeDiskBSDName: String
+    let status: String
+    let report: SmartHealthReport?
+    let message: String?
+}
+
+private final class SmartResultsBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var map: [String: SmartCtlResult] = [:]
+
+    func set(_ value: SmartCtlResult, for key: String) {
+        lock.withLock { map[key] = value }
+    }
+
+    func get(for key: String) -> SmartCtlResult? {
+        lock.withLock { map[key] }
+    }
 }

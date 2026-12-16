@@ -30,6 +30,7 @@ public struct NotificationPreferences: Codable, Sendable, Equatable {
     public var onHealthWarning: Bool
     public var onUnexpectedDisconnect: Bool
     public var onFailedToMount: Bool
+    public var onSmartAlert: Bool
 
     public init(
         enabled: Bool = true,
@@ -38,7 +39,8 @@ public struct NotificationPreferences: Codable, Sendable, Equatable {
         onMountedCleanly: Bool = true,
         onHealthWarning: Bool = true,
         onUnexpectedDisconnect: Bool = true,
-        onFailedToMount: Bool = true
+        onFailedToMount: Bool = true,
+        onSmartAlert: Bool = true
     ) {
         self.enabled = enabled
         self.playSound = playSound
@@ -47,6 +49,20 @@ public struct NotificationPreferences: Codable, Sendable, Equatable {
         self.onHealthWarning = onHealthWarning
         self.onUnexpectedDisconnect = onUnexpectedDisconnect
         self.onFailedToMount = onFailedToMount
+        self.onSmartAlert = onSmartAlert
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = NotificationPreferences()
+        self.enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? d.enabled
+        self.playSound = try c.decodeIfPresent(Bool.self, forKey: .playSound) ?? d.playSound
+        self.onCheckStarted = try c.decodeIfPresent(Bool.self, forKey: .onCheckStarted) ?? d.onCheckStarted
+        self.onMountedCleanly = try c.decodeIfPresent(Bool.self, forKey: .onMountedCleanly) ?? d.onMountedCleanly
+        self.onHealthWarning = try c.decodeIfPresent(Bool.self, forKey: .onHealthWarning) ?? d.onHealthWarning
+        self.onUnexpectedDisconnect = try c.decodeIfPresent(Bool.self, forKey: .onUnexpectedDisconnect) ?? d.onUnexpectedDisconnect
+        self.onFailedToMount = try c.decodeIfPresent(Bool.self, forKey: .onFailedToMount) ?? d.onFailedToMount
+        self.onSmartAlert = try c.decodeIfPresent(Bool.self, forKey: .onSmartAlert) ?? d.onSmartAlert
     }
 }
 
@@ -138,6 +154,10 @@ public struct MountWatchSettings: Codable, Sendable, Equatable {
     public var sleepGuardExcludedVolumeKeys: [String]
     public var togglePopoverHotkey: GlobalHotkey?
     public var ejectAllHotkey: GlobalHotkey?
+    public var enableBackgroundSmartMonitoring: Bool
+    public var smartPollIntervalMinutes: Int
+    public var smartTempWarningCelsiusNVMe: Int
+    public var smartTempWarningCelsiusHDD: Int
 
     public static let defaultValue = MountWatchSettings()
 
@@ -165,7 +185,11 @@ public struct MountWatchSettings: Codable, Sendable, Equatable {
         sleepGuardVolumeKeys: [String] = [],
         sleepGuardExcludedVolumeKeys: [String] = [],
         togglePopoverHotkey: GlobalHotkey? = nil,
-        ejectAllHotkey: GlobalHotkey? = nil
+        ejectAllHotkey: GlobalHotkey? = nil,
+        enableBackgroundSmartMonitoring: Bool = true,
+        smartPollIntervalMinutes: Int = 30,
+        smartTempWarningCelsiusNVMe: Int = 75,
+        smartTempWarningCelsiusHDD: Int = 55
     ) {
         self.preventSleepWhileChecking = preventSleepWhileChecking
         self.autoOpenFinderOnMount = autoOpenFinderOnMount
@@ -191,6 +215,10 @@ public struct MountWatchSettings: Codable, Sendable, Equatable {
         self.sleepGuardExcludedVolumeKeys = sleepGuardExcludedVolumeKeys
         self.togglePopoverHotkey = togglePopoverHotkey
         self.ejectAllHotkey = ejectAllHotkey
+        self.enableBackgroundSmartMonitoring = enableBackgroundSmartMonitoring
+        self.smartPollIntervalMinutes = smartPollIntervalMinutes
+        self.smartTempWarningCelsiusNVMe = smartTempWarningCelsiusNVMe
+        self.smartTempWarningCelsiusHDD = smartTempWarningCelsiusHDD
     }
 
     public init(from decoder: Decoder) throws {
@@ -220,6 +248,10 @@ public struct MountWatchSettings: Codable, Sendable, Equatable {
         self.sleepGuardExcludedVolumeKeys = try c.decodeIfPresent([String].self, forKey: .sleepGuardExcludedVolumeKeys) ?? d.sleepGuardExcludedVolumeKeys
         self.togglePopoverHotkey = try c.decodeIfPresent(GlobalHotkey.self, forKey: .togglePopoverHotkey)
         self.ejectAllHotkey = try c.decodeIfPresent(GlobalHotkey.self, forKey: .ejectAllHotkey)
+        self.enableBackgroundSmartMonitoring = try c.decodeIfPresent(Bool.self, forKey: .enableBackgroundSmartMonitoring) ?? d.enableBackgroundSmartMonitoring
+        self.smartPollIntervalMinutes = try c.decodeIfPresent(Int.self, forKey: .smartPollIntervalMinutes) ?? d.smartPollIntervalMinutes
+        self.smartTempWarningCelsiusNVMe = try c.decodeIfPresent(Int.self, forKey: .smartTempWarningCelsiusNVMe) ?? d.smartTempWarningCelsiusNVMe
+        self.smartTempWarningCelsiusHDD = try c.decodeIfPresent(Int.self, forKey: .smartTempWarningCelsiusHDD) ?? d.smartTempWarningCelsiusHDD
     }
 
     public func sanitized() -> MountWatchSettings {
@@ -230,6 +262,9 @@ public struct MountWatchSettings: Codable, Sendable, Equatable {
         copy.completionGracePeriodSeconds = min(30.0, max(2.0, completionGracePeriodSeconds))
         copy.systemLogLookbackMinutes = min(120, max(1, systemLogLookbackMinutes))
         copy.historyRetentionLimit = min(200, max(10, historyRetentionLimit))
+        copy.smartPollIntervalMinutes = min(240, max(5, smartPollIntervalMinutes))
+        copy.smartTempWarningCelsiusNVMe = min(95, max(50, smartTempWarningCelsiusNVMe))
+        copy.smartTempWarningCelsiusHDD = min(75, max(40, smartTempWarningCelsiusHDD))
         copy.customSmartCtlPath = customSmartCtlPath.trimmingCharacters(in: .whitespacesAndNewlines)
 
         var seen = Set<String>()

@@ -168,36 +168,67 @@ struct SmartResultBannerView: View {
     @Bindable var store: MountWatchStore
     let wholeDiskBSDName: String
     let result: SmartCtlResult
+    var onRefresh: (() -> Void)? = nil
+    var onDismiss: (() -> Void)? = nil
+
+    @State private var showAllAttributes = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                if case .report(let report) = result {
+                    Circle()
+                        .fill(statusColor(for: report.overallHealth))
+                        .frame(width: 6, height: 6)
+                }
                 Text("S.M.A.R.T. (\(wholeDiskBSDName))")
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
+                if case .report(let report) = result {
+                    Text(report.source.displayLabel)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(.quaternary.opacity(0.6)))
+                }
                 Spacer()
-                Button("Dismiss") {
-                    store.dismissSmart(forWholeDisk: wholeDiskBSDName)
+                Button {
+                    if let onRefresh {
+                        onRefresh()
+                    } else {
+                        store.inspectSmart(forWholeDisk: wholeDiskBSDName)
+                    }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.caption2)
                 }
                 .buttonStyle(.borderless)
-                .font(.caption2)
+                .help("Refresh S.M.A.R.T. data")
+
+                if let onDismiss {
+                    Button("Dismiss", action: onDismiss)
+                        .buttonStyle(.borderless)
+                        .font(.caption2)
+                } else {
+                    Button("Dismiss") {
+                        store.dismissSmart(forWholeDisk: wholeDiskBSDName)
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.caption2)
+                }
             }
 
             switch result {
             case .report(let report):
-                let dotColor: Color = report.passed == false ? .red : (report.passed == true ? .green : .secondary)
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(dotColor)
-                        .frame(width: 6, height: 6)
-                    Text(report.summary)
-                        .font(.caption2.monospacedDigit())
-                }
+                reportBody(report)
+
             case .notInstalled:
                 HStack(spacing: 6) {
-                    Text("Install smartmontools for deep S.M.A.R.T. metrics:")
+                    Text("No native IOKit S.M.A.R.T. interface on this enclosure. Install smartmontools to probe USB bridges:")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                     let brewID = "brew-smart-\(wholeDiskBSDName)"
                     Button(store.copiedFeedbackID == brewID ? "Copied" : "Copy brew cmd") {
                         store.copyToClipboard("brew install smartmontools", feedbackID: brewID)
@@ -205,6 +236,7 @@ struct SmartResultBannerView: View {
                     .buttonStyle(.bordered)
                     .controlSize(.mini)
                 }
+
             case .unsupported(let reason):
                 HStack(alignment: .top, spacing: 5) {
                     Image(systemName: "info.circle")
@@ -217,11 +249,146 @@ struct SmartResultBannerView: View {
                 }
             }
         }
-        .padding(6)
+        .padding(7)
         .background(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .fill(.quaternary.opacity(0.35))
         )
+    }
+
+    @ViewBuilder
+    private func reportBody(_ report: SmartHealthReport) -> some View {
+        let healthColor = statusColor(for: report.overallHealth)
+
+        HStack(spacing: 6) {
+            if let model = report.modelName, !model.isEmpty {
+                Text(model)
+                    .font(.caption2.weight(.medium))
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            Text(report.overallHealth.label)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(healthColor)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 1)
+                .background(Capsule().fill(healthColor.opacity(0.14)))
+        }
+
+        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 4) {
+            if let temp = report.temperatureCelsius {
+                metricCell(
+                    label: "Temperature",
+                    value: "\(temp)°C",
+                    color: temp >= 65 ? .orange : .primary
+                )
+            }
+            if let life = report.lifeRemainingPercent {
+                let spareNote = report.availableSparePercent.map { " · \($0)% spare" } ?? ""
+                metricCell(
+                    label: "SSD Life Left",
+                    value: "\(life)%\(spareNote)",
+                    color: life <= 10 ? .red : (life <= 20 ? .orange : .green)
+                )
+            }
+            if let written = report.dataUnitsWrittenBytes, written > 0 {
+                metricCell(
+                    label: "Data Written",
+                    value: MountWatchFormatters.formatBytes(written),
+                    color: .primary
+                )
+            }
+            if let hours = report.powerOnHours {
+                metricCell(
+                    label: "Power-On",
+                    value: "\(hours)h" + (report.powerCycles.map { " · \($0)×" } ?? ""),
+                    color: .primary
+                )
+            }
+            if let unsafe = report.unsafeShutdowns {
+                metricCell(
+                    label: "Unsafe Shutdowns",
+                    value: "\(unsafe)",
+                    color: unsafe > 0 ? .secondary : .primary
+                )
+            }
+            let mediaErr = report.totalMediaOrSectorErrors
+            if mediaErr > 0 || report.driveKind == .nvme || report.reallocatedSectors != nil {
+                metricCell(
+                    label: report.driveKind == .nvme ? "Media Errors" : "Sector Errors",
+                    value: "\(mediaErr)",
+                    color: mediaErr > 0 ? .red : .green
+                )
+            }
+            if let crc = report.crcErrorCount, crc > 0 {
+                metricCell(
+                    label: "UDMA CRC Errors",
+                    value: "\(crc)",
+                    color: crc >= 5 ? .orange : .secondary
+                )
+            }
+        }
+
+        if let life = report.lifeRemainingPercent {
+            ProgressView(value: Double(min(100, max(0, life))), total: 100.0)
+                .tint(life <= 10 ? .red : (life <= 20 ? .orange : .green))
+                .controlSize(.mini)
+        }
+
+        ForEach(report.healthAlerts, id: \.self) { alertText in
+            HStack(alignment: .top, spacing: 4) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.caption2)
+                    .foregroundStyle(healthColor)
+                Text(alertText)
+                    .font(.caption2)
+                    .foregroundStyle(healthColor)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+
+        if !report.keyAttributes.isEmpty {
+            DisclosureGroup("Key Attributes (\(report.keyAttributes.count))", isExpanded: $showAllAttributes) {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(report.keyAttributes) { attr in
+                        HStack(spacing: 6) {
+                            Text(attr.name)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Text(attr.formattedValue)
+                                .foregroundStyle(statusColor(for: attr.severity))
+                        }
+                        .font(.caption2.monospacedDigit())
+                    }
+                }
+                .padding(.top, 2)
+            }
+            .font(.caption2.weight(.medium))
+            .foregroundStyle(.secondary)
+        }
+    }
+
+    private func metricCell(label: String, value: String, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(label)
+                .font(.system(size: 9))
+                .foregroundStyle(.tertiary)
+            Text(value)
+                .font(.caption2.weight(.medium).monospacedDigit())
+                .foregroundStyle(color)
+                .lineLimit(1)
+        }
+    }
+
+    private func statusColor(for status: SmartHealthStatus) -> Color {
+        switch status {
+        case .healthy:
+            return .green
+        case .warning:
+            return .orange
+        case .failing:
+            return .red
+        }
     }
 }
 
@@ -527,8 +694,11 @@ struct DriveReliabilityBannerView: View {
                     Text("Peak link: \(peak)")
                 }
                 if let smartPassed = ledger.lastSmartPassed {
-                    let temp = ledger.lastSmartTemperatureC.map { " (\($0)°C)" } ?? ""
-                    Text("· SMART: \(smartPassed ? "PASSED" : "FAILED")\(temp)")
+                    let temp = ledger.lastSmartTemperatureC.map { " \($0)°C" } ?? ""
+                    let peak = ledger.peakSmartTemperatureC.map { " (peak \($0)°C)" } ?? ""
+                    let life = ledger.lastSmartWearPercent.map { " · \(max(0, 100 - $0))% life" } ?? ""
+                    let written = ledger.lastSmartTotalWrittenBytes.map { " · \(MountWatchFormatters.formatBytes($0)) written" } ?? ""
+                    Text("· SMART \(smartPassed ? "OK" : "FAIL")\(temp)\(peak)\(life)\(written)")
                         .foregroundStyle(smartPassed ? Color.green : Color.red)
                 }
                 Spacer()

@@ -536,6 +536,22 @@ struct StorageTopologyTreeView: View {
                     .buttonStyle(.plain)
                     .help(ledger.summaryLine)
                 }
+                if let smartCached = store.cachedSmartReport(forWholeDisk: wholeDiskBSDName),
+                   let temp = smartCached.temperatureCelsius {
+                    let tempColor: Color = smartCached.overallHealth == .failing ? .red : (temp >= 65 || smartCached.overallHealth == .warning ? .orange : .secondary)
+                    Button {
+                        store.toggleSmartBanner(forWholeDisk: wholeDiskBSDName)
+                    } label: {
+                        Text("\(temp)°C")
+                            .font(.caption2.monospacedDigit().weight(.medium))
+                            .foregroundStyle(tempColor)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(Capsule().fill(tempColor.opacity(0.13)))
+                    }
+                    .buttonStyle(.plain)
+                    .help(smartCached.summary)
+                }
             }
 
             // Line 2: metadata + inline actions
@@ -698,13 +714,11 @@ struct StorageTopologyTreeView: View {
                     }
                 }
             }
-            if store.resolvedSmartCtlPath() != nil {
-                if singleVolume != nil {
-                    Divider()
-                }
-                Button("Check S.M.A.R.T.") {
-                    store.inspectSmart(forWholeDisk: wholeDiskBSDName)
-                }
+            if singleVolume != nil {
+                Divider()
+            }
+            Button("Check S.M.A.R.T.") {
+                store.inspectSmart(forWholeDisk: wholeDiskBSDName)
             }
         }
     }
