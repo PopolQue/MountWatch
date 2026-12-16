@@ -303,6 +303,7 @@ struct V04FeatureTests {
     @Test("DriveRepairTrend detects insufficient data, jitter noise floor, lengthening, throughput drop, and atRisk")
     func repairTrendClassificationAndTier() {
         let baseDate = Date(timeIntervalSince1970: 1_700_000_000)
+        let mounted = CheckOutcome.mounted(URL(fileURLWithPath: "/Volumes/Test"))
 
         // < 3 meaningful samples (ignores < 3s and .unexpectedDisconnect)
         let insufficient = DriveReliabilityLedger(
@@ -311,10 +312,10 @@ struct V04FeatureTests {
             firstSeenAt: baseDate,
             lastSeenAt: baseDate,
             repairHistory: [
-                DriveRepairSample(completedAt: baseDate, durationSeconds: 2.0, bytesScanned: 100_000_000),
+                DriveRepairSample(completedAt: baseDate, durationSeconds: 2.0, bytesScanned: 100_000_000, outcome: mounted),
                 DriveRepairSample(completedAt: baseDate.addingTimeInterval(120), durationSeconds: 20.0, bytesScanned: 1_000_000_000, outcome: .unexpectedDisconnect),
-                DriveRepairSample(completedAt: baseDate.addingTimeInterval(240), durationSeconds: 20.0, bytesScanned: 1_000_000_000),
-                DriveRepairSample(completedAt: baseDate.addingTimeInterval(360), durationSeconds: 50.0, bytesScanned: 1_000_000_000)
+                DriveRepairSample(completedAt: baseDate.addingTimeInterval(240), durationSeconds: 20.0, bytesScanned: 1_000_000_000, outcome: mounted),
+                DriveRepairSample(completedAt: baseDate.addingTimeInterval(360), durationSeconds: 50.0, bytesScanned: 1_000_000_000, outcome: mounted)
             ]
         )
         #expect(insufficient.meaningfulRepairSamples.count == 2)
@@ -328,9 +329,9 @@ struct V04FeatureTests {
             firstSeenAt: baseDate,
             lastSeenAt: baseDate,
             repairHistory: [
-                DriveRepairSample(completedAt: baseDate, durationSeconds: 5.0, bytesScanned: 500_000_000),
-                DriveRepairSample(completedAt: baseDate.addingTimeInterval(120), durationSeconds: 6.0, bytesScanned: 600_000_000),
-                DriveRepairSample(completedAt: baseDate.addingTimeInterval(240), durationSeconds: 12.0, bytesScanned: 1_200_000_000)
+                DriveRepairSample(completedAt: baseDate, durationSeconds: 5.0, bytesScanned: 500_000_000, outcome: mounted),
+                DriveRepairSample(completedAt: baseDate.addingTimeInterval(120), durationSeconds: 6.0, bytesScanned: 600_000_000, outcome: mounted),
+                DriveRepairSample(completedAt: baseDate.addingTimeInterval(240), durationSeconds: 12.0, bytesScanned: 1_200_000_000, outcome: mounted)
             ]
         )
         #expect(jitter.repairTrend == .stable)
@@ -343,15 +344,15 @@ struct V04FeatureTests {
             firstSeenAt: baseDate,
             lastSeenAt: baseDate,
             repairHistory: [
-                DriveRepairSample(completedAt: baseDate, durationSeconds: 20.0, bytesScanned: 2_000_000_000),
-                DriveRepairSample(completedAt: baseDate.addingTimeInterval(120), durationSeconds: 24.0, bytesScanned: 2_400_000_000),
-                DriveRepairSample(completedAt: baseDate.addingTimeInterval(240), durationSeconds: 45.0, bytesScanned: 4_500_000_000)
+                DriveRepairSample(completedAt: baseDate, durationSeconds: 20.0, bytesScanned: 2_000_000_000, outcome: mounted),
+                DriveRepairSample(completedAt: baseDate.addingTimeInterval(120), durationSeconds: 24.0, bytesScanned: 2_400_000_000, outcome: mounted),
+                DriveRepairSample(completedAt: baseDate.addingTimeInterval(240), durationSeconds: 44.0, bytesScanned: 4_400_000_000, outcome: mounted)
             ]
         )
         if case let .lengthening(ratio, baseline, latest, throughputDropped) = steadyThroughput.repairTrend {
-            #expect(ratio >= 2.2)
+            #expect(ratio == 2.2)
             #expect(baseline == 20.0)
-            #expect(latest == 45.0)
+            #expect(latest == 44.0)
             #expect(throughputDropped == false)
         } else {
             Issue.record("Expected lengthening trend")
@@ -366,9 +367,9 @@ struct V04FeatureTests {
             firstSeenAt: baseDate,
             lastSeenAt: baseDate,
             repairHistory: [
-                DriveRepairSample(completedAt: baseDate, durationSeconds: 20.0, bytesScanned: 2_000_000_000),
-                DriveRepairSample(completedAt: baseDate.addingTimeInterval(120), durationSeconds: 24.0, bytesScanned: 2_400_000_000),
-                DriveRepairSample(completedAt: baseDate.addingTimeInterval(240), durationSeconds: 60.0, bytesScanned: 2_000_000_000)
+                DriveRepairSample(completedAt: baseDate, durationSeconds: 20.0, bytesScanned: 2_000_000_000, outcome: mounted),
+                DriveRepairSample(completedAt: baseDate.addingTimeInterval(120), durationSeconds: 24.0, bytesScanned: 2_400_000_000, outcome: mounted),
+                DriveRepairSample(completedAt: baseDate.addingTimeInterval(240), durationSeconds: 60.0, bytesScanned: 2_000_000_000, outcome: mounted)
             ]
         )
         if case let .lengthening(ratio, _, _, throughputDropped) = degradedThroughput.repairTrend {
@@ -496,5 +497,30 @@ struct V04FeatureTests {
         #expect(legacyLedger?.repairHistory.count == 3)
         #expect(legacyLedger?.repairHistory.map(\.durationSeconds) == [20.0, 22.0, 60.0])
         #expect(legacyLedger?.repairTrend.isLengthening == true)
+
+        // Verify calling recordCompletion directly on a legacy v0.3 store backfills before appending
+        let legacyWriteURL = tempDir.appendingPathComponent("legacy-write-history.json")
+        try Data(legacyJSON.utf8).write(to: legacyWriteURL)
+        let legacyWriteStore = FileCheckHistoryStore(fileURL: legacyWriteURL)
+        let newStarted = Date(timeIntervalSince1970: 1_770_000_000)
+        legacyWriteStore.recordCompletion(
+            CompletedCheckRecord(
+                volumeName: "LegacyDrive",
+                bsdName: "disk7s1",
+                filesystem: "exfat",
+                startedAt: newStarted,
+                finishedAt: newStarted.addingTimeInterval(65),
+                durationSeconds: 65,
+                outcome: .mounted(URL(fileURLWithPath: "/Volumes/LegacyDrive")),
+                totalBytesRead: 1_000_000_000,
+                totalBytesWritten: 0,
+                readErrors: 0,
+                writeErrors: 0,
+                readRetries: 0,
+                volumeKey: "UUID-LEGACY"
+            )
+        )
+        let updatedLegacyLedger = legacyWriteStore.loadDriveLedgers()["UUID-LEGACY"]
+        #expect(updatedLegacyLedger?.repairHistory.map(\.durationSeconds) == [20.0, 22.0, 60.0, 65.0])
     }
 }

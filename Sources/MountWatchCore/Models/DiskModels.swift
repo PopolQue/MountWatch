@@ -928,7 +928,7 @@ public struct DriveRepairSample: Codable, Sendable, Equatable, Identifiable {
         readErrors: UInt64 = 0,
         writeErrors: UInt64 = 0,
         retries: UInt64 = 0,
-        outcome: CheckOutcome = .mounted(URL(fileURLWithPath: "/Volumes"))
+        outcome: CheckOutcome
     ) {
         self.id = id
         self.completedAt = completedAt
