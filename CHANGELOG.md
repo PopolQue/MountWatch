@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-17
+
+### Changed
+- **Normalized Repair Slowdown Trends:** `fsck` slowdown detection now compares repairs by bytes scanned (`s/GB`, using a rolling median baseline) instead of raw duration, falling back to per-used-GB normalization when volume usage is available. Prevents larger metadata scans or fuller volumes from falsely flagging read-speed degradation.
+
 ## [0.4.0] - 2026-12-16
 
 ### Added
