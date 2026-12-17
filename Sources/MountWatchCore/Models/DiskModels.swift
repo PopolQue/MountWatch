@@ -153,6 +153,13 @@ public struct DiskVolumeInfo: Identifiable, Sendable, Equatable {
         )
     }
 
+    public var volumeUsedBytes: UInt64? {
+        guard let total = volumeTotalBytes, let free = volumeFreeBytes, total >= free else {
+            return nil
+        }
+        return total - free
+    }
+
     public var freeSpaceFraction: Double? {
         guard let free = volumeFreeBytes, let total = volumeTotalBytes, total > 0 else {
             return nil
@@ -679,6 +686,7 @@ public struct CompletedCheckRecord: Identifiable, Codable, Sendable, Equatable {
     public let writeErrors: UInt64
     public let readRetries: UInt64
     public let volumeKey: String?
+    public let volumeUsedBytes: UInt64?
 
     public init(
         id: UUID = UUID(),
@@ -694,7 +702,8 @@ public struct CompletedCheckRecord: Identifiable, Codable, Sendable, Equatable {
         readErrors: UInt64,
         writeErrors: UInt64,
         readRetries: UInt64,
-        volumeKey: String? = nil
+        volumeKey: String? = nil,
+        volumeUsedBytes: UInt64? = nil
     ) {
         self.id = id
         self.volumeName = volumeName
@@ -710,6 +719,7 @@ public struct CompletedCheckRecord: Identifiable, Codable, Sendable, Equatable {
         self.writeErrors = writeErrors
         self.readRetries = readRetries
         self.volumeKey = volumeKey
+        self.volumeUsedBytes = volumeUsedBytes
     }
 }
 
@@ -1139,6 +1149,9 @@ public enum DriveReliabilityTier: Int, Comparable, Codable, Sendable {
 }
 
 public struct DriveRepairSample: Codable, Sendable, Equatable, Identifiable {
+    public static let minNormalizedBytesScanned: UInt64 = 10_000_000
+    public static let minNormalizedUsedBytes: UInt64 = 100_000_000
+
     public let id: UUID
     public let completedAt: Date
     public let durationSeconds: TimeInterval
@@ -1147,6 +1160,7 @@ public struct DriveRepairSample: Codable, Sendable, Equatable, Identifiable {
     public let writeErrors: UInt64
     public let retries: UInt64
     public let outcome: CheckOutcome
+    public let volumeUsedBytes: UInt64?
 
     public init(
         id: UUID = UUID(),
@@ -1156,7 +1170,8 @@ public struct DriveRepairSample: Codable, Sendable, Equatable, Identifiable {
         readErrors: UInt64 = 0,
         writeErrors: UInt64 = 0,
         retries: UInt64 = 0,
-        outcome: CheckOutcome
+        outcome: CheckOutcome,
+        volumeUsedBytes: UInt64? = nil
     ) {
         self.id = id
         self.completedAt = completedAt
@@ -1166,6 +1181,7 @@ public struct DriveRepairSample: Codable, Sendable, Equatable, Identifiable {
         self.writeErrors = writeErrors
         self.retries = retries
         self.outcome = outcome
+        self.volumeUsedBytes = volumeUsedBytes
     }
 
     public var averageBytesPerSecond: Double {
@@ -1173,15 +1189,37 @@ public struct DriveRepairSample: Codable, Sendable, Equatable, Identifiable {
         return Double(bytesScanned) / durationSeconds
     }
 
+    public var secondsPerGBScanned: Double? {
+        guard durationSeconds > 0, bytesScanned >= Self.minNormalizedBytesScanned else { return nil }
+        return durationSeconds / (Double(bytesScanned) / 1_000_000_000.0)
+    }
+
+    public var secondsPerGBUsed: Double? {
+        guard durationSeconds > 0, let used = volumeUsedBytes, used >= Self.minNormalizedUsedBytes else { return nil }
+        return durationSeconds / (Double(used) / 1_000_000_000.0)
+    }
+
     public var totalErrors: UInt64 {
         readErrors + writeErrors
     }
 }
 
+public enum RepairTrendBasis: Sendable, Equatable {
+    case bytesScanned(baselineBytesPerSecond: Double, latestBytesPerSecond: Double)
+    case usedCapacity(baselineSecondsPerGB: Double, latestSecondsPerGB: Double)
+    case rawDuration
+}
+
 public enum DriveRepairTrend: Sendable, Equatable {
     case insufficientData
     case stable
-    case lengthening(ratio: Double, baselineSeconds: TimeInterval, latestSeconds: TimeInterval, throughputDropped: Bool)
+    case lengthening(
+        ratio: Double,
+        baselineSeconds: TimeInterval,
+        latestSeconds: TimeInterval,
+        throughputDropped: Bool,
+        basis: RepairTrendBasis
+    )
 
     public var isLengthening: Bool {
         if case .lengthening = self {
@@ -1341,39 +1379,68 @@ public struct DriveReliabilityLedger: Codable, Sendable, Equatable, Identifiable
             return .insufficientData
         }
 
-        let baselineCount = max(1, samples.count - 2)
-        let baselineSamples = Array(samples.prefix(baselineCount))
-        let baselineSeconds = Self.median(baselineSamples.map(\.durationSeconds))
-        guard baselineSeconds > 0 else {
+        let latest = samples[samples.count - 1]
+        let previous = samples[samples.count - 2]
+        let baselineSamples = Array(samples.dropLast(2).suffix(6))
+        guard let baselineSeconds = Self.median(baselineSamples.map(\.durationSeconds)), baselineSeconds > 0 else {
             return .insufficientData
         }
 
-        let latest = samples[samples.count - 1]
-        let previous = samples[samples.count - 2]
-        let recentSeconds = (previous.durationSeconds + latest.durationSeconds) / 2.0
+        let latestRatio: Double
+        let previousRatio: Double
+        let excessSeconds: TimeInterval
+        let throughputDropped: Bool
+        let basis: RepairTrendBasis
 
-        let latestRatio = latest.durationSeconds / baselineSeconds
-        let recentRatio = recentSeconds / baselineSeconds
-        let deltaSeconds = latest.durationSeconds - baselineSeconds
-
-        guard latestRatio >= 1.5, recentRatio >= 1.35, deltaSeconds >= 15.0 else {
-            return .stable
+        if let latestPerGB = latest.secondsPerGBScanned,
+           let previousPerGB = previous.secondsPerGBScanned,
+           let baselinePerGB = Self.median(baselineSamples.compactMap(\.secondsPerGBScanned)),
+           baselinePerGB > 0 {
+            latestRatio = latestPerGB / baselinePerGB
+            previousRatio = previousPerGB / baselinePerGB
+            let expectedLatestSeconds = baselinePerGB * (Double(latest.bytesScanned) / 1_000_000_000.0)
+            excessSeconds = latest.durationSeconds - expectedLatestSeconds
+            let baselineThroughput = Self.median(
+                baselineSamples.compactMap { $0.secondsPerGBScanned != nil ? $0.averageBytesPerSecond : nil }
+            ) ?? (1_000_000_000.0 / baselinePerGB)
+            throughputDropped = latest.averageBytesPerSecond > 0
+                && latest.averageBytesPerSecond <= baselineThroughput * 0.67
+            basis = .bytesScanned(
+                baselineBytesPerSecond: baselineThroughput,
+                latestBytesPerSecond: latest.averageBytesPerSecond
+            )
+        } else if let latestPerUsedGB = latest.secondsPerGBUsed,
+                  let previousPerUsedGB = previous.secondsPerGBUsed,
+                  let baselinePerUsedGB = Self.median(baselineSamples.compactMap(\.secondsPerGBUsed)),
+                  baselinePerUsedGB > 0,
+                  let latestUsed = latest.volumeUsedBytes {
+            latestRatio = latestPerUsedGB / baselinePerUsedGB
+            previousRatio = previousPerUsedGB / baselinePerUsedGB
+            let expectedLatestSeconds = baselinePerUsedGB * (Double(latestUsed) / 1_000_000_000.0)
+            excessSeconds = latest.durationSeconds - expectedLatestSeconds
+            throughputDropped = false
+            basis = .usedCapacity(
+                baselineSecondsPerGB: baselinePerUsedGB,
+                latestSecondsPerGB: latestPerUsedGB
+            )
+        } else {
+            latestRatio = latest.durationSeconds / baselineSeconds
+            previousRatio = previous.durationSeconds / baselineSeconds
+            excessSeconds = latest.durationSeconds - baselineSeconds
+            throughputDropped = false
+            basis = .rawDuration
         }
 
-        let baselineSpeeds = baselineSamples.map(\.averageBytesPerSecond).filter { $0 > 0 }
-        let throughputDropped: Bool
-        if !baselineSpeeds.isEmpty, latest.averageBytesPerSecond > 0 {
-            let baselineThroughput = Self.median(baselineSpeeds)
-            throughputDropped = latest.averageBytesPerSecond <= baselineThroughput * 0.65
-        } else {
-            throughputDropped = false
+        guard latestRatio >= 1.5, previousRatio >= 1.2, excessSeconds >= 15.0 else {
+            return .stable
         }
 
         return .lengthening(
             ratio: latestRatio,
             baselineSeconds: baselineSeconds,
             latestSeconds: latest.durationSeconds,
-            throughputDropped: throughputDropped
+            throughputDropped: throughputDropped,
+            basis: basis
         )
     }
 
@@ -1385,19 +1452,18 @@ public struct DriveReliabilityLedger: Codable, Sendable, Equatable, Identifiable
             .joined(separator: " → ")
     }
 
-    private static func median(_ values: [Double]) -> Double {
+    private static func median(_ values: [Double]) -> Double? {
+        guard !values.isEmpty else { return nil }
         let sorted = values.sorted()
-        guard !sorted.isEmpty else { return 0 }
         let mid = sorted.count / 2
-        if sorted.count.isMultiple(of: 2) {
-            return (sorted[mid - 1] + sorted[mid]) / 2.0
-        }
-        return sorted[mid]
+        return sorted.count.isMultiple(of: 2)
+            ? (sorted[mid - 1] + sorted[mid]) / 2.0
+            : sorted[mid]
     }
 
     public var tier: DriveReliabilityTier {
         let isSevereSlowdown: Bool
-        if case let .lengthening(ratio, _, _, _) = repairTrend, ratio >= 2.5 {
+        if case let .lengthening(ratio, _, _, _, _) = repairTrend, ratio >= 2.5 {
             isSevereSlowdown = true
         } else {
             isSevereSlowdown = false
@@ -1441,7 +1507,7 @@ public struct DriveReliabilityLedger: Codable, Sendable, Equatable, Identifiable
             if totalCumulativeErrors > 0 {
                 return "\(totalCumulativeErrors) err"
             }
-            if case let .lengthening(ratio, _, _, _) = repairTrend, ratio >= 2.5 {
+            if case let .lengthening(ratio, _, _, _, _) = repairTrend, ratio >= 2.5 {
                 return "↑ \(String(format: "%.1f", ratio))×"
             }
             return "\(failedMountCount) failed"
@@ -1458,7 +1524,7 @@ public struct DriveReliabilityLedger: Codable, Sendable, Equatable, Identifiable
             if let crc = lastSmartCrcErrors, crc >= 5 {
                 return "\(crc) CRC err"
             }
-            if case let .lengthening(ratio, _, _, _) = repairTrend {
+            if case let .lengthening(ratio, _, _, _, _) = repairTrend {
                 return "↑ \(String(format: "%.1f", ratio))×"
             }
             if dirtyMountCount >= 3 {
@@ -1484,7 +1550,7 @@ public struct DriveReliabilityLedger: Codable, Sendable, Equatable, Identifiable
         } else if cumulativeRetries > 0 {
             parts.append("\(cumulativeRetries) \(cumulativeRetries == 1 ? "retry" : "retries")")
         }
-        if case let .lengthening(ratio, _, _, _) = repairTrend {
+        if case let .lengthening(ratio, _, _, _, _) = repairTrend {
             parts.append("Repairs ↑ \(String(format: "%.1f", ratio))× slower")
         }
         if let peakLinkSpeedLabel, !peakLinkSpeedLabel.isEmpty {

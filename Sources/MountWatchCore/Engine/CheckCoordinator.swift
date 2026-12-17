@@ -370,7 +370,8 @@ public final class CheckCoordinator: @unchecked Sendable {
                     readErrors: pending.session.latestStats?.readErrors ?? 0,
                     writeErrors: pending.session.latestStats?.writeErrors ?? 0,
                     readRetries: pending.session.latestStats?.readRetries ?? 0,
-                    volumeKey: volumeKey
+                    volumeKey: volumeKey,
+                    volumeUsedBytes: resolvedVolume?.volumeUsedBytes
                 )
                 appendRecord(record)
                 events.append(.completed(record))
@@ -425,7 +426,8 @@ public final class CheckCoordinator: @unchecked Sendable {
                 readErrors: stats?.readErrors ?? 0,
                 writeErrors: stats?.writeErrors ?? 0,
                 readRetries: stats?.readRetries ?? 0,
-                volumeKey: volumeKey
+                volumeKey: volumeKey,
+                volumeUsedBytes: prevVolume.volumeUsedBytes
             )
             appendRecord(record)
             events.append(.completed(record))

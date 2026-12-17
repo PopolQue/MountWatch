@@ -774,7 +774,11 @@ struct SettingsWindowView: View {
                                                 let speed = sample.averageBytesPerSecond > 0
                                                     ? " (\(MountWatchFormatters.formatSpeed(sample.averageBytesPerSecond)))"
                                                     : ""
-                                                Text("\(MountWatchFormatters.formatBytes(sample.bytesScanned))\(speed)")
+                                                let usedNote = sample.volumeUsedBytes.flatMap { $0 > 0 ? " · \(MountWatchFormatters.formatBytes($0)) used" : nil } ?? ""
+                                                Text("\(MountWatchFormatters.formatBytes(sample.bytesScanned))\(speed)\(usedNote)")
+                                                    .foregroundStyle(.secondary)
+                                            } else if let used = sample.volumeUsedBytes, used > 0 {
+                                                Text("\(MountWatchFormatters.formatBytes(used)) used")
                                                     .foregroundStyle(.secondary)
                                             }
                                             if sample.totalErrors > 0 {

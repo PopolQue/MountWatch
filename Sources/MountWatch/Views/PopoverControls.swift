@@ -662,9 +662,9 @@ struct DriveReliabilityBannerView: View {
                     HStack(alignment: .bottom, spacing: 2) {
                         ForEach(Array(recent.enumerated()), id: \.element.id) { index, sample in
                             let normalized = max(0.2, sample.durationSeconds / maxDuration)
-                            let isLatest = index == recent.count - 1
+                            let isRecentSlow = index >= recent.count - 2 && ledger.repairTrend.isLengthening
                             RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                                .fill(isLatest && ledger.repairTrend.isLengthening ? tierColor : Color.secondary.opacity(0.55))
+                                .fill(isRecentSlow ? tierColor : Color.secondary.opacity(0.55))
                                 .frame(width: 4, height: CGFloat(4.0 + normalized * 10.0))
                         }
                     }
@@ -678,15 +678,23 @@ struct DriveReliabilityBannerView: View {
                 }
             }
 
-            if case let .lengthening(ratio, baselineSeconds, latestSeconds, throughputDropped) = ledger.repairTrend {
-                let dropNote = throughputDropped ? " · throughput dropped" : ""
-                Text(
+            if case let .lengthening(ratio, baselineSeconds, latestSeconds, throughputDropped, basis) = ledger.repairTrend {
+                let message: String = switch basis {
+                case let .bytesScanned(baseBps, latestBps):
+                    "Repairs \(String(format: "%.1f", ratio))× slower per GB "
+                        + "(\(MountWatchFormatters.formatSpeed(baseBps)) → \(MountWatchFormatters.formatSpeed(latestBps)))"
+                case .usedCapacity:
+                    "Repairs \(String(format: "%.1f", ratio))× slower per GB used "
+                        + "(\(MountWatchFormatters.formatElapsed(baselineSeconds)) → \(MountWatchFormatters.formatElapsed(latestSeconds)))"
+                case .rawDuration:
                     "Repairs taking \(String(format: "%.1f", ratio))× longer "
-                        + "(\(MountWatchFormatters.formatElapsed(baselineSeconds)) → \(MountWatchFormatters.formatElapsed(latestSeconds)))\(dropNote)"
-                )
-                .font(.caption2.weight(.medium))
-                .foregroundStyle(tierColor)
-                .fixedSize(horizontal: false, vertical: true)
+                        + "(\(MountWatchFormatters.formatElapsed(baselineSeconds)) → \(MountWatchFormatters.formatElapsed(latestSeconds)))"
+                        + (throughputDropped ? " · throughput dropped" : "")
+                }
+                Text(message)
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(tierColor)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             HStack(spacing: 8) {

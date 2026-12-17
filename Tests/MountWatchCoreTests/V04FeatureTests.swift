@@ -300,12 +300,12 @@ struct V04FeatureTests {
         #expect(sameRes == .upToDate(currentVersion: "0.4.0"))
     }
 
-    @Test("DriveRepairTrend detects insufficient data, jitter noise floor, lengthening, throughput drop, and atRisk")
+    @Test("DriveRepairTrend normalizes by bytes scanned / used capacity, resists hub outliers via median, and confirms consecutive slowdowns")
     func repairTrendClassificationAndTier() {
         let baseDate = Date(timeIntervalSince1970: 1_700_000_000)
         let mounted = CheckOutcome.mounted(URL(fileURLWithPath: "/Volumes/Test"))
 
-        // < 3 meaningful samples (ignores < 3s and .unexpectedDisconnect)
+        // 1. < 3 meaningful samples (ignores < 3s and .unexpectedDisconnect)
         let insufficient = DriveReliabilityLedger(
             volumeKey: "VOL-1",
             volumeName: "Backup",
@@ -322,7 +322,7 @@ struct V04FeatureTests {
         #expect(insufficient.repairTrend == .insufficientData)
         #expect(insufficient.tier == .ok)
 
-        // Jitter below +15s delta floor stays stable
+        // 2. Jitter below +15s excess noise floor stays stable
         let jitter = DriveReliabilityLedger(
             volumeKey: "VOL-2",
             volumeName: "Thumb",
@@ -330,15 +330,15 @@ struct V04FeatureTests {
             lastSeenAt: baseDate,
             repairHistory: [
                 DriveRepairSample(completedAt: baseDate, durationSeconds: 5.0, bytesScanned: 500_000_000, outcome: mounted),
-                DriveRepairSample(completedAt: baseDate.addingTimeInterval(120), durationSeconds: 6.0, bytesScanned: 600_000_000, outcome: mounted),
-                DriveRepairSample(completedAt: baseDate.addingTimeInterval(240), durationSeconds: 12.0, bytesScanned: 1_200_000_000, outcome: mounted)
+                DriveRepairSample(completedAt: baseDate.addingTimeInterval(120), durationSeconds: 8.0, bytesScanned: 500_000_000, outcome: mounted),
+                DriveRepairSample(completedAt: baseDate.addingTimeInterval(240), durationSeconds: 12.0, bytesScanned: 500_000_000, outcome: mounted)
             ]
         )
         #expect(jitter.repairTrend == .stable)
         #expect(jitter.tier == .ok)
 
-        // Lengthening without throughput drop -> .watch
-        let steadyThroughput = DriveReliabilityLedger(
+        // 3. Growing drive at constant 100 MB/s throughput stays .stable (no false positive from more files)
+        let growingDrive = DriveReliabilityLedger(
             volumeKey: "VOL-3",
             volumeName: "Archive",
             firstSeenAt: baseDate,
@@ -349,38 +349,183 @@ struct V04FeatureTests {
                 DriveRepairSample(completedAt: baseDate.addingTimeInterval(240), durationSeconds: 44.0, bytesScanned: 4_400_000_000, outcome: mounted)
             ]
         )
-        if case let .lengthening(ratio, baseline, latest, throughputDropped) = steadyThroughput.repairTrend {
-            #expect(ratio == 2.2)
+        #expect(growingDrive.repairTrend == .stable)
+        #expect(growingDrive.tier == .ok)
+
+        // 4. Single congested-hub outlier on latest run does not trigger warning
+        let singleHubOutlier = DriveReliabilityLedger(
+            volumeKey: "VOL-4",
+            volumeName: "HubDrive",
+            firstSeenAt: baseDate,
+            lastSeenAt: baseDate,
+            repairHistory: [
+                DriveRepairSample(completedAt: baseDate, durationSeconds: 20.0, bytesScanned: 2_000_000_000, outcome: mounted),
+                DriveRepairSample(completedAt: baseDate.addingTimeInterval(120), durationSeconds: 20.0, bytesScanned: 2_000_000_000, outcome: mounted),
+                DriveRepairSample(completedAt: baseDate.addingTimeInterval(240), durationSeconds: 20.0, bytesScanned: 2_000_000_000, outcome: mounted),
+                DriveRepairSample(completedAt: baseDate.addingTimeInterval(360), durationSeconds: 60.0, bytesScanned: 2_000_000_000, outcome: mounted)
+            ]
+        )
+        #expect(singleHubOutlier.repairTrend == .stable)
+        #expect(singleHubOutlier.tier == .ok)
+
+        // 5. Historical congested-hub outlier ignored by median + steady consecutive decay -> .watch
+        let outlierIgnoredDecay = DriveReliabilityLedger(
+            volumeKey: "VOL-5",
+            volumeName: "WatchDrive",
+            firstSeenAt: baseDate,
+            lastSeenAt: baseDate,
+            repairHistory: [
+                DriveRepairSample(completedAt: baseDate, durationSeconds: 20.0, bytesScanned: 2_000_000_000, outcome: mounted),
+                DriveRepairSample(completedAt: baseDate.addingTimeInterval(120), durationSeconds: 80.0, bytesScanned: 2_000_000_000, outcome: mounted),
+                DriveRepairSample(completedAt: baseDate.addingTimeInterval(240), durationSeconds: 20.0, bytesScanned: 2_000_000_000, outcome: mounted),
+                DriveRepairSample(completedAt: baseDate.addingTimeInterval(360), durationSeconds: 32.0, bytesScanned: 2_000_000_000, outcome: mounted),
+                DriveRepairSample(completedAt: baseDate.addingTimeInterval(480), durationSeconds: 45.0, bytesScanned: 2_000_000_000, outcome: mounted)
+            ]
+        )
+        if case let .lengthening(ratio, baseline, latest, throughputDropped, basis) = outlierIgnoredDecay.repairTrend {
+            #expect(abs(ratio - 2.25) < 0.01)
             #expect(baseline == 20.0)
-            #expect(latest == 44.0)
-            #expect(throughputDropped == false)
+            #expect(latest == 45.0)
+            #expect(throughputDropped == true)
+            if case let .bytesScanned(baseBps, latestBps) = basis {
+                #expect(abs(baseBps - 100_000_000.0) < 1.0)
+                #expect(abs(latestBps - (2_000_000_000.0 / 45.0)) < 1.0)
+            } else {
+                Issue.record("Expected .bytesScanned basis")
+            }
         } else {
             Issue.record("Expected lengthening trend")
         }
-        #expect(steadyThroughput.tier == .watch)
-        #expect(steadyThroughput.compactBadgeLabel == "↑ 2.2×")
+        #expect(outlierIgnoredDecay.tier == .watch)
 
-        // Severe lengthening (>= 2.5x) with throughput drop -> .atRisk
+        // 6. Severe consecutive throughput decay (>= 2.5x) -> .atRisk
         let degradedThroughput = DriveReliabilityLedger(
-            volumeKey: "VOL-4",
+            volumeKey: "VOL-6",
             volumeName: "FailingHDD",
             firstSeenAt: baseDate,
             lastSeenAt: baseDate,
             repairHistory: [
                 DriveRepairSample(completedAt: baseDate, durationSeconds: 20.0, bytesScanned: 2_000_000_000, outcome: mounted),
-                DriveRepairSample(completedAt: baseDate.addingTimeInterval(120), durationSeconds: 24.0, bytesScanned: 2_400_000_000, outcome: mounted),
-                DriveRepairSample(completedAt: baseDate.addingTimeInterval(240), durationSeconds: 60.0, bytesScanned: 2_000_000_000, outcome: mounted)
+                DriveRepairSample(completedAt: baseDate.addingTimeInterval(120), durationSeconds: 20.0, bytesScanned: 2_000_000_000, outcome: mounted),
+                DriveRepairSample(completedAt: baseDate.addingTimeInterval(240), durationSeconds: 50.0, bytesScanned: 2_000_000_000, outcome: mounted),
+                DriveRepairSample(completedAt: baseDate.addingTimeInterval(360), durationSeconds: 60.0, bytesScanned: 2_000_000_000, outcome: mounted)
             ]
         )
-        if case let .lengthening(ratio, _, _, throughputDropped) = degradedThroughput.repairTrend {
-            #expect(ratio == 3.0)
+        if case let .lengthening(ratio, _, _, throughputDropped, basis) = degradedThroughput.repairTrend {
+            #expect(abs(ratio - 3.0) < 0.01)
             #expect(throughputDropped == true)
+            if case .bytesScanned = basis {} else { Issue.record("Expected .bytesScanned basis") }
         } else {
-            Issue.record("Expected lengthening trend with throughput drop")
+            Issue.record("Expected severe lengthening trend")
         }
         #expect(degradedThroughput.tier == .atRisk)
         #expect(degradedThroughput.compactBadgeLabel == "↑ 3.0×")
-        #expect(degradedThroughput.recentDurationProgression == "00:20 → 00:24 → 01:00")
+        #expect(degradedThroughput.recentDurationProgression == "00:20 → 00:20 → 00:50 → 01:00")
+
+        // 7. Rolling 6-run baseline window ignores older slow runs once 6 fast runs intervene
+        var rollingSamples: [DriveRepairSample] = []
+        for idx in 0..<5 {
+            rollingSamples.append(
+                DriveRepairSample(
+                    completedAt: baseDate.addingTimeInterval(Double(idx) * 120),
+                    durationSeconds: 60.0,
+                    bytesScanned: 2_000_000_000,
+                    outcome: mounted
+                )
+            )
+        }
+        for idx in 5..<11 {
+            rollingSamples.append(
+                DriveRepairSample(
+                    completedAt: baseDate.addingTimeInterval(Double(idx) * 120),
+                    durationSeconds: 15.0,
+                    bytesScanned: 2_000_000_000,
+                    outcome: mounted
+                )
+            )
+        }
+        rollingSamples.append(
+            DriveRepairSample(
+                completedAt: baseDate.addingTimeInterval(11 * 120),
+                durationSeconds: 25.0,
+                bytesScanned: 2_000_000_000,
+                outcome: mounted
+            )
+        )
+        rollingSamples.append(
+            DriveRepairSample(
+                completedAt: baseDate.addingTimeInterval(12 * 120),
+                durationSeconds: 38.0,
+                bytesScanned: 2_000_000_000,
+                outcome: mounted
+            )
+        )
+        let rollingLedger = DriveReliabilityLedger(
+            volumeKey: "VOL-7",
+            volumeName: "RollingWindow",
+            firstSeenAt: baseDate,
+            lastSeenAt: baseDate,
+            repairHistory: rollingSamples
+        )
+        if case let .lengthening(ratio, baseline, _, _, _) = rollingLedger.repairTrend {
+            #expect(baseline == 15.0)
+            #expect(abs(ratio - (38.0 / 15.0)) < 0.01)
+        } else {
+            Issue.record("Expected lengthening trend against rolling 6-run baseline")
+        }
+
+        // 8. Used-capacity fallback when bytesScanned == 0
+        let growingUsedCapacity = DriveReliabilityLedger(
+            volumeKey: "VOL-8",
+            volumeName: "UsedGrowing",
+            firstSeenAt: baseDate,
+            lastSeenAt: baseDate,
+            repairHistory: [
+                DriveRepairSample(completedAt: baseDate, durationSeconds: 20.0, bytesScanned: 0, outcome: mounted, volumeUsedBytes: 200_000_000_000),
+                DriveRepairSample(completedAt: baseDate.addingTimeInterval(120), durationSeconds: 30.0, bytesScanned: 0, outcome: mounted, volumeUsedBytes: 300_000_000_000),
+                DriveRepairSample(completedAt: baseDate.addingTimeInterval(240), durationSeconds: 50.0, bytesScanned: 0, outcome: mounted, volumeUsedBytes: 500_000_000_000)
+            ]
+        )
+        #expect(growingUsedCapacity.repairTrend == .stable)
+
+        let degradingUsedCapacity = DriveReliabilityLedger(
+            volumeKey: "VOL-9",
+            volumeName: "UsedDegrading",
+            firstSeenAt: baseDate,
+            lastSeenAt: baseDate,
+            repairHistory: [
+                DriveRepairSample(completedAt: baseDate, durationSeconds: 20.0, bytesScanned: 0, outcome: mounted, volumeUsedBytes: 200_000_000_000),
+                DriveRepairSample(completedAt: baseDate.addingTimeInterval(120), durationSeconds: 28.0, bytesScanned: 0, outcome: mounted, volumeUsedBytes: 200_000_000_000),
+                DriveRepairSample(completedAt: baseDate.addingTimeInterval(240), durationSeconds: 45.0, bytesScanned: 0, outcome: mounted, volumeUsedBytes: 200_000_000_000)
+            ]
+        )
+        if case let .lengthening(ratio, _, _, throughputDropped, basis) = degradingUsedCapacity.repairTrend {
+            #expect(abs(ratio - 2.25) < 0.01)
+            #expect(throughputDropped == false)
+            if case .usedCapacity = basis {} else { Issue.record("Expected .usedCapacity basis") }
+        } else {
+            Issue.record("Expected lengthening trend on .usedCapacity basis")
+        }
+
+        // 9. Raw duration fallback when neither bytesScanned nor volumeUsedBytes is present
+        let rawDurationFallback = DriveReliabilityLedger(
+            volumeKey: "VOL-10",
+            volumeName: "RawFallback",
+            firstSeenAt: baseDate,
+            lastSeenAt: baseDate,
+            repairHistory: [
+                DriveRepairSample(completedAt: baseDate, durationSeconds: 20.0, bytesScanned: 0, outcome: mounted),
+                DriveRepairSample(completedAt: baseDate.addingTimeInterval(120), durationSeconds: 28.0, bytesScanned: 0, outcome: mounted),
+                DriveRepairSample(completedAt: baseDate.addingTimeInterval(240), durationSeconds: 45.0, bytesScanned: 0, outcome: mounted)
+            ]
+        )
+        if case let .lengthening(ratio, _, _, throughputDropped, basis) = rawDurationFallback.repairTrend {
+            #expect(abs(ratio - 2.25) < 0.01)
+            #expect(throughputDropped == false)
+            #expect(basis == .rawDuration)
+        } else {
+            Issue.record("Expected lengthening trend on .rawDuration basis")
+        }
     }
 
     @Test("FileCheckHistoryStore caps repairHistory at 20 samples and backfills v0.3 JSON ledgers")
@@ -410,7 +555,8 @@ struct V04FeatureTests {
                 readErrors: 0,
                 writeErrors: 0,
                 readRetries: 0,
-                volumeKey: "UUID-CAP"
+                volumeKey: "UUID-CAP",
+                volumeUsedBytes: 250_000_000_000
             )
             store.recordCompletion(record)
         }
@@ -419,6 +565,7 @@ struct V04FeatureTests {
         #expect(loaded?.repairHistory.count == FileCheckHistoryStore.maxRepairSamplesPerDrive)
         #expect(loaded?.repairHistory.first?.durationSeconds == 15.0)
         #expect(loaded?.repairHistory.last?.durationSeconds == 34.0)
+        #expect(loaded?.repairHistory.last?.volumeUsedBytes == 250_000_000_000)
 
         // Verify v0.3 JSON without repairHistory field decodes and backfills from records
         let legacyURL = tempDir.appendingPathComponent("legacy-history.json")
@@ -496,7 +643,7 @@ struct V04FeatureTests {
         let legacyLedger = legacyStore.loadDriveLedgers()["UUID-LEGACY"]
         #expect(legacyLedger?.repairHistory.count == 3)
         #expect(legacyLedger?.repairHistory.map(\.durationSeconds) == [20.0, 22.0, 60.0])
-        #expect(legacyLedger?.repairTrend.isLengthening == true)
+        #expect(legacyLedger?.repairTrend == .stable)
 
         // Verify calling recordCompletion directly on a legacy v0.3 store backfills before appending
         let legacyWriteURL = tempDir.appendingPathComponent("legacy-write-history.json")
@@ -522,5 +669,7 @@ struct V04FeatureTests {
         )
         let updatedLegacyLedger = legacyWriteStore.loadDriveLedgers()["UUID-LEGACY"]
         #expect(updatedLegacyLedger?.repairHistory.map(\.durationSeconds) == [20.0, 22.0, 60.0, 65.0])
+        #expect(updatedLegacyLedger?.repairTrend.isLengthening == true)
+        #expect(updatedLegacyLedger?.tier == .atRisk)
     }
 }

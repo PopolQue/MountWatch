@@ -606,7 +606,8 @@ public final class FileCheckHistoryStore: CheckHistoryStoring, @unchecked Sendab
             readErrors: record.readErrors,
             writeErrors: record.writeErrors,
             retries: record.readRetries,
-            outcome: record.outcome
+            outcome: record.outcome,
+            volumeUsedBytes: record.volumeUsedBytes
         )
     }
 
