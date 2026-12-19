@@ -74,7 +74,7 @@ flowchart LR
     PS --> COORD
     HIST["Local History JSON<br/>(Learned ETA)"] <--> COORD
     COORD --> SLEEP["IOPMAssertion<br/>(Prevent Idle Sleep)"]
-    COORD --> UI["SwiftUI MenuBarExtra<br/>& macOS Notifications"]
+    COORD --> UI["AppKit NSStatusItem + NSPopover<br/>& macOS Notifications"]
 ```
 
 ---

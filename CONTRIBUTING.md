@@ -25,11 +25,13 @@ make universal
 - `Sources/MountWatchCore/` — Platform/system engine and pure models (no UI imports; fully unit-testable):
   - `Models/` — `Sendable` value types and formatters (`DiskModels.swift`).
   - `System/` — `sysctl`/`/bin/ps` scanning, `DiskArbitration`, `IOKit` stats & USB link readers, `SystemLogReader`, `LsofParser`, `SmartCtlReader`, `SleepPreventer`.
-  - `Storage/` — `FileCheckHistoryStore` for persistent baselines and learned ETA.
+  - `Storage/` — `FileCheckHistoryStore` for persistent baselines, learned ETA, and the Drive Reliability Ledger.
   - `Engine/` — `CheckCoordinator` state machine.
-- `Sources/MountWatch/` — SwiftUI `MenuBarExtra` app, `AppKit` actions (`DiskActionService`), notifications, and views.
+- `Sources/MountWatch/` — AppKit `NSStatusItem` + `NSPopover` status bar app (SwiftUI popover/settings views), `DiskActionService`, notifications, and views.
+- `Sources/MountWatchCLI/` — Bundled `mountwatch` command-line tool (`status`, `hubs`, `ledger`, `smart`, `wait`).
+- `Sources/MountWatchIOKitSmart/` — C bridge (`IOKit`/`IONVMeSMARTInterface`/`IOATASMARTInterface`) for native zero-dependency S.M.A.R.T.
 - `Tests/MountWatchCoreTests/` — Swift Testing (`import Testing`) unit test suites.
-- `scripts/` — `.app` bundling, icon generation (`generate-icon.swift`), and release DMG/ZIP packaging.
+- `scripts/` — `.app` bundling, icon generation (`generate-icon.swift`), release DMG/ZIP packaging, and the promo video renderer (`render-promo*.swift`).
 
 ## Guidelines
 

@@ -14,8 +14,8 @@ MountWatch is intentionally designed to run as a standard unprivileged user with
 
 | Version | Supported |
 | --- | --- |
-| `0.2.x` | Yes |
-| `< 0.2.0` | No |
+| `0.4.x` | Yes |
+| `< 0.4.0` | No |
 
 ## Reporting a Vulnerability
 
