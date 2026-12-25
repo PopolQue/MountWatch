@@ -205,7 +205,77 @@ struct HubAnalysisTests {
         let codes = Set(report.findings.map(\.code))
         #expect(codes.contains("overcurrent"))
         #expect(codes.contains("bus_faults"))
+        #expect(report.findings.first { $0.code == "bus_faults" }?.detail.contains("overcurrent") == false)
         #expect(codes.contains("power_budget_high"))
+    }
+
+    @Test("Fault counters from before watching are history, new ones are current for a day")
+    func faultTrackerSplitsCurrentFromEarlier() {
+        let tracker = USBFaultTracker()
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        let old = USBPortFaultStats(overcurrentCount: 1, enumerationFailureCount: 5, connectCount: 78)
+        tracker.startWatching(portID: 1, stats: old, now: start)
+
+        var result = tracker.split(portID: 1, stats: old, now: start.addingTimeInterval(5))
+        #expect(result.current.totalFaults == 0)
+        #expect(result.earlier.overcurrentCount == 1)
+        #expect(result.earlier.enumerationFailureCount == 5)
+
+        let new = USBPortFaultStats(overcurrentCount: 2, enumerationFailureCount: 5, connectCount: 79)
+        let faultDate = start.addingTimeInterval(3 * 86_400)
+        result = tracker.split(portID: 1, stats: new, now: faultDate)
+        #expect(result.current.overcurrentCount == 1)
+        #expect(result.current.enumerationFailureCount == 0)
+        #expect(result.earlier.totalFaults == 6)
+
+        result = tracker.split(portID: 1, stats: new, now: faultDate.addingTimeInterval(86_399))
+        #expect(result.current.overcurrentCount == 1)
+        result = tracker.split(portID: 1, stats: new, now: faultDate.addingTimeInterval(86_400))
+        #expect(result.current.totalFaults == 0)
+        #expect(result.earlier.totalFaults == 7)
+
+        // A hub plugged in later brings new ports, and a counter that restarts is counted from zero.
+        #expect(tracker.split(portID: 2, stats: USBPortFaultStats(linkErrorCount: 3), now: start).current.linkErrorCount == 3)
+        result = tracker.split(portID: 1, stats: USBPortFaultStats(linkErrorCount: 1), now: faultDate.addingTimeInterval(90_000))
+        #expect(result.current.linkErrorCount == 1)
+        #expect(result.earlier.totalFaults == 0)
+    }
+
+    @Test("Earlier faults are a note without a warning, and an overcurrent is reported once")
+    func earlierFaultsDoNotWarn() {
+        let drive = USBHubDeviceNode(
+            id: "0x01", name: "SSD", speedLabel: "5 Gbps", portNumber: 1, allocatedMilliAmps: 100,
+            portLimitMilliAmps: 3000, isStorageDrive: true, wholeDiskBSDName: "disk4"
+        )
+        func report(current: Int, earlier: USBPortFaultStats) -> USBHubReport {
+            HubHealthEvaluator.evaluate(USBHubSnapshot(
+                id: "usbc-port-1", displayName: "Hub", macPortLabel: "Port-USB-C@1", powerMode: .busPoweredNoPD,
+                portCurrentLimitMilliAmps: 3000, controllerOvercurrentCount: current, earlierFaults: earlier, rootNodes: [drive]
+            ))
+        }
+
+        let old = report(current: 0, earlier: USBPortFaultStats(overcurrentCount: 1, enumerationFailureCount: 5))
+        #expect(old.overallSeverity == .ok)
+        #expect(old.powerBudgetSeverity == .ok)
+        #expect(old.findings.isEmpty)
+        #expect(old.diagnosticText.contains("Earlier since the Mac started: 1 overcurrent · 5 enum fails"))
+
+        let new = report(current: 1, earlier: .zero)
+        #expect(new.overallSeverity == .critical)
+        #expect(new.findings.map(\.code) == ["overcurrent"])
+        #expect(new.earlierFaultsNote == nil)
+    }
+
+    @Test("Link badge names the USB generation by its speed")
+    func badgeNamesUSBGeneration() {
+        func badge(_ speed: String) -> String {
+            DiskLinkInfo(
+                wholeDiskBSDName: "disk4", protocolName: "USB", usbSpeedLabel: speed,
+                isDegradedUSB2: false, isUSB4Tunnel: false, busCurrentMilliAmps: nil
+            ).badgeText
+        }
+        #expect(badge("480 Mbps") == "USB 2.0 (480 Mbps)")
+        #expect(badge("5 Gbps") == "USB 3 (5 Gbps)")
     }
 
     @Test("USB-C PD active hub with two 5 Gbps drives stays healthy")

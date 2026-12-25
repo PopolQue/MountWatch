@@ -23,6 +23,7 @@ public enum AppHealthSummary: Sendable {
         externalDiskStats: [String: IOBlockStorageStats],
         hubReports: [USBHubReport],
         smartReports: [String: SmartHealthReport],
+        assessments: [DriveAssessment] = [],
         nvmeTempThresholdC: Int = 75,
         hddTempThresholdC: Int = 55
     ) -> AppMenuBarState {
@@ -79,6 +80,14 @@ public enum AppHealthSummary: Sendable {
             }
         }
 
+        if let failing = assessments.first(where: { $0.verdict.level == .replaceSoon }) {
+            return AppMenuBarState(
+                symbolName: "externaldrive.badge.exclamationmark",
+                severity: .critical,
+                idleAlertHeadline: "\(failing.name): \(failing.verdict.level.label)"
+            )
+        }
+
         if !unmountedExternalVolumes.isEmpty {
             return AppMenuBarState(
                 symbolName: "externaldrive.badge.questionmark",
@@ -105,6 +114,14 @@ public enum AppHealthSummary: Sendable {
                     idleAlertHeadline: "High drive temperature (\(temp)°C) on /dev/\(disk)"
                 )
             }
+        }
+
+        if let watched = assessments.first(where: { $0.verdict.level == .watch }) {
+            return AppMenuBarState(
+                symbolName: "externaldrive.badge.exclamationmark",
+                severity: .caution,
+                idleAlertHeadline: watched.verdict.findings.first.map { "\(watched.name): \($0.text)" }
+            )
         }
 
         if let cautionHub = hubReports.first(where: { $0.overallSeverity == .caution }) {

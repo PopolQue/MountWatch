@@ -6,6 +6,7 @@ private enum SettingsPane: String, CaseIterable, Identifiable {
     case general
     case monitoring
     case sleepGuard
+    case driveHealth
     case smartHealth
     case notifications
     case drivesData
@@ -20,6 +21,8 @@ private enum SettingsPane: String, CaseIterable, Identifiable {
             return L10n.tr("settings.pane.monitoring", default: "Monitoring")
         case .sleepGuard:
             return L10n.tr("settings.pane.sleep_guard", default: "Sleep-Guard")
+        case .driveHealth:
+            return L10n.tr("settings.pane.drive_health", default: "Drive Health")
         case .smartHealth:
             return L10n.tr("settings.pane.smart_health", default: "S.M.A.R.T. & Health")
         case .notifications:
@@ -37,6 +40,8 @@ private enum SettingsPane: String, CaseIterable, Identifiable {
             return "Polling cadence, stall thresholds, mount grace period, and log window."
         case .sleepGuard:
             return "Automatically unmount drives before Mac sleep and remount on wake."
+        case .driveHealth:
+            return "One verdict per drive, history, file checks, and drive tests."
         case .smartHealth:
             return "Native IOKit NVMe & ATA diagnostics, temperature alerts, and drive ledger."
         case .notifications:
@@ -54,6 +59,8 @@ private enum SettingsPane: String, CaseIterable, Identifiable {
             return "waveform.path.ecg"
         case .sleepGuard:
             return "moon.zzz.fill"
+        case .driveHealth:
+            return "stethoscope"
         case .smartHealth:
             return "heart.text.square.fill"
         case .notifications:
@@ -71,6 +78,8 @@ private enum SettingsPane: String, CaseIterable, Identifiable {
             return .blue
         case .sleepGuard:
             return .indigo
+        case .driveHealth:
+            return .green
         case .smartHealth:
             return .teal
         case .notifications:
@@ -99,6 +108,10 @@ private struct SettingsSearchItem: Identifiable {
         SettingsSearchItem(id: "stall", title: "Stall & Completion Grace", keywords: "stall timeout grace period", pane: .monitoring),
         SettingsSearchItem(id: "logs", title: "System Log Lookback", keywords: "log diskarbitrationd minutes", pane: .monitoring),
         SettingsSearchItem(id: "sleepguard", title: "Sleep-Guard Mode & Wake Remount", keywords: "sleep wake unmount remount battery lid", pane: .sleepGuard),
+        SettingsSearchItem(id: "verdict", title: "Drive Verdicts & Forecasts", keywords: "health latency response time wear history chart replace", pane: .driveHealth),
+        SettingsSearchItem(id: "filecheck", title: "File Checks", keywords: "integrity checksum corruption bit rot verify schedule", pane: .driveHealth),
+        SettingsSearchItem(id: "drivetest", title: "Drive Test", keywords: "speed benchmark fake capacity counterfeit", pane: .driveHealth),
+        SettingsSearchItem(id: "remotealerts", title: "Remote Alerts", keywords: "webhook ntfy slack discord phone push", pane: .notifications),
         SettingsSearchItem(id: "smartpoll", title: "Background S.M.A.R.T. Monitoring", keywords: "smart nvme ata temperature wear tbw iokit", pane: .smartHealth),
         SettingsSearchItem(id: "smartctl", title: "Optional smartctl Path", keywords: "smartmontools usb bridge path", pane: .smartHealth),
         SettingsSearchItem(id: "internalssd", title: "Internal Mac SSD", keywords: "disk0 internal apple ssd wear background", pane: .smartHealth),
@@ -309,6 +322,8 @@ struct SettingsWindowView: View {
             monitoringTab
         case .sleepGuard:
             sleepGuardTab
+        case .driveHealth:
+            DriveHealthSettingsView(store: store) { paneHeader(for: .driveHealth) }
         case .smartHealth:
             smartHealthTab
         case .notifications:
@@ -739,15 +754,6 @@ struct SettingsWindowView: View {
                                 HStack(spacing: 6) {
                                     Text(name)
                                         .font(.callout.weight(.medium))
-                                    if let ledger, ledger.tier != .ok {
-                                        let color: Color = ledger.tier == .atRisk ? .red : .orange
-                                        Text(ledger.tier.label)
-                                            .font(.caption2.weight(.semibold))
-                                            .foregroundStyle(color)
-                                            .padding(.horizontal, 5)
-                                            .padding(.vertical, 1)
-                                            .background(Capsule().fill(color.opacity(0.14)))
-                                    }
                                 }
 
                                 if let ledger {
@@ -906,6 +912,7 @@ struct SettingsWindowView: View {
                 Toggle("Mounted drive disconnects unexpectedly", isOn: $store.settings.notifications.onUnexpectedDisconnect)
                 Toggle("Check finishes without mounting", isOn: $store.settings.notifications.onFailedToMount)
                 Toggle("S.M.A.R.T. health, wear, or temperature alert", isOn: $store.settings.notifications.onSmartAlert)
+                Toggle("Drive slows down, wears out, or damages files", isOn: $store.settings.notifications.onHealthFinding)
             }
             .disabled(!store.settings.notifications.enabled || store.notificationPermissionStatus == .denied)
 
@@ -931,6 +938,8 @@ struct SettingsWindowView: View {
                     }
                 }
             }
+
+            RemoteAlertsSection(store: store)
         }
         .formStyle(.grouped)
     }
@@ -1334,6 +1343,8 @@ struct SettingsWindowView: View {
             selectedPane = .monitoring
         case "sleepguard", "sleep-guard":
             selectedPane = .sleepGuard
+        case "drivehealth", "health":
+            selectedPane = .driveHealth
         case "smarthealth", "smart":
             selectedPane = .smartHealth
         case "notifications":

@@ -352,7 +352,7 @@ public struct DiskLinkInfo: Sendable, Equatable {
         } else if isThunderbolt {
             parts.append(usbSpeedLabel.map { "Thunderbolt (\($0))" } ?? "Thunderbolt")
         } else if let usbSpeedLabel {
-            if isDegradedUSB2 {
+            if isDegradedUSB2 || !usbSpeedLabel.contains("Gbps") {
                 parts.append("USB 2.0 (\(usbSpeedLabel))")
             } else {
                 parts.append("USB 3 (\(usbSpeedLabel))")
@@ -451,6 +451,9 @@ public struct IOBlockStorageStats: Sendable, Equatable {
     public let writeErrors: UInt64
     public let readRetries: UInt64
     public let writeRetries: UInt64
+    /// Cumulative time spent on reads and writes, for average latency.
+    public let readTimeNanoseconds: UInt64
+    public let writeTimeNanoseconds: UInt64
     public let sampledAt: Date
 
     public init(
@@ -463,6 +466,8 @@ public struct IOBlockStorageStats: Sendable, Equatable {
         writeErrors: UInt64,
         readRetries: UInt64,
         writeRetries: UInt64,
+        readTimeNanoseconds: UInt64 = 0,
+        writeTimeNanoseconds: UInt64 = 0,
         sampledAt: Date
     ) {
         self.wholeDiskBSDName = wholeDiskBSDName
@@ -474,6 +479,8 @@ public struct IOBlockStorageStats: Sendable, Equatable {
         self.writeErrors = writeErrors
         self.readRetries = readRetries
         self.writeRetries = writeRetries
+        self.readTimeNanoseconds = readTimeNanoseconds
+        self.writeTimeNanoseconds = writeTimeNanoseconds
         self.sampledAt = sampledAt
     }
 
@@ -1517,53 +1524,6 @@ public struct DriveReliabilityLedger: Codable, Sendable, Equatable, Identifiable
             return .watch
         }
         return .ok
-    }
-
-    public var compactBadgeLabel: String? {
-        switch tier {
-        case .ok:
-            return nil
-        case .atRisk:
-            if lastSmartPassed == false {
-                return "SMART fail"
-            }
-            if let media = lastSmartMediaErrors, media >= 5 {
-                return "\(media) media err"
-            }
-            if let wear = lastSmartWearPercent, wear >= 95 {
-                return "\(wear)% wear"
-            }
-            if totalCumulativeErrors > 0 {
-                return "\(totalCumulativeErrors) err"
-            }
-            if case let .lengthening(ratio, _, _, _, _) = repairTrend, ratio >= 2.5 {
-                return "↑ \(String(format: "%.1f", ratio))×"
-            }
-            return "\(failedMountCount) failed"
-        case .watch:
-            if totalCumulativeErrors > 0 {
-                return "\(totalCumulativeErrors) err"
-            }
-            if let media = lastSmartMediaErrors, media >= 1 {
-                return "\(media) media err"
-            }
-            if let wear = lastSmartWearPercent, wear >= 85 {
-                return "\(wear)% wear"
-            }
-            if let crc = lastSmartCrcErrors, crc >= 5 {
-                return "\(crc) CRC err"
-            }
-            if case let .lengthening(ratio, _, _, _, _) = repairTrend {
-                return "↑ \(String(format: "%.1f", ratio))×"
-            }
-            if dirtyMountCount >= 3 {
-                return "\(dirtyMountCount) dirty"
-            }
-            if unexpectedDisconnectCount >= 3 {
-                return "\(unexpectedDisconnectCount) unplg"
-            }
-            return "\(cumulativeRetries) retry"
-        }
     }
 
     public var summaryLine: String {

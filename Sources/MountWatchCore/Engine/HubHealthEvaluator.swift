@@ -40,6 +40,7 @@ public struct USBHubSnapshot: Sendable, Equatable {
     public let displayPortActive: Bool
     public let plugEventCount: Int?
     public let controllerOvercurrentCount: Int
+    public let earlierFaults: USBPortFaultStats
     public let superSpeedPortIndices: [Int]
     public let idleSuperSpeedPortCount: Int
     public let superSpeedRootSpeedLabel: String?
@@ -58,6 +59,7 @@ public struct USBHubSnapshot: Sendable, Equatable {
         displayPortActive: Bool = false,
         plugEventCount: Int? = nil,
         controllerOvercurrentCount: Int = 0,
+        earlierFaults: USBPortFaultStats = .zero,
         superSpeedPortIndices: [Int] = [],
         idleSuperSpeedPortCount: Int = 0,
         superSpeedRootSpeedLabel: String? = nil,
@@ -75,6 +77,7 @@ public struct USBHubSnapshot: Sendable, Equatable {
         self.displayPortActive = displayPortActive
         self.plugEventCount = plugEventCount
         self.controllerOvercurrentCount = controllerOvercurrentCount
+        self.earlierFaults = earlierFaults
         self.superSpeedPortIndices = superSpeedPortIndices
         self.idleSuperSpeedPortCount = idleSuperSpeedPortCount
         self.superSpeedRootSpeedLabel = superSpeedRootSpeedLabel
@@ -133,14 +136,8 @@ public enum HubHealthEvaluator: Sendable {
             )
         }
 
-        let mergedOvercurrent = max(acc.portFaultsSum.overcurrentCount, snapshot.controllerOvercurrentCount)
-        let totalFaults = USBPortFaultStats(
-            overcurrentCount: mergedOvercurrent,
-            enumerationFailureCount: acc.portFaultsSum.enumerationFailureCount,
-            addressFailureCount: acc.portFaultsSum.addressFailureCount,
-            eof2ViolationCount: acc.portFaultsSum.eof2ViolationCount,
-            linkErrorCount: acc.portFaultsSum.linkErrorCount,
-            connectCount: acc.portFaultsSum.connectCount
+        let totalFaults = acc.portFaultsSum.withOvercurrentCount(
+            max(acc.portFaultsSum.overcurrentCount, snapshot.controllerOvercurrentCount)
         )
 
         var findings: [USBHubFinding] = []
@@ -164,7 +161,7 @@ public enum HubHealthEvaluator: Sendable {
                     code: "bus_faults",
                     severity: severeFaultCount > 0 ? .critical : .caution,
                     title: "USB Bus Faults Recorded",
-                    detail: "\(totalFaults.compactSummary) on \(hubContext). If drives disconnect or stall, try a shorter USB-C cable or plug directly into your Mac."
+                    detail: "\(totalFaults.withOvercurrentCount(0).compactSummary) on \(hubContext). If drives disconnect or stall, try a shorter USB-C cable or plug directly into your Mac."
                 )
             )
         }
@@ -355,6 +352,7 @@ public enum HubHealthEvaluator: Sendable {
             displayPortActive: snapshot.displayPortActive,
             plugEventCount: snapshot.plugEventCount,
             totalFaults: totalFaults,
+            earlierFaults: snapshot.earlierFaults,
             attachedWholeDiskBSDNames: acc.attachedDisks,
             hasActiveFsckOnHub: snapshot.hasActiveFsckOnHub,
             superSpeedPortIndices: snapshot.superSpeedPortIndices,

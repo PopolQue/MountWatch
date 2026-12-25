@@ -204,6 +204,10 @@ final class MountWatchStore {
     var testNotificationSentFeedback: Bool = false
     var popoverScreenVisibleHeight: CGFloat?
 
+    let health = DriveHealthModel()
+    /// Outlives `internalSystemSmartResult`, which is cleared when its banner is dismissed.
+    private var lastInternalSmartReport: SmartHealthReport?
+
     private let diskMonitor = DiskArbitrationMonitor()
     private let sleepPreventer = SystemSleepPreventer()
     private let historyStore = FileCheckHistoryStore()
@@ -288,6 +292,7 @@ final class MountWatchStore {
             externalDiskStats: externalDiskStats,
             hubReports: hubReports,
             smartReports: backgroundSmartReportsByDisk,
+            assessments: health.assessments,
             nvmeTempThresholdC: settings.smartTempWarningCelsiusNVMe,
             hddTempThresholdC: settings.smartTempWarningCelsiusHDD
         )
@@ -357,6 +362,10 @@ final class MountWatchStore {
             self?.handleNotificationAction(action)
         }
         notificationService.configure()
+        health.onNewFindings = { [weak self] name, findings in
+            guard let self else { return }
+            self.notificationService.notifyFindings(findings, driveName: name, preferences: self.settings.notifications)
+        }
         refreshNotificationPermissionStatus()
 
         diskMonitor.start {
@@ -373,6 +382,12 @@ final class MountWatchStore {
             let volumeURL = notification.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL
             Task { @MainActor [weak self] in
                 self?.coordinator.markExpectedUnmount(bsdName: nil, volumePath: volumeURL)
+                // Finder or another app wants the drive, so a running check must let go of its files.
+                if let drive = self?.health.drives.first(where: { drive in
+                    drive.volumes.contains { $0.volumePath?.standardizedFileURL == volumeURL?.standardizedFileURL }
+                }) {
+                    self?.health.cancelJob(drive)
+                }
             }
         }
 
@@ -391,6 +406,7 @@ final class MountWatchStore {
 
         let sleepState = sleepGuardState
         let coordinatorRef = coordinator
+        let jobRegistry = health.jobRegistry
         sleepGuardMonitor.start(
             onWillSleep: {
                 let snapshot = sleepState.snapshot()
@@ -404,6 +420,7 @@ final class MountWatchStore {
                     physicalDiskMap: snapshot.physicalDiskMap
                 )
                 guard !plan.candidates.isEmpty else { return }
+                jobRegistry.cancelAndWait(wholeDisks: Set(plan.candidates.map(\.wholeDiskBSDName)), timeout: 1.5)
 
                 for candidate in plan.candidates {
                     for bsd in candidate.volumeBSDNames {
@@ -598,6 +615,7 @@ final class MountWatchStore {
                 return
             }
 
+            await self.stopHealthJobs(onWholeDisks: [volume.wholeDiskBSDName])
             self.coordinator.markExpectedUnmount(bsdName: volume.bsdName, volumePath: volumePath)
             let result = await self.diskActions.ejectVolume(at: volumePath)
             self.ejectingVolumeIDs.remove(volume.bsdName)
@@ -620,6 +638,7 @@ final class MountWatchStore {
 
         Task { [weak self] in
             guard let self else { return }
+            await self.stopHealthJobs(onWholeDisks: [volume.wholeDiskBSDName])
             let result = await self.diskActions.unmountVolume(
                 bsdName: volume.bsdName,
                 at: volume.volumePath,
@@ -716,6 +735,7 @@ final class MountWatchStore {
                 eligibleDisks.append((wholeDisk, diskVolumes))
             }
 
+            await self.stopHealthJobs(onWholeDisks: Set(eligibleDisks.map(\.wholeDisk)))
             let results: [(wholeDisk: String, volumes: [DiskVolumeInfo], result: EjectResult)] = await withTaskGroup(
                 of: (String, [DiskVolumeInfo], EjectResult).self
             ) { group in
@@ -1036,6 +1056,8 @@ final class MountWatchStore {
             at: now
         )
         driveLedgers = historyStore.loadDriveLedgers()
+        health.monitor?.recordSmart(report, wholeDisk: normalized, at: now)
+        health.setNeedsRefresh()
 
         let isRotational = hubReports.contains { $0.containsRotationalDisk(normalized) }
             || IOKitSmartReader.isRotational(forWholeDiskBSDName: normalized)
@@ -1279,6 +1301,7 @@ final class MountWatchStore {
             hubReports: hubReports,
             driveLedgers: driveLedgers,
             smartReports: backgroundSmartReportsByDisk,
+            assessments: health.assessments,
             customHubAliases: settings.customHubNames,
             customDriveAliases: settings.customDriveNames,
             recentHistory: recentHistory,
@@ -1289,11 +1312,15 @@ final class MountWatchStore {
 
     func removeDriveLedger(forVolumeKey key: String) {
         historyStore.removeDriveLedger(forVolumeKey: key)
+        health.monitor?.metrics.removeDrive(key)
+        health.setNeedsRefresh()
         driveLedgers = historyStore.loadDriveLedgers()
     }
 
     func clearAllDriveLedgers() {
         historyStore.clearDriveLedgers()
+        health.monitor?.metrics.removeAll()
+        health.setNeedsRefresh()
         driveLedgers = [:]
     }
 
@@ -1427,6 +1454,8 @@ final class MountWatchStore {
     func clearAllBaselines() {
         historyStore.clearBaselines()
         historyStore.clearDriveLedgers()
+        health.monitor?.metrics.removeAll()
+        health.setNeedsRefresh()
         volumeBaselines = [:]
         driveLedgers = [:]
         refreshNow()
@@ -1552,9 +1581,13 @@ final class MountWatchStore {
             pendingRefresh = false
             let coordinator = self.coordinator
             let queue = self.coordinatorQueue
+            let healthMonitor = health.monitor
+            let jobRegistry = health.jobRegistry
             let realTick = await withCheckedContinuation { continuation in
                 queue.async {
-                    continuation.resume(returning: coordinator.tick())
+                    let tick = coordinator.tick()
+                    healthMonitor?.record(tick, busyDrives: jobRegistry.busyDrives)
+                    continuation.resume(returning: tick)
                 }
             }
 
@@ -1594,6 +1627,7 @@ final class MountWatchStore {
 
             for event in realTick.events {
                 notificationService.handle(event, preferences: settings.notifications)
+                sendRemoteAlert(for: event)
                 if settings.autoOpenFinderOnMount,
                    case .completed(let record) = event,
                    case .mounted(let url) = record.outcome {
@@ -1608,7 +1642,59 @@ final class MountWatchStore {
 
         maybeScheduleBackgroundSmartPolls()
         maybeScheduleAutoUpdateCheck()
+        updateHealth()
         return lastInterval
+    }
+
+    func showDriveHealth() {
+        requestedSettingsPane = "driveHealth"
+        onOpenSettingsRequested?("driveHealth")
+    }
+
+    private func updateHealth() {
+        if case .report(let report) = internalSystemSmartResult {
+            lastInternalSmartReport = report
+        }
+        health.update(.init(
+            volumes: externalVolumes,
+            physicalDiskMap: physicalDiskBySynthesizedDisk,
+            ledgers: driveLedgers,
+            smartReports: backgroundSmartReportsByDisk,
+            internalSmartReport: lastInternalSmartReport,
+            hubReports: hubReports,
+            settings: settings
+        ))
+    }
+
+    /// Problems found over time are sent by `health`; these need attention right away.
+    private func sendRemoteAlert(for event: CheckEvent) {
+        guard case .completed(let record) = event else { return }
+        switch record.outcome {
+        case .failedToMount:
+            health.sendRemoteAlert(
+                title: "\(record.volumeName) did not mount",
+                body: "The \(record.filesystem) check finished, but the volume has not mounted.",
+                isCritical: true,
+                settings: settings
+            )
+        case .unexpectedDisconnect, .interrupted:
+            health.sendRemoteAlert(
+                title: "\(record.volumeName) disconnected",
+                body: "The drive disappeared without being ejected.",
+                isCritical: false,
+                settings: settings
+            )
+        case .mounted:
+            break
+        }
+    }
+
+    /// Our own file checks keep files open, which would block unmounting.
+    private func stopHealthJobs(onWholeDisks disks: Set<String>) async {
+        let registry = health.jobRegistry
+        await Task.detached(priority: .userInitiated) {
+            registry.cancelAndWait(wholeDisks: disks, timeout: 10)
+        }.value
     }
 
     private func maybeScheduleAutoUpdateCheck() {
@@ -1718,6 +1804,8 @@ final class MountWatchStore {
                         at: Date()
                     )
                     self.driveLedgers = self.historyStore.loadDriveLedgers()
+                    self.health.monitor?.metrics.recordSmart(report, drive: key)
+                    self.health.setNeedsRefresh()
                     let alerts = SmartAlertEvaluator.evaluate(
                         report: report,
                         previousLedger: prevLedger,

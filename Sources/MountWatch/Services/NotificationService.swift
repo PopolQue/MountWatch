@@ -350,6 +350,33 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
+    /// Announces long-term problems. Heat, S.M.A.R.T., I/O errors, and disconnects have their own notifications.
+    func notifyFindings(_ findings: [DriveFinding], driveName: String, preferences: NotificationPreferences) {
+        let uncovered = findings.filter {
+            switch $0.kind {
+            case .smartFailure, .smartWarning, .heat, .ioErrors, .disconnects, .failedMounts: return false
+            case .slowResponses, .slowRepairs, .wearOut, .unreadableFiles, .corruptedFiles, .unstableReads, .failedTest: return true
+            }
+        }
+        guard !uncovered.isEmpty, preferences.enabled, preferences.onHealthFinding, let center else { return }
+
+        let content = UNMutableNotificationContent()
+        content.title = "\(driveName): \(uncovered.map(\.level).max()?.label ?? "")"
+        content.body = uncovered.map(\.text).joined(separator: "\n")
+        content.sound = preferences.playSound ? .default : nil
+        content.categoryIdentifier = Self.checkIssueCategoryID
+
+        let request = UNNotificationRequest(identifier: "mountwatch-health-\(driveName)", content: content, trigger: nil)
+        Task { [weak self] in
+            guard let self, await self.requestAuthorizationIfNeeded() else { return }
+            do {
+                try await center.add(request)
+            } catch {
+                MountWatchLog.notifications.error("Failed delivering health notification: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+    }
+
     func sendTestNotification(playSound: Bool) async -> (status: NotificationPermissionStatus, delivered: Bool) {
         guard let center else { return (.unavailable, false) }
         let granted = await requestAuthorizationIfNeeded()

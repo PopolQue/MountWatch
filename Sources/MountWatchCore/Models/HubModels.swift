@@ -41,6 +41,29 @@ public struct USBPortFaultStats: Sendable, Equatable {
         )
     }
 
+    /// The faults added on top of `baseline`. `connectCount` is not a fault and stays as it is.
+    public func faults(since baseline: USBPortFaultStats) -> USBPortFaultStats {
+        USBPortFaultStats(
+            overcurrentCount: max(0, overcurrentCount - baseline.overcurrentCount),
+            enumerationFailureCount: max(0, enumerationFailureCount - baseline.enumerationFailureCount),
+            addressFailureCount: max(0, addressFailureCount - baseline.addressFailureCount),
+            eof2ViolationCount: max(0, eof2ViolationCount - baseline.eof2ViolationCount),
+            linkErrorCount: max(0, linkErrorCount - baseline.linkErrorCount),
+            connectCount: connectCount
+        )
+    }
+
+    func withOvercurrentCount(_ count: Int) -> USBPortFaultStats {
+        USBPortFaultStats(
+            overcurrentCount: count,
+            enumerationFailureCount: enumerationFailureCount,
+            addressFailureCount: addressFailureCount,
+            eof2ViolationCount: eof2ViolationCount,
+            linkErrorCount: linkErrorCount,
+            connectCount: connectCount
+        )
+    }
+
     public var compactSummary: String {
         guard totalFaults > 0 else { return "0 bus faults" }
         var parts: [String] = []
@@ -278,7 +301,10 @@ public struct USBHubReport: Identifiable, Sendable, Equatable {
     public let displayPortCapable: Bool
     public let displayPortActive: Bool
     public let plugEventCount: Int?
+    /// Faults that are current; only these cause warnings.
     public let totalFaults: USBPortFaultStats
+    /// Faults macOS counted earlier since the Mac started. Shown as a note, never as a warning.
+    public let earlierFaults: USBPortFaultStats
     public let attachedWholeDiskBSDNames: [String]
     public let hasActiveFsckOnHub: Bool
     public let superSpeedPortIndices: [Int]
@@ -302,6 +328,7 @@ public struct USBHubReport: Identifiable, Sendable, Equatable {
         displayPortActive: Bool = false,
         plugEventCount: Int? = nil,
         totalFaults: USBPortFaultStats = .zero,
+        earlierFaults: USBPortFaultStats = .zero,
         attachedWholeDiskBSDNames: [String] = [],
         hasActiveFsckOnHub: Bool = false,
         superSpeedPortIndices: [Int] = [],
@@ -324,6 +351,7 @@ public struct USBHubReport: Identifiable, Sendable, Equatable {
         self.displayPortActive = displayPortActive
         self.plugEventCount = plugEventCount
         self.totalFaults = totalFaults
+        self.earlierFaults = earlierFaults
         self.attachedWholeDiskBSDNames = attachedWholeDiskBSDNames
         self.hasActiveFsckOnHub = hasActiveFsckOnHub
         self.superSpeedPortIndices = superSpeedPortIndices
@@ -332,6 +360,11 @@ public struct USBHubReport: Identifiable, Sendable, Equatable {
         self.rootNodes = rootNodes
         self.findings = findings
         self.overallSeverity = overallSeverity
+    }
+
+    public var earlierFaultsNote: String? {
+        guard earlierFaults.totalFaults > 0 else { return nil }
+        return "Earlier since the Mac started: \(earlierFaults.compactSummary)"
     }
 
     public var hasOptimizationHint: Bool {
@@ -413,6 +446,9 @@ public struct USBHubReport: Identifiable, Sendable, Equatable {
         lines.append("Hub: \(hubHeader)\(macPortLabel.map { " (\($0))" } ?? "")")
         lines.append("Power: \(powerMode.detailLabel) — \(powerSummaryText)")
         lines.append("Faults: \(totalFaults.compactSummary)")
+        if let earlierFaultsNote {
+            lines.append(earlierFaultsNote)
+        }
         if displayPortCapable {
             lines.append("DisplayPort Alt-Mode: \(displayPortActive ? "Active" : "Capable (Inactive)")")
         }

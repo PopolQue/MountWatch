@@ -419,7 +419,6 @@ struct V04FeatureTests {
             Issue.record("Expected severe lengthening trend")
         }
         #expect(degradedThroughput.tier == .atRisk)
-        #expect(degradedThroughput.compactBadgeLabel == "↑ 3.0×")
         #expect(degradedThroughput.recentDurationProgression == "00:20 → 00:20 → 00:50 → 01:00")
 
         // 7. Rolling 6-run baseline window ignores older slow runs once 6 fast runs intervene

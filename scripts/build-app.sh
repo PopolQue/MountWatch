@@ -152,10 +152,19 @@ cat > "${CONTENTS_DIR}/Info.plist" <<PLIST
     <true/>
     <key>LSUIElement</key>
     <true/>
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsLocalNetworking</key>
+        <true/>
+    </dict>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSHumanReadableCopyright</key>
     <string>Copyright © 2026 PopolQue. MIT License.</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>MountWatch sends drive alerts to the server you entered if it is on your local network.</string>
+    <key>NSRemovableVolumesUsageDescription</key>
+    <string>MountWatch reads files on this drive to find silent corruption, and writes temporary files when you test the drive.</string>
 </dict>
 </plist>
 PLIST

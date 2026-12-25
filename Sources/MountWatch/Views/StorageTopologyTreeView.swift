@@ -512,23 +512,10 @@ struct StorageTopologyTreeView: View {
                         .help(bgContext.kind == .encryptedLocked ? "Encrypted APFS volume — unlock in Finder or Disk Utility" : bgContext.badgeLabel)
                 }
 
-                if let vol = singleVolume,
-                   let ledger = store.ledger(for: vol),
-                   let badge = ledger.compactBadgeLabel {
-                    let volKey = store.driveAliasKey(for: vol)
-                    let badgeColor: Color = ledger.tier == .atRisk ? .red : .orange
-                    Button {
-                        toggleLedgerDrawer(forVolumeKey: volKey)
-                    } label: {
-                        Text(badge)
-                            .font(.caption2.weight(.medium))
-                            .foregroundStyle(badgeColor)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(Capsule().fill(badgeColor.opacity(0.13)))
+                if let vol = singleVolume {
+                    DriveVerdictBadge(store: store, volume: vol) {
+                        toggleLedgerDrawer(forVolumeKey: store.driveAliasKey(for: vol))
                     }
-                    .buttonStyle(.plain)
-                    .help(ledger.summaryLine)
                 }
                 if let smartCached = store.cachedSmartReport(forWholeDisk: wholeDiskBSDName),
                    let temp = smartCached.temperatureCelsius {
@@ -631,6 +618,8 @@ struct StorageTopologyTreeView: View {
                 if expandedLedgerVolumeKeys.contains(volKey), let ledger = store.ledger(for: vol) {
                     DriveReliabilityBannerView(
                         ledger: ledger,
+                        assessment: store.health.assessment(for: vol),
+                        onShowDetails: { store.showDriveHealth() },
                         onDismiss: { toggleLedgerDrawer(forVolumeKey: volKey) }
                     )
                 }
@@ -966,20 +955,8 @@ struct StorageTopologyTreeView: View {
                         .padding(.vertical, 1)
                         .background(Capsule().fill(bgColor.opacity(0.13)))
                 }
-                if let ledger = store.ledger(for: volume), let badge = ledger.compactBadgeLabel {
-                    let badgeColor: Color = ledger.tier == .atRisk ? .red : .orange
-                    Button {
-                        toggleLedgerDrawer(forVolumeKey: volKey)
-                    } label: {
-                        Text(badge)
-                            .font(.caption2.weight(.medium))
-                            .foregroundStyle(badgeColor)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(Capsule().fill(badgeColor.opacity(0.13)))
-                    }
-                    .buttonStyle(.plain)
-                    .help(ledger.summaryLine)
+                DriveVerdictBadge(store: store, volume: volume) {
+                    toggleLedgerDrawer(forVolumeKey: volKey)
                 }
 
                 Spacer(minLength: 4)
@@ -1120,6 +1097,8 @@ struct StorageTopologyTreeView: View {
             if expandedLedgerVolumeKeys.contains(volKey), let ledger = store.ledger(for: volume) {
                 DriveReliabilityBannerView(
                     ledger: ledger,
+                    assessment: store.health.assessment(for: volume),
+                    onShowDetails: { store.showDriveHealth() },
                     onDismiss: { toggleLedgerDrawer(forVolumeKey: volKey) }
                 )
             }
@@ -1192,6 +1171,12 @@ struct StorageTopologyTreeView: View {
             if let util = report.powerUtilizationFraction {
                 ProgressView(value: util)
                     .tint(powerProgressTint(for: report))
+            }
+
+            if let note = report.earlierFaultsNote {
+                Text(note)
+                    .foregroundStyle(.secondary)
+                    .help("Counted by macOS before MountWatch was watching, or more than a day ago. Not a current problem.")
             }
 
             HStack(spacing: 6) {

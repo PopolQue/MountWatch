@@ -48,6 +48,7 @@ public final class IOKitUSBHubReader: USBHubReading {
     private struct USBCControllerMetadata {
         let portDescription: String?
         let overcurrentCount: Int
+        let earlierOvercurrentCount: Int
         let plugEventCount: Int?
         let displayPortCapable: Bool
         let displayPortActive: Bool
@@ -56,7 +57,11 @@ public final class IOKitUSBHubReader: USBHubReading {
         let ccProductID: Int?
     }
 
-    public init() {}
+    private let faultTracker = USBFaultTracker()
+
+    public init() {
+        markExistingFaultsAsEarlier()
+    }
 
     public func analyzeHubs(
         forExternalVolumes volumes: [DiskVolumeInfo],
@@ -143,6 +148,7 @@ public final class IOKitUSBHubReader: USBHubReading {
             }
 
             var visitedLocations: Set<UInt64> = []
+            var earlierFaults = USBPortFaultStats.zero
             var rootNodes: [USBHubDeviceNode] = []
             var rootLimitMilliAmps: Int?
             var idleSuperSpeedPortCount = 0
@@ -157,7 +163,8 @@ public final class IOKitUSBHubReader: USBHubReading {
                     fromPort: portEntry,
                     diskByLocationID: diskByLocationID,
                     knownUSB3DriveKeys: knownUSB3DriveKeys,
-                    visitedLocations: &visitedLocations
+                    visitedLocations: &visitedLocations,
+                    earlierFaults: &earlierFaults
                 )
                 if built.isEmpty && isSuperSpeedRootPort(portEntry) {
                     idleSuperSpeedPortCount += 1
@@ -238,6 +245,9 @@ public final class IOKitUSBHubReader: USBHubReading {
                 displayPortActive: usbcMeta?.displayPortActive ?? false,
                 plugEventCount: usbcMeta?.plugEventCount,
                 controllerOvercurrentCount: usbcMeta?.overcurrentCount ?? 0,
+                earlierFaults: earlierFaults.withOvercurrentCount(
+                    max(earlierFaults.overcurrentCount, usbcMeta?.earlierOvercurrentCount ?? 0)
+                ),
                 superSpeedPortIndices: activeSuperSpeedPortIndices.sorted(),
                 idleSuperSpeedPortCount: idleSuperSpeedPortCount,
                 superSpeedRootSpeedLabel: superSpeedRootSpeedLabel,
@@ -398,13 +408,12 @@ public final class IOKitUSBHubReader: USBHubReading {
         fromPort portEntry: io_registry_entry_t,
         diskByLocationID: [UInt64: (wholeDiskBSDName: String, displayName: String?, volumeKey: String?, isRotational: Bool)],
         knownUSB3DriveKeys: Set<String>,
-        visitedLocations: inout Set<UInt64>
+        visitedLocations: inout Set<UInt64>,
+        earlierFaults: inout USBPortFaultStats
     ) -> [USBHubDeviceNode] {
         let portNumber = readPortIndex(from: portEntry)
         let allocatedMilliAmps = readIntProperty("kUSBBusCurrentAllocation", from: portEntry)
         let portLimitMilliAmps = readIntProperty("kUSBWakePortCurrentLimit", from: portEntry)
-        let portFaults = readPortFaultStats(from: portEntry)
-
         let attachedDevices = directChildUSBHostDevices(of: portEntry)
         defer {
             for dev in attachedDevices {
@@ -416,6 +425,9 @@ public final class IOKitUSBHubReader: USBHubReading {
         guard !attachedDevices.isEmpty else {
             return []
         }
+
+        let (portFaults, earlierPortFaults) = splitPortFaultStats(from: portEntry)
+        earlierFaults = earlierFaults + earlierPortFaults
 
         var nodes: [USBHubDeviceNode] = []
         for device in attachedDevices {
@@ -481,16 +493,18 @@ public final class IOKitUSBHubReader: USBHubReading {
                         fromPort: childPort,
                         diskByLocationID: diskByLocationID,
                         knownUSB3DriveKeys: knownUSB3DriveKeys,
-                        visitedLocations: &visitedLocations
+                        visitedLocations: &visitedLocations,
+                        earlierFaults: &earlierFaults
                     )
                     if !childNodes.isEmpty {
                         occupied += 1
                         children.append(contentsOf: childNodes)
                     } else {
-                        let emptyFaults = readPortFaultStats(from: childPort)
+                        let (emptyFaults, earlierEmptyFaults) = splitPortFaultStats(from: childPort)
                         if emptyFaults.totalFaults > 0 {
                             extraEmptyPortFaults = extraEmptyPortFaults + emptyFaults
                         }
+                        earlierFaults = earlierFaults + earlierEmptyFaults
                     }
                 }
                 occupiedPortCount = occupied
@@ -630,7 +644,7 @@ public final class IOKitUSBHubReader: USBHubReading {
             guard portType == 2, num == portNumber else { continue }
 
             let portDesc = readStringProperty("PortDescription", from: ioPort)
-            let overcurrent = readIntProperty("Overcurrent Count", from: ioPort) ?? 0
+            let overcurrent = splitFaults(readControllerFaultStats(from: ioPort), of: ioPort)
             let plugEvents = readIntProperty("Plug Event Count", from: ioPort)
             let provisioned = readStringArrayProperty("TransportsProvisioned", from: ioPort)
             let dpCapable = provisioned.contains("DisplayPort")
@@ -658,7 +672,8 @@ public final class IOKitUSBHubReader: USBHubReading {
 
             return USBCControllerMetadata(
                 portDescription: portDesc,
-                overcurrentCount: overcurrent,
+                overcurrentCount: overcurrent.current.overcurrentCount,
+                earlierOvercurrentCount: overcurrent.earlier.overcurrentCount,
                 plugEventCount: plugEvents,
                 displayPortCapable: dpCapable,
                 displayPortActive: dpActive,
@@ -795,6 +810,40 @@ public final class IOKitUSBHubReader: USBHubReading {
     }
 
     // MARK: - IOKit Property Helpers
+
+    /// Ports that exist now keep faults from before MountWatch was watching.
+    private func markExistingFaultsAsEarlier() {
+        for className in ["AppleUSBHostPort", "AppleUSBHubPort", "IOUSBHostPort", "IOPort"] {
+            var iter: io_iterator_t = IO_OBJECT_NULL
+            guard let matching = IOServiceMatching(className),
+                  IOServiceGetMatchingServices(kIOMainPortDefault, matching, &iter) == KERN_SUCCESS else { continue }
+            defer { IOObjectRelease(iter) }
+            while case let entry = IOIteratorNext(iter), entry != IO_OBJECT_NULL {
+                defer { IOObjectRelease(entry) }
+                guard let id = registryEntryID(entry) else { continue }
+                let stats = className == "IOPort" ? readControllerFaultStats(from: entry) : readPortFaultStats(from: entry)
+                faultTracker.startWatching(portID: id, stats: stats)
+            }
+        }
+    }
+
+    private func splitPortFaultStats(
+        from portEntry: io_registry_entry_t
+    ) -> (current: USBPortFaultStats, earlier: USBPortFaultStats) {
+        splitFaults(readPortFaultStats(from: portEntry), of: portEntry)
+    }
+
+    private func splitFaults(
+        _ stats: USBPortFaultStats,
+        of entry: io_registry_entry_t
+    ) -> (current: USBPortFaultStats, earlier: USBPortFaultStats) {
+        guard let id = registryEntryID(entry) else { return (stats, .zero) }
+        return faultTracker.split(portID: id, stats: stats)
+    }
+
+    private func readControllerFaultStats(from ioPort: io_registry_entry_t) -> USBPortFaultStats {
+        USBPortFaultStats(overcurrentCount: readIntProperty("Overcurrent Count", from: ioPort) ?? 0)
+    }
 
     private func readPortFaultStats(from portEntry: io_registry_entry_t) -> USBPortFaultStats {
         let linkErrors = readIntProperty("link-error-count", from: portEntry) ?? 0

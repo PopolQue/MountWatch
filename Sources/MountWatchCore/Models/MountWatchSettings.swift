@@ -31,6 +31,7 @@ public struct NotificationPreferences: Codable, Sendable, Equatable {
     public var onUnexpectedDisconnect: Bool
     public var onFailedToMount: Bool
     public var onSmartAlert: Bool
+    public var onHealthFinding: Bool
 
     public init(
         enabled: Bool = true,
@@ -40,7 +41,8 @@ public struct NotificationPreferences: Codable, Sendable, Equatable {
         onHealthWarning: Bool = true,
         onUnexpectedDisconnect: Bool = true,
         onFailedToMount: Bool = true,
-        onSmartAlert: Bool = true
+        onSmartAlert: Bool = true,
+        onHealthFinding: Bool = true
     ) {
         self.enabled = enabled
         self.playSound = playSound
@@ -50,6 +52,7 @@ public struct NotificationPreferences: Codable, Sendable, Equatable {
         self.onUnexpectedDisconnect = onUnexpectedDisconnect
         self.onFailedToMount = onFailedToMount
         self.onSmartAlert = onSmartAlert
+        self.onHealthFinding = onHealthFinding
     }
 
     public init(from decoder: Decoder) throws {
@@ -63,6 +66,7 @@ public struct NotificationPreferences: Codable, Sendable, Equatable {
         self.onUnexpectedDisconnect = try c.decodeIfPresent(Bool.self, forKey: .onUnexpectedDisconnect) ?? d.onUnexpectedDisconnect
         self.onFailedToMount = try c.decodeIfPresent(Bool.self, forKey: .onFailedToMount) ?? d.onFailedToMount
         self.onSmartAlert = try c.decodeIfPresent(Bool.self, forKey: .onSmartAlert) ?? d.onSmartAlert
+        self.onHealthFinding = try c.decodeIfPresent(Bool.self, forKey: .onHealthFinding) ?? d.onHealthFinding
     }
 }
 
@@ -173,6 +177,12 @@ public struct MountWatchSettings: Codable, Sendable, Equatable {
     public var smartTempWarningCelsiusHDD: Int
     public var monitorInternalSystemSSDInBackground: Bool
     public var checkForUpdatesAutomatically: Bool
+    /// Drives whose files are checked on a schedule.
+    public var integrityCheckDriveKeys: [String]
+    public var integrityCheckIntervalDays: Int
+    /// The address itself is a secret and lives in the keychain.
+    public var remoteAlertsEnabled: Bool
+    public var remoteAlertService: RemoteAlertService
 
     public static let defaultValue = MountWatchSettings()
 
@@ -206,7 +216,11 @@ public struct MountWatchSettings: Codable, Sendable, Equatable {
         smartTempWarningCelsiusNVMe: Int = 75,
         smartTempWarningCelsiusHDD: Int = 55,
         monitorInternalSystemSSDInBackground: Bool = true,
-        checkForUpdatesAutomatically: Bool = false
+        checkForUpdatesAutomatically: Bool = false,
+        integrityCheckDriveKeys: [String] = [],
+        integrityCheckIntervalDays: Int = 30,
+        remoteAlertsEnabled: Bool = false,
+        remoteAlertService: RemoteAlertService = .ntfy
     ) {
         self.preventSleepWhileChecking = preventSleepWhileChecking
         self.autoOpenFinderOnMount = autoOpenFinderOnMount
@@ -238,6 +252,10 @@ public struct MountWatchSettings: Codable, Sendable, Equatable {
         self.smartTempWarningCelsiusHDD = smartTempWarningCelsiusHDD
         self.monitorInternalSystemSSDInBackground = monitorInternalSystemSSDInBackground
         self.checkForUpdatesAutomatically = checkForUpdatesAutomatically
+        self.integrityCheckDriveKeys = integrityCheckDriveKeys
+        self.integrityCheckIntervalDays = integrityCheckIntervalDays
+        self.remoteAlertsEnabled = remoteAlertsEnabled
+        self.remoteAlertService = remoteAlertService
     }
 
     public init(from decoder: Decoder) throws {
@@ -273,6 +291,10 @@ public struct MountWatchSettings: Codable, Sendable, Equatable {
         self.smartTempWarningCelsiusHDD = try c.decodeIfPresent(Int.self, forKey: .smartTempWarningCelsiusHDD) ?? d.smartTempWarningCelsiusHDD
         self.monitorInternalSystemSSDInBackground = try c.decodeIfPresent(Bool.self, forKey: .monitorInternalSystemSSDInBackground) ?? d.monitorInternalSystemSSDInBackground
         self.checkForUpdatesAutomatically = try c.decodeIfPresent(Bool.self, forKey: .checkForUpdatesAutomatically) ?? d.checkForUpdatesAutomatically
+        self.integrityCheckDriveKeys = try c.decodeIfPresent([String].self, forKey: .integrityCheckDriveKeys) ?? d.integrityCheckDriveKeys
+        self.integrityCheckIntervalDays = try c.decodeIfPresent(Int.self, forKey: .integrityCheckIntervalDays) ?? d.integrityCheckIntervalDays
+        self.remoteAlertsEnabled = try c.decodeIfPresent(Bool.self, forKey: .remoteAlertsEnabled) ?? d.remoteAlertsEnabled
+        self.remoteAlertService = try c.decodeIfPresent(RemoteAlertService.self, forKey: .remoteAlertService) ?? d.remoteAlertService
     }
 
     public func sanitized() -> MountWatchSettings {
@@ -283,6 +305,8 @@ public struct MountWatchSettings: Codable, Sendable, Equatable {
         copy.completionGracePeriodSeconds = min(30.0, max(2.0, completionGracePeriodSeconds))
         copy.systemLogLookbackMinutes = min(120, max(1, systemLogLookbackMinutes))
         copy.historyRetentionLimit = min(200, max(10, historyRetentionLimit))
+        copy.integrityCheckIntervalDays = min(365, max(1, integrityCheckIntervalDays))
+        copy.integrityCheckDriveKeys = Self.deduplicateTrimmed(integrityCheckDriveKeys)
         copy.smartPollIntervalMinutes = min(240, max(5, smartPollIntervalMinutes))
         copy.smartTempWarningCelsiusNVMe = min(95, max(50, smartTempWarningCelsiusNVMe))
         copy.smartTempWarningCelsiusHDD = min(75, max(40, smartTempWarningCelsiusHDD))

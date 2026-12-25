@@ -621,18 +621,12 @@ struct OpenFilesBannerView: View {
 
 struct DriveReliabilityBannerView: View {
     let ledger: DriveReliabilityLedger
+    let assessment: DriveAssessment?
+    let onShowDetails: () -> Void
     let onDismiss: () -> Void
 
-    private var tierColor: Color {
-        switch ledger.tier {
-        case .ok:
-            return .green
-        case .watch:
-            return .orange
-        case .atRisk:
-            return .red
-        }
-    }
+    private var level: DriveVerdictLevel { assessment?.verdict.level ?? .unknown }
+    private var tierColor: Color { level.color }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -640,13 +634,22 @@ struct DriveReliabilityBannerView: View {
                 Circle()
                     .fill(tierColor)
                     .frame(width: 6, height: 6)
-                Text("Drive Health History · \(ledger.tier.label)")
+                Text("\(L10n.tr("settings.pane.drive_health", default: "Drive Health")): \(level.localizedLabel)")
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(ledger.tier == .ok ? .secondary : tierColor)
+                    .foregroundStyle(level >= .watch ? tierColor : .secondary)
                 Spacer()
+                Button(L10n.tr("health.details", default: "Details…"), action: onShowDetails)
+                    .buttonStyle(.borderless)
+                    .font(.caption2)
                 Button("Dismiss", action: onDismiss)
                     .buttonStyle(.borderless)
                     .font(.caption2)
+            }
+
+            ForEach(assessment?.verdict.reasons ?? [], id: \.self) { reason in
+                Text(reason)
+                    .font(.caption2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Text(
@@ -668,7 +671,7 @@ struct DriveReliabilityBannerView: View {
                             let normalized = max(0.2, sample.durationSeconds / maxDuration)
                             let isRecentSlow = index >= recent.count - 2 && ledger.repairTrend.isLengthening
                             RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                                .fill(isRecentSlow ? tierColor : Color.secondary.opacity(0.55))
+                                .fill(isRecentSlow ? Color.orange : Color.secondary.opacity(0.55))
                                 .frame(width: 4, height: CGFloat(4.0 + normalized * 10.0))
                         }
                     }
@@ -697,7 +700,7 @@ struct DriveReliabilityBannerView: View {
                 }
                 Text(message)
                     .font(.caption2.weight(.medium))
-                    .foregroundStyle(tierColor)
+                    .foregroundStyle(Color.orange)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -752,7 +755,7 @@ struct DriveReliabilityBannerView: View {
         .padding(6)
         .background(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(tierColor.opacity(ledger.tier == .ok ? 0.06 : 0.09))
+                .fill(tierColor.opacity(level >= .watch ? 0.09 : 0.06))
         )
     }
 }

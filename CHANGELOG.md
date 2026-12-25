@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Drive Verdicts:** One verdict per drive (`Healthy`, `Watch`, `Replace soon`) with reasons, in the popover, the menu bar icon, the new **Settings → Drive Health** pane, and `mountwatch health`.
+- **Long-Term History & Forecasts:** Keeps daily temperature, wear, used space, and response times for up to five years, warns when a drive becomes much slower than its own past, and estimates SSD end of life and disk-full dates.
+- **File Checks:** On-demand or scheduled checksum checks (`mountwatch verify`) that find silently corrupted and unreadable files.
+- **Drive Test:** Speed and data test with an optional full-capacity mode that exposes fake drives (`mountwatch test`).
+- **Backup Awareness:** Problems are shown together with Time Machine's last run and whether it covers the drive.
+- **Remote Alerts & Prometheus:** Optional alerts through ntfy, Slack, Discord, or a webhook, and `mountwatch metrics`.
 - **Idle Health Escalation & APFS Physical-Store Safety:** Menu bar icon and popover status dot now reflect idle critical/caution hardware I/O errors, S.M.A.R.T. warnings/failures, and USB hub faults (`AppHealthSummary`), and `IOKitAPFSPhysicalStoreResolver` maps synthesized APFS containers (`disk6`) back to their physical backing store (`disk5`) for `MountSafetyGuard` and `SleepGuardPlanner`.
 - **Encrypted APFS Unlock & Tree/List Parity:** Added inline passphrase unlock (`diskutil apfs unlockVolume -stdinpassphrase`) for locked APFS volumes, `Log` / `Disk Utility` / `Check S.M.A.R.T.` parity in the topology tree, and a Sleep-Guard quick selector in **Quick Settings**.
 - **S.M.A.R.T. Snapshot History & Internal SSD Polling:** Added S.M.A.R.T. temperature/wear history drawers in both the popover and **Settings → S.M.A.R.T. & Health**, background polling for unmounted external drives and the internal Mac SSD, and recursive rotational HDD detection for drives nested under USB hubs.
@@ -17,8 +23,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Expanded `mountwatch-cli` & PATH Installer:** Added guarded `eject`, `eject-all`, `unmount`, `mount [--read-only]`, `logs`, and `report` subcommands, `--smartctl` / `--wait-for-start` / `--interval` / `--json` options, `make install-cli`, and a one-click PATH installer in Settings.
 - **CI & Release Automation:** Added `plutil -lint` and CLI smoke tests in `ci.yml`, plus optional secret-gated Developer ID notarization and `PopolQue/homebrew-tap` cask bump jobs in `release.yml`.
 
+### Changed
+- **Drive badges:** The popover now shows the verdict instead of a badge based on lifetime counters, so errors and disconnects older than 30 days no longer mark a drive. The lifetime counters are still in the drive's details. Error, disconnect, and response-time history starts with this version.
+
 ### Fixed
 - **`mountwatch wait` outcome:** Waits until a finished check's volume has mounted or failed to mount before exiting, instead of reporting success as soon as `fsck` exits. Checks on an APFS physical store now count as mounted when one of its volumes mounts.
+- **USB hub fault warnings:** Only faults that happen while MountWatch is watching cause a warning, until 24 hours pass without a new one. Older totals, which macOS keeps until the Mac restarts, are shown as a note. An overcurrent is reported once instead of twice.
+- **USB 2 label:** Drives connected at USB 2 speed are no longer labelled `USB 3 (480 Mbps)`.
 - **Temperature warnings:** The menu bar, badges, and CLI use your configured NVMe/HDD limits instead of a fixed 65 °C.
 
 ## [0.4.1] - 2026-12-17

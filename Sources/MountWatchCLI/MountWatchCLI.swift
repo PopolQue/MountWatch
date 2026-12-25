@@ -49,10 +49,18 @@ enum MountWatchCLI {
             runLogs(disk: disk, lookbackMinutes: lookbackMinutes, json: json)
         case .report(let outputPath):
             runReport(outputPath: outputPath)
+        case .health(let json):
+            runHealth(json: json)
+        case .verify(let target, let accept, let json):
+            runVerify(target: target, accept: accept, json: json)
+        case .test(let target, let full, let json):
+            runTest(target: target, full: full, json: json)
+        case .metrics(let outputPath):
+            runMetrics(outputPath: outputPath)
         }
     }
 
-    private static func makeCoordinator(loadHistory: Bool = true) -> (coordinator: CheckCoordinator, monitor: DiskArbitrationMonitor) {
+    static func makeCoordinator(loadHistory: Bool = true) -> (coordinator: CheckCoordinator, monitor: DiskArbitrationMonitor) {
         let monitor = DiskArbitrationMonitor()
         monitor.start {}
         // Allow DiskArbitration's initial snapshot callbacks to populate before first tick.
@@ -74,8 +82,10 @@ enum MountWatchCLI {
         return (coordinator, monitor)
     }
 
-    private static func loadSavedSettings() -> MountWatchSettings {
-        let suiteDefaults = UserDefaults(suiteName: "io.github.popolque.MountWatch")
+    static func loadSavedSettings() -> MountWatchSettings {
+        let appID = "io.github.popolque.MountWatch"
+        // Inside the app bundle these are the standard defaults, and macOS logs a warning if asked for them by name.
+        let suiteDefaults = Bundle.main.bundleIdentifier == appID ? nil : UserDefaults(suiteName: appID)
         let data = suiteDefaults?.data(forKey: "MountWatch.settings.v1")
             ?? UserDefaults.standard.data(forKey: "MountWatch.settings.v1")
         if let data, let decoded = try? JSONDecoder().decode(MountWatchSettings.self, from: data) {
@@ -165,6 +175,7 @@ enum MountWatchCLI {
                     allocatedMilliAmps: report.totalAllocatedMilliAmps,
                     limitMilliAmps: report.portCurrentLimitMilliAmps,
                     totalFaults: report.totalFaults.totalFaults,
+                    earlierFaults: report.earlierFaults.totalFaults,
                     severity: report.overallSeverity.rawValue,
                     findings: report.findings.map { "\($0.title): \($0.detail)" }
                 )
@@ -533,7 +544,7 @@ enum MountWatchCLI {
         }
     }
 
-    private static func resolveTargetVolume(target: String, in volumes: [DiskVolumeInfo]) -> DiskVolumeInfo? {
+    static func resolveTargetVolume(target: String, in volumes: [DiskVolumeInfo]) -> DiskVolumeInfo? {
         let clean = target
             .replacingOccurrences(of: "/dev/r", with: "")
             .replacingOccurrences(of: "/dev/", with: "")
@@ -668,6 +679,15 @@ enum MountWatchCLI {
               mountwatch logs [<disk>] [--last <min>] [--json]
                                                     Show recent diskarbitrationd & kernel storage logs
               mountwatch report [--output <path>]   Generate Markdown diagnostic report
+              mountwatch health [--json]            Show one verdict per drive, with reasons and forecasts
+              mountwatch verify <disk|name> [--accept] [--json]
+                                                    Check files against stored checksums (first run creates them)
+                                                    --accept: trust the current contents of flagged files
+              mountwatch test <disk|name> [--full] [--json]
+                                                    Measure speed and verify 1 GB of temporary data
+                                                    --full: fill the free space to expose fake capacity.
+                                                    Back up first: on a fake drive this can overwrite files.
+              mountwatch metrics [--output <path>]  Print health metrics in Prometheus text format
               mountwatch --version                  Print version
               mountwatch --help                     Show this help
 
@@ -676,6 +696,7 @@ enum MountWatchCLI {
               1   Timeout / blocked by open files / error
               2   fsck failed or was interrupted while waiting
               3   Blocked by active fsck repair
+              4   verify or test found a problem with the drive or its files
               64  Invalid CLI usage or target not found
 
             LOCATION:
@@ -685,7 +706,7 @@ enum MountWatchCLI {
         )
     }
 
-    private static func printJSON<T: Encodable>(_ value: T) {
+    static func printJSON<T: Encodable>(_ value: T) {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
@@ -744,6 +765,7 @@ private struct CLIHubOutput: Encodable {
     let allocatedMilliAmps: Int?
     let limitMilliAmps: Int?
     let totalFaults: Int
+    let earlierFaults: Int
     let severity: Int
     let findings: [String]
 }
@@ -776,7 +798,7 @@ private struct CLILogEntry: Encodable {
     let message: String
 }
 
-private final class SmartResultsBox: @unchecked Sendable {
+final class SmartResultsBox: @unchecked Sendable {
     private let lock = NSLock()
     private var map: [String: SmartCtlResult] = [:]
 

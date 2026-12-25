@@ -52,6 +52,8 @@ public final class IOKitDiskStatsReader: DiskStatsReading {
             writeErrors: uint64Value(kIOBlockStorageDriverStatisticsWriteErrorsKey),
             readRetries: uint64Value(kIOBlockStorageDriverStatisticsReadRetriesKey),
             writeRetries: uint64Value(kIOBlockStorageDriverStatisticsWriteRetriesKey),
+            readTimeNanoseconds: uint64Value(kIOBlockStorageDriverStatisticsTotalReadTimeKey),
+            writeTimeNanoseconds: uint64Value(kIOBlockStorageDriverStatisticsTotalWriteTimeKey),
             sampledAt: timestamp
         )
     }

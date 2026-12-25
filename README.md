@@ -31,15 +31,24 @@ On a multi-terabyte spinning drive, that silent repair can take **15–60+ minut
 
 ### USB Hub & Drive Diagnostics
 - **Unified Hub, Thunderbolt & PCIe Tree:** Pairs logical USB 3 and companion USB 2.0 controllers into one physical hub view, inspects Thunderbolt/USB4/PCIe lane speeds, and flags `480 Mbps` bottlenecks, port-swap opportunities, and drives running below their own historical peak speed.
-- **Tiered Bus-Power Tracking:** Evaluates allocated current (`mA`) against the host port budget and flags multi-HDD spin-up / high-draw surge risk (`< 70%` healthy, `70–89%` or `>= 2` rotational / `>= 800 mA` drives caution, `>= 90%` or overcurrent overload) alongside live bus fault counters.
+- **Tiered Bus-Power Tracking:** Evaluates allocated current (`mA`) against the host port budget and flags multi-HDD spin-up / high-draw surge risk (`< 70%` healthy, `70–89%` or `>= 2` rotational / `>= 800 mA` drives caution, `>= 90%` or overcurrent overload) alongside live bus fault counters. Faults from before MountWatch was watching are shown as a note, not a warning.
 - **Native IOKit S.M.A.R.T., IOKit Errors & Background Context:** Reads NVMe & ATA S.M.A.R.T. metrics (temperature, SSD life %, TBW, unsafe shutdowns, media/sector & UDMA CRC errors) directly via IOKit with zero `smartmontools` dependency, polls external drives and the internal Mac SSD in the background with overheat/wear alerts, tracks live IOKit read/write errors, and surfaces **Time Machine**, **Spotlight**, **Low Space**, and **Locked APFS** badges.
 - **Drive Reliability Ledger:** Accumulates per-UUID behavioral history (dirty mounts, unexpected disconnects, lifetime IOKit errors/retries, peak link speed, repair duration trends, and up to 20 S.M.A.R.T. snapshots with temperature history) in `history.json` — giving meaningful drive health even on S.M.A.R.T.-blocked USB enclosures.
+
+### Long-Term Drive Health
+- **One Verdict per Drive:** `Healthy`, `Watch`, or `Replace soon`, always with the reasons. Combines S.M.A.R.T., recent I/O errors, disconnects, response times, repair trends, file checks, and drive tests, and points to the cable or hub when the drive is probably not at fault.
+- **Years of History:** Daily temperature, SSD wear, used space, and response times are kept for up to five years and charted in **Settings → Drive Health**. Each drive's response time is compared with its own past, which works even when a USB enclosure hides S.M.A.R.T.
+- **Forecasts:** Estimates when an SSD reaches its rated endurance and when a volume fills up, once there is enough steady history.
+- **File Checks:** Reads your files, compares them with checksums stored on your Mac, and flags files whose contents changed although nothing modified them. Runs on demand or on a schedule, and never writes to the drive.
+- **Drive Test:** Writes temporary files, reads them back, and deletes them. The quick test measures speed; the full test fills the free space to expose drives with fake capacity.
+- **Backup Awareness:** When a drive has a problem, shows when Time Machine last ran and whether it covers that drive. Other backup tools are not detected.
+- **Remote Alerts & Prometheus:** Optional alerts to ntfy, Slack, Discord, or your own webhook, and `mountwatch metrics` for Prometheus.
 
 ### Recovery & Customization
 - **Eject Hub, `Eject All` & Open Files Lookup:** Safely eject an entire hub or all connected drives at once with a **Safe to unplug** confirmation, inspect open files proactively via `lsof`, or surface locking processes (`Reveal` / `Retry`) when an eject is blocked.
 - **Zero-Sudo Sleep-Guard:** Optional pre-sleep `diskutil unmountDisk` (`All External Drives` or `Selected Drives Only`, skipping active `fsck` checks across both physical and APFS synthesized disks) with UUID-matched auto-remount on wake so unplugging while asleep never corrupts exFAT/HFS+ drives.
 - **Guarded Mount, Read-Only & Encrypted APFS Unlock:** One-click `Mount`, `Mount Read-Only` (`diskutil mount readOnly`), and inline passphrase unlock (`diskutil apfs unlockVolume -stdinpassphrase`) for unmounted or encrypted volumes, blocked from running while an active `fsck` pass holds the device.
-- **URL Scheme, Hotkey Recorder & Localization:** `mountwatch://` URL automation (eject links ask for confirmation), custom Carbon global shortcut recorder, actionable macOS notifications, one-click Markdown diagnostic reports, optional background GitHub Release update checks, English UI with partial German localization, and a 6-pane macOS Sequoia System Settings window (`General`, `Monitoring`, `Sleep-Guard`, `S.M.A.R.T. & Health`, `Notifications`, `Drives & Data`) with live search and full check history.
+- **URL Scheme, Hotkey Recorder & Localization:** `mountwatch://` URL automation (eject links ask for confirmation), custom Carbon global shortcut recorder, actionable macOS notifications, one-click Markdown diagnostic reports, optional background GitHub Release update checks, English UI with partial German localization, and a 7-pane macOS Sequoia System Settings window (`General`, `Monitoring`, `Sleep-Guard`, `Drive Health`, `S.M.A.R.T. & Health`, `Notifications`, `Drives & Data`) with live search and full check history.
 
 ---
 
@@ -61,7 +70,13 @@ mountwatch unmount <disk|name> [--json]             # Unmount volume (keep drive
 mountwatch mount <disk|name> [--read-only] [--json] # Mount volume (fsck-guarded)
 mountwatch logs [<disk>] [--last <min>] [--json]    # Recent diskarbitrationd & kernel logs
 mountwatch report [--output <path>]                 # Full Markdown diagnostic report
+mountwatch health [--json]                          # One verdict per drive, with reasons and forecasts
+mountwatch verify <disk|name> [--accept] [--json]   # Check files against stored checksums (exit 4: problem found)
+mountwatch test <disk|name> [--full] [--json]       # Speed and data test (exit 4: problem found)
+mountwatch metrics [--output <path>]                # Health metrics in Prometheus text format
 ```
+
+`mountwatch test --full` fills the free space with temporary files. Back up first: on a drive with fake capacity, writing can overwrite existing files.
 
 For source/DMG installs, run `make install-cli` or click **Install to /usr/local/bin** in **Settings → Drives & Data**.
 

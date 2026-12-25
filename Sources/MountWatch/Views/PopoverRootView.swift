@@ -646,20 +646,8 @@ struct PopoverRootView: View {
                                 .padding(.vertical, 1)
                                 .background(Capsule().fill(bgColor.opacity(0.13)))
                         }
-                        if let ledger, let badge = ledger.compactBadgeLabel {
-                            let badgeColor: Color = ledger.tier == .atRisk ? .red : .orange
-                            Button {
-                                toggleLedgerDrawer(forVolumeKey: volKey)
-                            } label: {
-                                Text(badge)
-                                    .font(.caption2.weight(.medium))
-                                    .foregroundStyle(badgeColor)
-                                    .padding(.horizontal, 5)
-                                    .padding(.vertical, 1)
-                                    .background(Capsule().fill(badgeColor.opacity(0.13)))
-                            }
-                            .buttonStyle(.plain)
-                            .help(ledger.summaryLine)
+                        DriveVerdictBadge(store: store, volume: volume) {
+                            toggleLedgerDrawer(forVolumeKey: volKey)
                         }
                         if let smartCached = store.cachedSmartReport(forWholeDisk: volume.wholeDiskBSDName),
                            let temp = smartCached.temperatureCelsius {
@@ -800,6 +788,8 @@ struct PopoverRootView: View {
                     if expandedLedgerVolumeKeys.contains(volKey), let ledger {
                         DriveReliabilityBannerView(
                             ledger: ledger,
+                            assessment: store.health.assessment(for: volume),
+                            onShowDetails: { store.showDriveHealth() },
                             onDismiss: { toggleLedgerDrawer(forVolumeKey: volKey) }
                         )
                     }

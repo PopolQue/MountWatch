@@ -13,6 +13,7 @@ public enum DiagnosticReportBuilder: Sendable {
         hubReports: [USBHubReport],
         driveLedgers: [String: DriveReliabilityLedger],
         smartReports: [String: SmartHealthReport] = [:],
+        assessments: [DriveAssessment] = [],
         customHubAliases: [String: String],
         customDriveAliases: [String: String],
         recentHistory: [CompletedCheckRecord],
@@ -75,6 +76,15 @@ public enum DiagnosticReportBuilder: Sendable {
             }
         }
         lines.append("")
+
+        if !assessments.isEmpty {
+            lines.append("## Drive Health (\(assessments.count))")
+            for drive in assessments {
+                lines.append("- **\(drive.name)**: \(drive.verdict.level.label)")
+                lines += (drive.verdict.reasons + drive.facts()).map { "  - \($0)" }
+            }
+            lines.append("")
+        }
 
         lines.append("## USB Hub Topology & Power (\(hubReports.count))")
         if hubReports.isEmpty {

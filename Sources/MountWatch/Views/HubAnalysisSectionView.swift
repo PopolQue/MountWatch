@@ -155,6 +155,13 @@ struct HubAnalysisSectionView: View {
                         .tint(powerProgressTint(for: report))
                 }
 
+                if let note = report.earlierFaultsNote {
+                    Text(note)
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .help("Counted by macOS before MountWatch was watching, or more than a day ago. Not a current problem.")
+                }
+
                 HStack(spacing: 8) {
                     Label(
                         report.totalFaults.compactSummary,

@@ -12,6 +12,10 @@ public enum CLICommand: Sendable, Equatable {
     case mount(target: String, readOnly: Bool, json: Bool)
     case logs(disk: String?, lookbackMinutes: Int, json: Bool)
     case report(outputPath: String?)
+    case health(json: Bool)
+    case verify(target: String, accept: Bool, json: Bool)
+    case test(target: String, full: Bool, json: Bool)
+    case metrics(outputPath: String?)
     case help
     case version
 }
@@ -50,11 +54,22 @@ public enum CLICommandParser: Sendable {
         case "unmount":
             return parseDiskTargetCommand(rest, name: "unmount") { .unmount(target: $0, json: $1) }
         case "mount":
-            return parseMount(rest)
+            return parseTarget(rest, name: "mount", flag: "--read-only", shortFlag: "-r") { .mount(target: $0, readOnly: $1, json: $2) }
         case "logs":
             return parseLogs(rest)
         case "report":
-            return parseReport(rest)
+            return parseOutputPath(rest, name: "report") { .report(outputPath: $0) }
+        case "health":
+            if let unknown = rest.first(where: { $0 != "--json" }) {
+                return .error("Unknown option for health: \(unknown)")
+            }
+            return .command(.health(json: !rest.isEmpty))
+        case "verify":
+            return parseTarget(rest, name: "verify", flag: "--accept") { .verify(target: $0, accept: $1, json: $2) }
+        case "test":
+            return parseTarget(rest, name: "test", flag: "--full") { .test(target: $0, full: $1, json: $2) }
+        case "metrics":
+            return parseOutputPath(rest, name: "metrics") { .metrics(outputPath: $0) }
         default:
             return .error("Unknown command: \(first)")
         }
@@ -157,27 +172,33 @@ public enum CLICommandParser: Sendable {
         return .command(build(target, json))
     }
 
-    private static func parseMount(_ args: [String]) -> CLIParseResult {
+    private static func parseTarget(
+        _ args: [String],
+        name: String,
+        flag: String,
+        shortFlag: String? = nil,
+        build: (String, Bool, Bool) -> CLICommand
+    ) -> CLIParseResult {
         var json = false
-        var readOnly = false
+        var isFlagSet = false
         var target: String?
         for arg in args {
             if arg == "--json" {
                 json = true
-            } else if arg == "--read-only" || arg == "-r" {
-                readOnly = true
+            } else if arg == flag || arg == shortFlag {
+                isFlagSet = true
             } else if arg.hasPrefix("-") {
-                return .error("Unknown option for mount: \(arg)")
+                return .error("Unknown option for \(name): \(arg)")
             } else if target == nil {
                 target = arg
             } else {
-                return .error("Unexpected argument for mount: \(arg)")
+                return .error("Unexpected argument for \(name): \(arg)")
             }
         }
         guard let target, !target.isEmpty else {
-            return .error("Missing <disk|name> argument for mount")
+            return .error("Missing <disk|name> argument for \(name)")
         }
-        return .command(.mount(target: target, readOnly: readOnly, json: json))
+        return .command(build(target, isFlagSet, json))
     }
 
     private static func parseLogs(_ args: [String]) -> CLIParseResult {
@@ -208,7 +229,11 @@ public enum CLICommandParser: Sendable {
         return .command(.logs(disk: disk, lookbackMinutes: lookback, json: json))
     }
 
-    private static func parseReport(_ args: [String]) -> CLIParseResult {
+    private static func parseOutputPath(
+        _ args: [String],
+        name: String,
+        build: (String?) -> CLICommand
+    ) -> CLIParseResult {
         var outputPath: String?
         var idx = 0
         while idx < args.count {
@@ -218,9 +243,9 @@ public enum CLICommandParser: Sendable {
                 outputPath = args[idx + 1]
                 idx += 2
             } else {
-                return .error("Unknown option for report: \(arg)")
+                return .error("Unknown option for \(name): \(arg)")
             }
         }
-        return .command(.report(outputPath: outputPath))
+        return .command(build(outputPath))
     }
 }
