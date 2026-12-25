@@ -39,7 +39,7 @@ public enum IOKitSmartParser {
             let sev: SmartHealthStatus = temperatureCelsius >= 75 ? .failing : (temperatureCelsius >= 65 ? .warning : .healthy)
             attributes.append(SmartAttribute(
                 id: 1,
-                name: "Composite Temperature",
+                name: L10n.text("Composite Temperature"),
                 rawValue: UInt64(max(0, temperatureCelsius)),
                 formattedValue: "\(temperatureCelsius)°C",
                 severity: sev
@@ -48,52 +48,52 @@ public enum IOKitSmartParser {
         let wearSev: SmartHealthStatus = percentageUsed >= 98 ? .failing : (percentageUsed >= 85 ? .warning : .healthy)
         attributes.append(SmartAttribute(
             id: 2,
-            name: "SSD Life Used",
+            name: L10n.text("SSD Life Used"),
             rawValue: UInt64(percentageUsed),
-            formattedValue: "\(percentageUsed)% (\(max(0, 100 - percentageUsed))% left)",
+            formattedValue: L10n.text("\(percentageUsed)% (\(max(0, 100 - percentageUsed))% left)"),
             severity: wearSev
         ))
         let spareSev: SmartHealthStatus = availableSpare <= availableSpareThreshold ? .failing : .healthy
         attributes.append(SmartAttribute(
             id: 3,
-            name: "Available Spare",
+            name: L10n.text("Available Spare"),
             rawValue: UInt64(availableSpare),
-            formattedValue: "\(availableSpare)% (min \(availableSpareThreshold)%)",
+            formattedValue: L10n.text("\(availableSpare)% (min \(availableSpareThreshold)%)"),
             severity: spareSev
         ))
         attributes.append(SmartAttribute(
             id: 4,
-            name: "Data Written",
+            name: L10n.text("Data Written"),
             rawValue: bytesWritten,
             formattedValue: MountWatchFormatters.formatBytes(bytesWritten)
         ))
         attributes.append(SmartAttribute(
             id: 5,
-            name: "Data Read",
+            name: L10n.text("Data Read"),
             rawValue: bytesRead,
             formattedValue: MountWatchFormatters.formatBytes(bytesRead)
         ))
         attributes.append(SmartAttribute(
             id: 6,
-            name: "Power-On Hours",
+            name: L10n.text("Power-On Hours"),
             rawValue: powerOnHours,
             formattedValue: "\(powerOnHours)h"
         ))
         attributes.append(SmartAttribute(
             id: 7,
-            name: "Power Cycles",
+            name: L10n.text("Power Cycles"),
             rawValue: powerCycles,
             formattedValue: "\(powerCycles)"
         ))
         attributes.append(SmartAttribute(
             id: 8,
-            name: "Unsafe Shutdowns",
+            name: L10n.text("Unsafe Shutdowns"),
             rawValue: unsafeShutdowns,
             formattedValue: "\(unsafeShutdowns)"
         ))
         attributes.append(SmartAttribute(
             id: 9,
-            name: "Media Errors",
+            name: L10n.text("Media Errors"),
             rawValue: mediaErrors,
             formattedValue: "\(mediaErrors)",
             severity: mediaErrors > 0 ? .failing : .healthy
@@ -191,7 +191,7 @@ public enum IOKitSmartParser {
                 reallocated = count
                 keyAttributes.append(SmartAttribute(
                     id: 5,
-                    name: "Reallocated Sectors",
+                    name: L10n.text("Reallocated Sectors"),
                     rawValue: rawValue,
                     formattedValue: "\(count)",
                     current: current,
@@ -204,7 +204,7 @@ public enum IOKitSmartParser {
                 powerOnHours = hours
                 keyAttributes.append(SmartAttribute(
                     id: 9,
-                    name: "Power-On Hours",
+                    name: L10n.text("Power-On Hours"),
                     rawValue: rawValue,
                     formattedValue: "\(hours)h",
                     current: current,
@@ -216,7 +216,7 @@ public enum IOKitSmartParser {
                 powerCycles = cycles
                 keyAttributes.append(SmartAttribute(
                     id: 12,
-                    name: "Power Cycles",
+                    name: L10n.text("Power Cycles"),
                     rawValue: rawValue,
                     formattedValue: "\(cycles)",
                     current: current,
@@ -228,7 +228,7 @@ public enum IOKitSmartParser {
                 uncorrectable = max(uncorrectable ?? 0, count)
                 keyAttributes.append(SmartAttribute(
                     id: 187,
-                    name: "Reported Uncorrectable",
+                    name: L10n.text("Reported Uncorrectable"),
                     rawValue: rawValue,
                     formattedValue: "\(count)",
                     current: current,
@@ -242,7 +242,7 @@ public enum IOKitSmartParser {
                 if count > 0 {
                     keyAttributes.append(SmartAttribute(
                         id: 188,
-                        name: "Command Timeouts",
+                        name: L10n.text("Command Timeouts"),
                         rawValue: rawValue,
                         formattedValue: "\(count)",
                         current: current,
@@ -260,7 +260,7 @@ public enum IOKitSmartParser {
                     if attrID == 194 {
                         keyAttributes.append(SmartAttribute(
                             id: 194,
-                            name: "Temperature",
+                            name: L10n.text("Temperature"),
                             rawValue: rawValue,
                             formattedValue: "\(candidateTemp)°C",
                             current: current,
@@ -275,7 +275,7 @@ public enum IOKitSmartParser {
                 pending = count
                 keyAttributes.append(SmartAttribute(
                     id: 197,
-                    name: "Current Pending Sectors",
+                    name: L10n.text("Current Pending Sectors"),
                     rawValue: rawValue,
                     formattedValue: "\(count)",
                     current: current,
@@ -288,7 +288,7 @@ public enum IOKitSmartParser {
                 offlineUncorrectable = count
                 keyAttributes.append(SmartAttribute(
                     id: 198,
-                    name: "Offline Uncorrectable",
+                    name: L10n.text("Offline Uncorrectable"),
                     rawValue: rawValue,
                     formattedValue: "\(count)",
                     current: current,
@@ -301,7 +301,7 @@ public enum IOKitSmartParser {
                 crcErrors = count
                 keyAttributes.append(SmartAttribute(
                     id: 199,
-                    name: "UDMA CRC Errors",
+                    name: L10n.text("UDMA CRC Errors"),
                     rawValue: rawValue,
                     formattedValue: "\(count)",
                     current: current,
@@ -315,7 +315,7 @@ public enum IOKitSmartParser {
                     percentageUsed = used
                     keyAttributes.append(SmartAttribute(
                         id: attrID,
-                        name: "SSD Life Left",
+                        name: L10n.text("SSD Life Left"),
                         rawValue: rawValue,
                         formattedValue: "\(current)%",
                         current: current,

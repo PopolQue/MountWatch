@@ -25,7 +25,7 @@ public enum ReleaseUpdateChecker: Sendable {
     public static func parseGitHubReleaseJSON(_ data: Data, currentVersion: String) -> UpdateCheckResult {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let tagName = json["tag_name"] as? String else {
-            return .failed("Unexpected response from GitHub Releases.")
+            return .failed(L10n.text("Unexpected response from GitHub Releases."))
         }
 
         let normalizedLatest = stripVersionPrefix(tagName)
@@ -65,7 +65,7 @@ public enum ReleaseUpdateChecker: Sendable {
 
     public static func checkLatestRelease(currentVersion: String) async -> UpdateCheckResult {
         guard let url = latestReleaseAPIURL else {
-            return .failed("Invalid release endpoint.")
+            return .failed(L10n.text("Invalid release endpoint."))
         }
 
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
@@ -75,7 +75,7 @@ public enum ReleaseUpdateChecker: Sendable {
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
             if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-                return .failed("GitHub returned HTTP \(http.statusCode).")
+                return .failed(L10n.text("GitHub returned HTTP \(http.statusCode)."))
             }
             return parseGitHubReleaseJSON(data, currentVersion: currentVersion)
         } catch {

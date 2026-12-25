@@ -11,7 +11,7 @@ struct SystemLogDrawerView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                Text("Recent disk & kernel logs")
+                Text(L10n.text("Recent disk & kernel logs"))
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -22,24 +22,24 @@ struct SystemLogDrawerView: View {
                 if !entries.isEmpty {
                     Button(action: onCopy) {
                         Label(
-                            copiedFeedback ? "Copied" : "Copy",
+                            copiedFeedback ? L10n.text("Copied") : L10n.text("Copy"),
                             systemImage: copiedFeedback ? "checkmark" : "doc.on.doc"
                         )
                         .font(.caption2)
                     }
                     .buttonStyle(.borderless)
-                    .help("Copy logs to clipboard")
+                    .help(L10n.text("Copy logs to clipboard"))
                 }
                 Button(action: onRefresh) {
                     Image(systemName: "arrow.clockwise")
                         .font(.caption2)
                 }
                 .buttonStyle(.borderless)
-                .help("Reload logs")
+                .help(L10n.text("Reload logs"))
             }
 
             if entries.isEmpty {
-                Text(isLoading ? "Reading macOS unified log…" : "No recent diskarbitrationd or kernel storage events found.")
+                Text(isLoading ? L10n.text("Reading macOS unified log…") : L10n.text("No recent diskarbitrationd or kernel storage events found."))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 4)

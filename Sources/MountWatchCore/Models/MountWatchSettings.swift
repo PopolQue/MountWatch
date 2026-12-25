@@ -11,13 +11,13 @@ public enum MenuBarReadoutMode: String, CaseIterable, Codable, Identifiable, Sen
     public var displayLabel: String {
         switch self {
         case .speed:
-            return "Live Speed (MB/s)"
+            return L10n.text("Live Speed (MB/s)")
         case .eta:
-            return "Estimated Time Left"
+            return L10n.text("Estimated Time Left")
         case .elapsed:
-            return "Elapsed Time"
+            return L10n.text("Elapsed Time")
         case .iconOnly:
-            return "Icon Only"
+            return L10n.text("Icon Only")
         }
     }
 }
@@ -114,7 +114,7 @@ public struct GlobalHotkey: Codable, Sendable, Equatable, Hashable {
             23: "5", 24: "=", 25: "9", 26: "7", 27: "-", 28: "8", 29: "0",
             30: "]", 31: "O", 32: "U", 33: "[", 34: "I", 35: "P", 36: "↩",
             37: "L", 38: "J", 39: "'", 40: "K", 41: ";", 42: "\\", 43: ",",
-            44: "/", 45: "N", 46: "M", 47: ".", 48: "⇥", 49: "Space",
+            44: "/", 45: "N", 46: "M", 47: ".", 48: "⇥", 49: L10n.text("Space"),
             50: "`", 51: "⌫", 53: "⎋",
             96: "F5", 97: "F6", 98: "F7", 99: "F3", 100: "F8", 101: "F9",
             103: "F11", 109: "F10", 111: "F12", 118: "F4", 120: "F2", 122: "F1",
@@ -134,11 +134,11 @@ public enum SleepGuardMode: String, CaseIterable, Codable, Identifiable, Sendabl
     public var displayLabel: String {
         switch self {
         case .off:
-            return "Off"
+            return L10n.text("Off")
         case .allExternal:
-            return "All External Drives"
+            return L10n.text("All External Drives")
         case .selectedDrives:
-            return "Selected Drives Only"
+            return L10n.text("Selected Drives Only")
         }
     }
 }

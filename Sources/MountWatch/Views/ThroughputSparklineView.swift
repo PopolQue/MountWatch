@@ -11,18 +11,18 @@ struct ThroughputSparklineView: View {
 
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text("60s Throughput")
+                Text(L10n.text("60s Throughput"))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Text("Peak \(MountWatchFormatters.formatSpeed(actualPeak))")
+                Text(L10n.text("Peak \(MountWatchFormatters.formatSpeed(actualPeak))"))
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
 
             ZStack {
                 if samples.count < 2 {
-                    Text("Collecting throughput samples…")
+                    Text(L10n.text("Collecting throughput samples…"))
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                 } else {

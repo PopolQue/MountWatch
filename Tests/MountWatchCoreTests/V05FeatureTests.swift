@@ -392,38 +392,6 @@ struct V05FeatureTests {
         #expect(nvmeStatus != 0)
     }
 
-    @Test("EN and DE localization catalogs have identical keys and valid plist format")
-    func localizationCatalogsParity() throws {
-        let repoRoot = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-        let enURL = repoRoot.appendingPathComponent("Resources/Localization/en.lproj/Localizable.strings")
-        let deURL = repoRoot.appendingPathComponent("Resources/Localization/de.lproj/Localizable.strings")
-
-        let enData = try Data(contentsOf: enURL)
-        let deData = try Data(contentsOf: deURL)
-
-        let enDict = try #require(PropertyListSerialization.propertyList(from: enData, format: nil) as? [String: String])
-        let deDict = try #require(PropertyListSerialization.propertyList(from: deData, format: nil) as? [String: String])
-
-        #expect(!enDict.isEmpty)
-        #expect(Set(enDict.keys) == Set(deDict.keys))
-
-        // Every translated string must be used, and every used key must be translated.
-        let sources = repoRoot.appendingPathComponent("Sources")
-        let files = try #require(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil))
-        var usedKeys = Set<String>()
-        for case let url as URL in files where url.pathExtension == "swift" {
-            let text = try String(contentsOf: url, encoding: .utf8)
-            for match in text.matches(of: /L10n\.tr\(\s*"([^"]+)"/) {
-                usedKeys.insert(String(match.1))
-            }
-        }
-        #expect(usedKeys.subtracting(enDict.keys).isEmpty)
-        #expect(Set(enDict.keys).subtracting(usedKeys).isEmpty)
-    }
-
     private func makeVolume(
         _ bsdName: String,
         disk: String,

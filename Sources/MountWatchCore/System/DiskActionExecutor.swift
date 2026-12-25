@@ -29,20 +29,20 @@ public final class DiskActionExecutor: Sendable {
             arguments: ["eject", "/dev/\(wholeDisk)"],
             timeoutSeconds: 20.0
         ) else {
-            return .failed(message: "Unable to run diskutil eject.")
+            return .failed(message: L10n.text("Unable to run diskutil eject."))
         }
 
         if result.timedOut {
             let blockers = Self.findBlockersAcrossURLs(mountedVolumeURLs)
             return .blocked(
-                message: "diskutil eject timed out — the drive may still be busy or unresponsive.",
+                message: L10n.text("diskutil eject timed out — the drive may still be busy or unresponsive."),
                 blockers: blockers
             )
         }
 
         if result.exitCode == 0 {
             let outText = String(data: result.stdout, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            return .succeeded(message: outText.isEmpty ? "Ejected /dev/\(wholeDisk)" : outText)
+            return .succeeded(message: outText.isEmpty ? L10n.text("Ejected /dev/\(wholeDisk)") : outText)
         }
 
         let raw = Self.extractErrorText(stdout: result.stdout, stderr: result.stderr, exitCode: result.exitCode)
@@ -50,9 +50,9 @@ public final class DiskActionExecutor: Sendable {
         let lower = raw.lowercased()
         let message: String
         if !blockers.isEmpty {
-            message = "Volume is in use by the processes below."
+            message = L10n.text("Volume is in use by the processes below.")
         } else if lower.contains("in use") || lower.contains("busy") || lower.contains("failed to eject") || lower.contains("failed to unmount") {
-            message = "Drive is busy — likely in use by Finder, Spotlight, or a macOS background service. Close open files or wait a moment, then retry."
+            message = L10n.text("Drive is busy — likely in use by Finder, Spotlight, or a macOS background service. Close open files or wait a moment, then retry.")
         } else {
             message = DiskUtilMessageFormatter.conciseError(from: raw)
         }
@@ -75,20 +75,20 @@ public final class DiskActionExecutor: Sendable {
             arguments: ["unmount", "/dev/\(normalized)"],
             timeoutSeconds: 15.0
         ) else {
-            return .failed(message: "Unable to run diskutil unmount.")
+            return .failed(message: L10n.text("Unable to run diskutil unmount."))
         }
 
         if result.timedOut {
             let blockers = volumeURL.map { Self.findBlockers(at: $0) } ?? []
             return .blocked(
-                message: "diskutil timed out — the drive may still be busy or unresponsive.",
+                message: L10n.text("diskutil timed out — the drive may still be busy or unresponsive."),
                 blockers: blockers
             )
         }
 
         if result.exitCode == 0 {
             let outText = String(data: result.stdout, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            return .succeeded(message: outText.isEmpty ? "Unmounted /dev/\(normalized)" : outText)
+            return .succeeded(message: outText.isEmpty ? L10n.text("Unmounted /dev/\(normalized)") : outText)
         }
 
         let raw = Self.extractErrorText(stdout: result.stdout, stderr: result.stderr, exitCode: result.exitCode)
@@ -96,9 +96,9 @@ public final class DiskActionExecutor: Sendable {
         let lower = raw.lowercased()
         let message: String
         if !blockers.isEmpty {
-            message = "Volume is in use by the processes below."
+            message = L10n.text("Volume is in use by the processes below.")
         } else if lower.contains("in use") || lower.contains("busy") || lower.contains("failed to unmount") {
-            message = "Volume is busy — likely in use by Finder, Spotlight, or a macOS background service. Close open files or wait a moment, then retry."
+            message = L10n.text("Volume is busy — likely in use by Finder, Spotlight, or a macOS background service. Close open files or wait a moment, then retry.")
         } else {
             message = DiskUtilMessageFormatter.conciseError(from: raw)
         }
@@ -125,7 +125,7 @@ public final class DiskActionExecutor: Sendable {
             arguments: arguments,
             timeoutSeconds: 20.0
         ) else {
-            return .failed(message: "Unable to run diskutil.")
+            return .failed(message: L10n.text("Unable to run diskutil."))
         }
 
         if result.timedOut {
@@ -134,7 +134,7 @@ public final class DiskActionExecutor: Sendable {
 
         let outText = String(data: result.stdout, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if result.exitCode == 0 {
-            let fallback = readOnly ? "Mounted read-only" : "Mounted"
+            let fallback = readOnly ? L10n.text("Mounted read-only") : L10n.text("Mounted")
             return .succeeded(message: outText.isEmpty ? fallback : outText)
         }
 
@@ -159,21 +159,21 @@ public final class DiskActionExecutor: Sendable {
             standardInputData: Data((passphrase + "\n").utf8),
             timeoutSeconds: 25.0
         ) else {
-            return .failed(message: "Unable to run diskutil apfs unlockVolume.")
+            return .failed(message: L10n.text("Unable to run diskutil apfs unlockVolume."))
         }
 
         if result.timedOut {
-            return .failed(message: "diskutil unlock timed out — the drive may be busy or unresponsive.")
+            return .failed(message: L10n.text("diskutil unlock timed out — the drive may be busy or unresponsive."))
         }
 
         let outText = String(data: result.stdout, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if result.exitCode == 0 {
-            return .succeeded(message: outText.isEmpty ? "Unlocked /dev/\(normalized)" : outText)
+            return .succeeded(message: outText.isEmpty ? L10n.text("Unlocked /dev/\(normalized)") : outText)
         }
 
         let raw = Self.extractErrorText(stdout: result.stdout, stderr: result.stderr, exitCode: result.exitCode)
         if raw.lowercased().contains("passphrase") || raw.lowercased().contains("password") || raw.lowercased().contains("incorrect") {
-            return .failed(message: "Incorrect passphrase for /dev/\(normalized).")
+            return .failed(message: L10n.text("Incorrect passphrase for /dev/\(normalized)."))
         }
         return .failed(message: DiskUtilMessageFormatter.conciseError(from: raw))
     }
@@ -237,6 +237,6 @@ public final class DiskActionExecutor: Sendable {
         let errText = String(data: stderr, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if !errText.isEmpty { return errText }
         if !outText.isEmpty { return outText }
-        return "diskutil exited with \(exitCode)"
+        return L10n.text("diskutil exited with \(exitCode)")
     }
 }

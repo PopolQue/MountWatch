@@ -34,11 +34,11 @@ public enum SmartAlertEvaluator {
         var alerts: [SmartAlert] = []
 
         if report.passed == false || (report.criticalWarningFlags ?? 0) != 0 {
-            let detail = report.criticalWarningDescriptions.first ?? "Drive failed its S.M.A.R.T. health check."
+            let detail = report.criticalWarningDescriptions.first ?? L10n.text("Drive failed its S.M.A.R.T. health check.")
             alerts.append(SmartAlert(
                 kind: .failed,
-                title: "S.M.A.R.T. Health Failure",
-                body: "\(detail) Back up data immediately.",
+                title: L10n.text("S.M.A.R.T. Health Failure"),
+                body: L10n.text("\(detail) Back up data immediately."),
                 isCritical: true
             ))
         }
@@ -48,8 +48,8 @@ public enum SmartAlertEvaluator {
             if temp >= threshold {
                 alerts.append(SmartAlert(
                     kind: .overheating,
-                    title: "Drive Overheating (\(temp)°C)",
-                    body: "Drive temperature reached \(temp)°C (warning threshold \(threshold)°C). Improve airflow or pause heavy transfers.",
+                    title: L10n.text("Drive Overheating (\(temp)°C)"),
+                    body: L10n.text("Drive temperature reached \(temp)°C (warning threshold \(threshold)°C). Improve airflow or pause heavy transfers."),
                     isCritical: temp >= threshold + 10
                 ))
             }
@@ -59,8 +59,8 @@ public enum SmartAlertEvaluator {
             let lifeLeft = max(0, 100 - wear)
             alerts.append(SmartAlert(
                 kind: .highWear,
-                title: "SSD Wear Critical (\(lifeLeft)% Life Left)",
-                body: "SSD has consumed \(wear)% of its rated endurance. Plan a replacement and keep backups current.",
+                title: L10n.text("SSD Wear Critical (\(lifeLeft)% Life Left)"),
+                body: L10n.text("SSD has consumed \(wear)% of its rated endurance. Plan a replacement and keep backups current."),
                 isCritical: wear >= 98
             ))
         }
@@ -70,8 +70,8 @@ public enum SmartAlertEvaluator {
            let thresh = report.availableSpareThresholdPercent {
             alerts.append(SmartAlert(
                 kind: .lowSpare,
-                title: "Low Available Spare (\(spare)%)",
-                body: "NVMe spare blocks dropped to \(spare)% (threshold \(thresh)%). Back up data soon.",
+                title: L10n.text("Low Available Spare (\(spare)%)"),
+                body: L10n.text("NVMe spare blocks dropped to \(spare)% (threshold \(thresh)%). Back up data soon."),
                 isCritical: true
             ))
         }
@@ -82,8 +82,8 @@ public enum SmartAlertEvaluator {
             let delta = currentMediaErrors - previousMediaErrors
             alerts.append(SmartAlert(
                 kind: .newMediaErrors,
-                title: "New Media / Sector Errors (\(currentMediaErrors))",
-                body: "Detected \(delta) new uncorrectable or pending sector \(delta == 1 ? "error" : "errors") via S.M.A.R.T. Back up important files.",
+                title: L10n.text("New Media / Sector Errors (\(currentMediaErrors))"),
+                body: L10n.text("Detected \(delta) new uncorrectable or pending sector \(delta == 1 ? L10n.text("error") : L10n.text("errors")) via S.M.A.R.T. Back up important files."),
                 isCritical: true
             ))
         }
@@ -93,8 +93,8 @@ public enum SmartAlertEvaluator {
             if crc > prevCrc {
                 alerts.append(SmartAlert(
                     kind: .newCrcErrors,
-                    title: "USB / SATA Cable Errors (\(crc) CRC)",
-                    body: "UDMA CRC error count increased to \(crc). This usually indicates a loose or faulty cable or enclosure.",
+                    title: L10n.text("USB / SATA Cable Errors (\(crc) CRC)"),
+                    body: L10n.text("UDMA CRC error count increased to \(crc). This usually indicates a loose or faulty cable or enclosure."),
                     isCritical: false
                 ))
             }

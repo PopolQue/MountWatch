@@ -4,6 +4,7 @@ import MountWatchCore
 @main
 enum MountWatchCLI {
     static func main() {
+        L10n.useEnglishOnly()
         let args = Array(CommandLine.arguments.dropFirst())
         switch CLICommandParser.parse(args) {
         case .error(let message):

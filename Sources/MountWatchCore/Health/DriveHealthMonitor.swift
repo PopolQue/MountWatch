@@ -179,7 +179,7 @@ public final class DriveHealthMonitor: @unchecked Sendable {
             let key = Self.internalDriveKey(report.wholeDiskBSDName)
             result.append(DriveHealthAssessor.assess(
                 .init(
-                    driveKey: key, name: report.modelName ?? "Internal Mac SSD", ledger: context.ledgers[key], smart: report,
+                    driveKey: key, name: report.modelName ?? L10n.text("Internal Mac SSD"), ledger: context.ledgers[key], smart: report,
                     temperatureLimitCelsius: settings.smartTempWarningCelsiusNVMe, capacityBytes: nil, integrity: nil
                 ),
                 metrics: metrics, now: now

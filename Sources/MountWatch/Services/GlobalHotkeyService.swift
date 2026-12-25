@@ -52,7 +52,7 @@ final class GlobalHotkeyService {
             if status == noErr {
                 toggleHotKeyRef = ref
             } else {
-                let message = "Shortcut \(togglePopover.displayString) is already in use by macOS or another app (OSStatus \(status))."
+                let message = L10n.text("Shortcut \(togglePopover.displayString) is already in use by macOS or another app (OSStatus \(status)).")
                 toggleError = message
                 MountWatchLog.app.warning("Failed to register toggle-popover hotkey (\(togglePopover.displayString, privacy: .public)): OSStatus \(status)")
             }
@@ -72,7 +72,7 @@ final class GlobalHotkeyService {
             if status == noErr {
                 ejectAllHotKeyRef = ref
             } else {
-                let message = "Shortcut \(ejectAll.displayString) is already in use by macOS or another app (OSStatus \(status))."
+                let message = L10n.text("Shortcut \(ejectAll.displayString) is already in use by macOS or another app (OSStatus \(status)).")
                 ejectAllError = message
                 MountWatchLog.app.warning("Failed to register eject-all hotkey (\(ejectAll.displayString, privacy: .public)): OSStatus \(status)")
             }

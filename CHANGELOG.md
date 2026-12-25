@@ -14,12 +14,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Drive Test:** Speed and data test with an optional full-capacity mode that exposes fake drives (`mountwatch test`).
 - **Backup Awareness:** Problems are shown together with Time Machine's last run and whether it covers the drive.
 - **Remote Alerts & Prometheus:** Optional alerts through ntfy, Slack, Discord, or a webhook, and `mountwatch metrics`.
+- **German & Language Setting:** The whole app is available in German, and **Settings → General → Language** switches between the system language, English, and German after a restart. The command-line tool, copied diagnostic reports, and Shortcuts actions stay in English.
 - **Idle Health Escalation & APFS Physical-Store Safety:** Menu bar icon and popover status dot now reflect idle critical/caution hardware I/O errors, S.M.A.R.T. warnings/failures, and USB hub faults (`AppHealthSummary`), and `IOKitAPFSPhysicalStoreResolver` maps synthesized APFS containers (`disk6`) back to their physical backing store (`disk5`) for `MountSafetyGuard` and `SleepGuardPlanner`.
 - **Encrypted APFS Unlock & Tree/List Parity:** Added inline passphrase unlock (`diskutil apfs unlockVolume -stdinpassphrase`) for locked APFS volumes, `Log` / `Disk Utility` / `Check S.M.A.R.T.` parity in the topology tree, and a Sleep-Guard quick selector in **Quick Settings**.
 - **S.M.A.R.T. Snapshot History & Internal SSD Polling:** Added S.M.A.R.T. temperature/wear history drawers in both the popover and **Settings → S.M.A.R.T. & Health**, background polling for unmounted external drives and the internal Mac SSD, and recursive rotational HDD detection for drives nested under USB hubs.
 - **Full Check History, Custom Hotkey Recorder & Onboarding:** Added expandable/searchable check history in **Settings → Drives & Data** and the popover, a custom Carbon shortcut recorder with collision feedback, and a first-launch welcome card.
 - **Actionable Notifications & `mountwatch://` URLs:** Added interactive notification actions (`Inspect Logs`, `Copy Diagnostics`, `S.M.A.R.T. Settings`, `Sleep-Guard Settings`) and `mountwatch://` deep links (`eject` and `eject-all` links ask for confirmation).
-- **Optional Background Update Checks & Localization:** Added opt-in (off by default) 24h GitHub Release update checks with direct DMG/ZIP download links, plus English (`en.lproj`) and partial German (`de.lproj`) localizations; many settings and alerts are still English only.
+- **Optional Background Update Checks:** Added opt-in (off by default) 24h GitHub Release update checks with direct DMG/ZIP download links.
 - **Expanded `mountwatch-cli` & PATH Installer:** Added guarded `eject`, `eject-all`, `unmount`, `mount [--read-only]`, `logs`, and `report` subcommands, `--smartctl` / `--wait-for-start` / `--interval` / `--json` options, `make install-cli`, and a one-click PATH installer in Settings.
 - **CI & Release Automation:** Added `plutil -lint` and CLI smoke tests in `ci.yml`, plus optional secret-gated Developer ID notarization and `PopolQue/homebrew-tap` cask bump jobs in `release.yml`.
 
@@ -30,6 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`mountwatch wait` outcome:** Waits until a finished check's volume has mounted or failed to mount before exiting, instead of reporting success as soon as `fsck` exits. Checks on an APFS physical store now count as mounted when one of its volumes mounts.
 - **USB hub fault warnings:** Only faults that happen while MountWatch is watching cause a warning, until 24 hours pass without a new one. Older totals, which macOS keeps until the Mac restarts, are shown as a note. An overcurrent is reported once instead of twice.
 - **USB 2 label:** Drives connected at USB 2 speed are no longer labelled `USB 3 (480 Mbps)`, or listed under a `USB 3 Root` heading in the tree view.
+- **Settings layout:** The sidebar no longer cuts off pane names, and the custom name fields show their hint inside the field.
+- **Quitting during a drive test:** The test files are deleted before the app quits.
 - **Temperature warnings:** The menu bar, badges, and CLI use your configured NVMe/HDD limits instead of a fixed 65 °C.
 
 ## [0.4.1] - 2026-12-17

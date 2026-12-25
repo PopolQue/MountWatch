@@ -157,7 +157,7 @@ final class DriveHealthModel {
                     lowPriority: isScheduled,
                     isCancelled: { job.isCancelled },
                     progress: { state in
-                        report("\(state.filesChecked.formatted()) files · \(MountWatchFormatters.formatBytes(state.bytesRead)) read", nil)
+                        report(L10n.text("\(state.filesChecked.formatted()) files · \(MountWatchFormatters.formatBytes(state.bytesRead)) read"), nil)
                     }
                 )
                 switch result.status {
@@ -166,15 +166,15 @@ final class DriveHealthModel {
                     checked += result.added + result.updated + result.verified + result.recentlyVerified
                     unreadable += result.skipped
                 case .cancelled:
-                    return "Stopped. The next check continues from here."
+                    return L10n.text("Stopped. The next check continues from here.")
                 case .volumeUnavailable:
-                    return "The drive disappeared. The next check continues from here."
+                    return L10n.text("The drive disappeared. The next check continues from here.")
                 case .accessDenied:
-                    return "macOS denied access. Allow MountWatch in System Settings → Privacy & Security → Files & Folders."
+                    return L10n.text("macOS denied access. Allow MountWatch in System Settings → Privacy & Security → Files & Folders.")
                 }
             }
-            let skipped = unreadable > 0 ? " \(unreadable.formatted()) could not be opened or changed during the check." : ""
-            return "\(checked.formatted()) files checked, \(found == 0 ? "no problems" : "\(found.formatted()) with problems").\(skipped)"
+            let skipped = unreadable > 0 ? L10n.text(" \(unreadable.formatted()) could not be opened or changed during the check.") : ""
+            return L10n.text("\(checked.formatted()) files checked, \(found == 0 ? L10n.text("no problems") : L10n.text("\(found.formatted()) with problems")).\(skipped)")
         }
     }
 
@@ -205,7 +205,7 @@ final class DriveHealthModel {
 
     func testDrive(_ drive: MonitoredDrive, isFullCapacity: Bool) {
         guard let monitor, let root = drive.mountedVolumes.first(where: \.isWritable)?.volumePath else {
-            jobMessages[drive.key] = "MountWatch can't write to this drive."
+            jobMessages[drive.key] = L10n.text("MountWatch can't write to this drive.")
             return
         }
         run(drive, kind: .driveTest) { job, report in
@@ -216,7 +216,7 @@ final class DriveHealthModel {
                 progress: { state in
                     // Writing and reading each take about half the time.
                     let total = (state.phase == .writing ? 0 : 0.5) + state.fraction / 2
-                    report(state.phase == .writing ? "Writing test data" : "Reading it back", total)
+                    report(state.phase == .writing ? L10n.text("Writing test data") : L10n.text("Reading it back"), total)
                 }
             )
             if result.status == .passed || result.foundProblem {
@@ -297,11 +297,11 @@ final class DriveHealthModel {
             return false
         }
         guard KeychainStore.saveAlertAddress(address) else {
-            remoteAlertStatus = "The address could not be saved in your keychain."
+            remoteAlertStatus = L10n.text("The address could not be saved in your keychain.")
             return false
         }
         alertAddress = address
-        remoteAlertStatus = address.isEmpty ? "Address removed." : "Address saved in your keychain."
+        remoteAlertStatus = address.isEmpty ? L10n.text("Address removed.") : L10n.text("Address saved in your keychain.")
         return true
     }
 
@@ -314,7 +314,7 @@ final class DriveHealthModel {
         guard !isSendingTestAlert else { return }
         isSendingTestAlert = true
         remoteAlertStatus = nil
-        deliver(title: "MountWatch test", body: "Remote alerts work.", isCritical: false, service: service)
+        deliver(title: L10n.text("MountWatch test"), body: L10n.text("Remote alerts work."), isCritical: false, service: service)
     }
 
     private func deliver(title: String, body: String, isCritical: Bool, service: RemoteAlertService) {
@@ -325,11 +325,11 @@ final class DriveHealthModel {
             let status: String
             do {
                 try await sender.send(alert, service: service, address: address)
-                status = "Last alert sent \(Date().formatted(date: .abbreviated, time: .shortened))."
+                status = L10n.text("Last alert sent \(Date().formatted(date: .abbreviated, time: .shortened)).")
             } catch {
                 // The address is a secret, so it is kept out of the log.
                 MountWatchLog.notifications.error("Remote alert failed: \(error.localizedDescription, privacy: .private)")
-                status = "Sending failed: \(error.localizedDescription)"
+                status = L10n.text("Sending failed: \(error.localizedDescription)")
             }
             self?.remoteAlertStatus = status
             self?.isSendingTestAlert = false

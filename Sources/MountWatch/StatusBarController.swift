@@ -163,13 +163,13 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
 
     func buildDockMenu() -> NSMenu {
         let menu = NSMenu()
-        let openItem = NSMenuItem(title: "Open MountWatch", action: #selector(openPopoverMenuAction(_:)), keyEquivalent: "")
+        let openItem = NSMenuItem(title: L10n.text("Open MountWatch"), action: #selector(openPopoverMenuAction(_:)), keyEquivalent: "")
         openItem.target = self
         menu.addItem(openItem)
 
         if !store.mountedExternalVolumes.isEmpty {
             menu.addItem(.separator())
-            let ejectAllTitle = store.isEjectingAll ? "Ejecting All External Drives…" : "Eject All External Drives"
+            let ejectAllTitle = store.isEjectingAll ? L10n.text("Ejecting All External Drives…") : L10n.text("Eject All External Drives")
             let ejectAllItem = NSMenuItem(title: ejectAllTitle, action: #selector(ejectAllMenuAction(_:)), keyEquivalent: "")
             ejectAllItem.target = self
             ejectAllItem.isEnabled = !store.isEjectingAll
@@ -192,7 +192,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         let menu = NSMenu()
         let mountedVolumes = store.mountedExternalVolumes
         if !mountedVolumes.isEmpty {
-            let ejectAllTitle = store.isEjectingAll ? "Ejecting All External Drives…" : "Eject All External Drives"
+            let ejectAllTitle = store.isEjectingAll ? L10n.text("Ejecting All External Drives…") : L10n.text("Eject All External Drives")
             let ejectAllItem = NSMenuItem(title: ejectAllTitle, action: #selector(ejectAllMenuAction(_:)), keyEquivalent: "")
             ejectAllItem.target = self
             ejectAllItem.isEnabled = !store.isEjectingAll
@@ -200,7 +200,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
 
             for volume in mountedVolumes {
                 let item = NSMenuItem(
-                    title: "Eject \(store.displayName(for: volume))",
+                    title: L10n.text("Eject \(store.displayName(for: volume))"),
                     action: #selector(ejectSingleVolumeMenuAction(_:)),
                     keyEquivalent: ""
                 )
@@ -212,11 +212,11 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
             menu.addItem(.separator())
         }
 
-        let refreshItem = NSMenuItem(title: "Refresh Now", action: #selector(refreshMenuAction(_:)), keyEquivalent: "r")
+        let refreshItem = NSMenuItem(title: L10n.text("Refresh Now"), action: #selector(refreshMenuAction(_:)), keyEquivalent: "r")
         refreshItem.target = self
         menu.addItem(refreshItem)
 
-        let diagItem = NSMenuItem(title: "Copy Full Diagnostic Report", action: #selector(copyDiagnosticMenuAction(_:)), keyEquivalent: "")
+        let diagItem = NSMenuItem(title: L10n.text("Copy Full Diagnostic Report"), action: #selector(copyDiagnosticMenuAction(_:)), keyEquivalent: "")
         diagItem.target = self
         menu.addItem(diagItem)
 
@@ -226,7 +226,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
 
         menu.addItem(.separator())
 
-        let quitItem = NSMenuItem(title: "Quit MountWatch", action: #selector(quitMenuAction(_:)), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: L10n.text("Quit MountWatch"), action: #selector(quitMenuAction(_:)), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
 
@@ -286,7 +286,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
                 backing: .buffered,
                 defer: false
             )
-            window.title = "MountWatch Settings"
+            window.title = L10n.text("MountWatch Settings")
             window.titlebarAppearsTransparent = true
             window.toolbarStyle = .unified
             window.minSize = NSSize(width: 680, height: 480)

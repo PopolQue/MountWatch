@@ -117,6 +117,12 @@ public enum HubHealthEvaluator: Sendable {
     }
 
     public static func evaluate(_ snapshot: USBHubSnapshot) -> USBHubReport {
+        let report = evaluateInCurrentLanguage(snapshot)
+        guard L10n.languageCode != "en" else { return report }
+        return report.withEnglishFindings(L10n.inEnglish { evaluateInCurrentLanguage(snapshot).findings })
+    }
+
+    private static func evaluateInCurrentLanguage(_ snapshot: USBHubSnapshot) -> USBHubReport {
         let superSpeedPortSet = Set(snapshot.superSpeedPortIndices)
         let annotatedRoots = snapshot.rootNodes.map {
             annotateSuperSpeedSlots($0, underUSB2Hub: false, superSpeedPortSet: superSpeedPortSet)
@@ -148,8 +154,8 @@ public enum HubHealthEvaluator: Sendable {
                 USBHubFinding(
                     code: "overcurrent",
                     severity: .critical,
-                    title: "USB Overcurrent Detected (\(totalFaults.overcurrentCount))",
-                    detail: "Power draw exceeded the port limit on \(hubContext). Unplug one drive or supply external USB-C PD power to prevent disconnects."
+                    title: L10n.text("USB Overcurrent Detected (\(totalFaults.overcurrentCount))"),
+                    detail: L10n.text("Power draw exceeded the port limit on \(hubContext). Unplug one drive or supply external USB-C PD power to prevent disconnects.")
                 )
             )
         }
@@ -160,8 +166,8 @@ public enum HubHealthEvaluator: Sendable {
                 USBHubFinding(
                     code: "bus_faults",
                     severity: severeFaultCount > 0 ? .critical : .caution,
-                    title: "USB Bus Faults Recorded",
-                    detail: "\(totalFaults.withOvercurrentCount(0).compactSummary) on \(hubContext). If drives disconnect or stall, try a shorter USB-C cable or plug directly into your Mac."
+                    title: L10n.text("USB Bus Faults Recorded"),
+                    detail: L10n.text("\(totalFaults.withOvercurrentCount(0).compactSummary) on \(hubContext). If drives disconnect or stall, try a shorter USB-C cable or plug directly into your Mac.")
                 )
             )
         }
@@ -171,8 +177,8 @@ public enum HubHealthEvaluator: Sendable {
                 USBHubFinding(
                     code: "active_fsck_shared_hub",
                     severity: .caution,
-                    title: "Active Repair Shares This Hub",
-                    detail: "Do not unplug this hub while a filesystem check is running — \(acc.attachedDisks.count) drives share \(hubContext)."
+                    title: L10n.text("Active Repair Shares This Hub"),
+                    detail: L10n.text("Do not unplug this hub while a filesystem check is running — \(acc.attachedDisks.count) drives share \(hubContext).")
                 )
             )
         }
@@ -182,8 +188,8 @@ public enum HubHealthEvaluator: Sendable {
                 USBHubFinding(
                     code: "daisy_chained",
                     severity: .caution,
-                    title: "Daisy-Chained Hubs (\(acc.maxHubDepth) Hops)",
-                    detail: "A storage drive is behind \(acc.maxHubDepth) chained USB hubs, increasing voltage drop and mid-repair disconnect risk."
+                    title: L10n.text("Daisy-Chained Hubs (\(acc.maxHubDepth) Hops)"),
+                    detail: L10n.text("A storage drive is behind \(acc.maxHubDepth) chained USB hubs, increasing voltage drop and mid-repair disconnect risk.")
                 )
             )
         }
@@ -195,8 +201,8 @@ public enum HubHealthEvaluator: Sendable {
             return Double(acc.totalAllocatedMilliAmps) / Double(limit)
         }()
         let pdAdvice = snapshot.powerMode == .busPoweredNoPD
-            ? " Plug a charger into the hub's USB-C PD port or move one drive directly to your Mac."
-            : " Consider moving one drive directly to your Mac."
+            ? L10n.text(" Plug a charger into the hub's USB-C PD port or move one drive directly to your Mac.")
+            : L10n.text(" Consider moving one drive directly to your Mac.")
 
         if let util = busPowerUtilization,
            util >= 0.90,
@@ -206,8 +212,8 @@ public enum HubHealthEvaluator: Sendable {
                 USBHubFinding(
                     code: "power_overload",
                     severity: .critical,
-                    title: "Bus Power Overload (\(pct)%)",
-                    detail: "Total bus allocation is \(acc.totalAllocatedMilliAmps) / \(limit) mA on \(hubContext), leaving almost no headroom against disconnects.\(pdAdvice)"
+                    title: L10n.text("Bus Power Overload (\(pct)%)"),
+                    detail: L10n.text("Total bus allocation is \(acc.totalAllocatedMilliAmps) / \(limit) mA on \(hubContext), leaving almost no headroom against disconnects.\(pdAdvice)")
                 )
             )
         } else if (busPowerUtilization ?? 0) >= 0.70 || !acc.portLimitStrainedDrives.isEmpty {
@@ -217,14 +223,14 @@ public enum HubHealthEvaluator: Sendable {
                util >= 0.70,
                let limit = snapshot.portCurrentLimitMilliAmps {
                 let pct = Int((util * 100).rounded())
-                title = "High Bus Power Load (\(pct)%)"
-                detail = "Total bus allocation is \(acc.totalAllocatedMilliAmps) / \(limit) mA on \(hubContext).\(pdAdvice)"
+                title = L10n.text("High Bus Power Load (\(pct)%)")
+                detail = L10n.text("Total bus allocation is \(acc.totalAllocatedMilliAmps) / \(limit) mA on \(hubContext).\(pdAdvice)")
             } else if let strained = acc.portLimitStrainedDrives.first {
-                title = "Near Port Power Limit"
-                detail = "\(strained.driveName) is allocated \(strained.alloc) / \(strained.limit) mA on a hub port, leaving minimal headroom."
+                title = L10n.text("Near Port Power Limit")
+                detail = L10n.text("\(strained.driveName) is allocated \(strained.alloc) / \(strained.limit) mA on a hub port, leaving minimal headroom.")
             } else {
-                title = "Near Port Power Limit"
-                detail = "High bus power allocation (\(acc.totalAllocatedMilliAmps) mA) on \(hubContext)."
+                title = L10n.text("Near Port Power Limit")
+                detail = L10n.text("High bus power allocation (\(acc.totalAllocatedMilliAmps) mA) on \(hubContext).")
             }
             findings.append(
                 USBHubFinding(
@@ -238,14 +244,14 @@ public enum HubHealthEvaluator: Sendable {
 
         if snapshot.powerMode.isBusPowered && (acc.rotationalDriveCount >= 2 || acc.highDrawDriveCount >= 2) {
             let hardwareReason = acc.rotationalDriveCount >= 2
-                ? "\(acc.rotationalDriveCount) spinning drives"
-                : "\(acc.highDrawDriveCount) high-draw drives (>= 800 mA)"
+                ? L10n.text("\(acc.rotationalDriveCount) spinning drives")
+                : L10n.text("\(acc.highDrawDriveCount) high-draw drives (>= 800 mA)")
             findings.append(
                 USBHubFinding(
                     code: "bus_powered_multi_drive",
                     severity: .caution,
-                    title: "High Surge-Current Multi-Drive Load",
-                    detail: "\(hardwareReason) share bus-powered \(hubContext) (\(acc.totalAllocatedMilliAmps) mA allocated), risking spin-up or write-spike brownouts.\(pdAdvice)"
+                    title: L10n.text("High Surge-Current Multi-Drive Load"),
+                    detail: L10n.text("\(hardwareReason) share bus-powered \(hubContext) (\(acc.totalAllocatedMilliAmps) mA allocated), risking spin-up or write-spike brownouts.\(pdAdvice)")
                 )
             )
         }
@@ -255,14 +261,14 @@ public enum HubHealthEvaluator: Sendable {
 
         if !acc.throttledUSB3Drives.isEmpty && !superSpeedPortSet.isEmpty {
             if let cabledDrive = acc.throttledUSB3Drives.first(where: \.inSuperSpeedSlot) {
-                let portText = cabledDrive.portNumber.map { " (Port \($0))" } ?? ""
+                let portText = cabledDrive.portNumber.map { L10n.text(" (Port \($0))") } ?? ""
                 findings.append(
                     USBHubFinding(
                         code: "cable_bottleneck",
                         severity: .caution,
                         isOptimization: false,
-                        title: "USB 3 Cable Bottleneck",
-                        detail: "\(cabledDrive.name) is in a \(ssSpeed) port\(portText) but negotiated 480 Mbps — check or replace the USB cable."
+                        title: L10n.text("USB 3 Cable Bottleneck"),
+                        detail: L10n.text("\(cabledDrive.name) is in a \(ssSpeed) port\(portText) but negotiated 480 Mbps — check or replace the USB cable.")
                     )
                 )
                 emittedSpecificOptimization = true
@@ -281,14 +287,14 @@ public enum HubHealthEvaluator: Sendable {
                 }
 
                 if let occupant = idleSSOccupants.first {
-                    let drivePortText = throttled.portNumber.map { " (Port \($0))" } ?? ""
+                    let drivePortText = throttled.portNumber.map { L10n.text(" (Port \($0))") } ?? ""
                     findings.append(
                         USBHubFinding(
                             code: "port_swap_available",
                             severity: .ok,
                             isOptimization: true,
-                            title: "Port Swap Available",
-                            detail: "Swap \(throttled.name) and \(occupant.name). \(occupant.name) (USB 2.0 max) is occupying the hub's \(ssSpeed) port (Port \(occupant.portNumber)) while \(throttled.name) (USB 3) is capped at 480 Mbps\(drivePortText)."
+                            title: L10n.text("Port Swap Available"),
+                            detail: L10n.text("Swap \(throttled.name) and \(occupant.name). \(occupant.name) (USB 2.0 max) is occupying the hub's \(ssSpeed) port (Port \(occupant.portNumber)) while \(throttled.name) (USB 3) is capped at 480 Mbps\(drivePortText).")
                         )
                     )
                     emittedSpecificOptimization = true
@@ -298,8 +304,8 @@ public enum HubHealthEvaluator: Sendable {
                             code: "open_superspeed_port",
                             severity: .ok,
                             isOptimization: true,
-                            title: "Open High-Speed Port",
-                            detail: "Move \(throttled.name) to the open \(ssSpeed) port (Port \(openSSPort)) on \(snapshot.displayName) (currently capped at 480 Mbps)."
+                            title: L10n.text("Open High-Speed Port"),
+                            detail: L10n.text("Move \(throttled.name) to the open \(ssSpeed) port (Port \(openSSPort)) on \(snapshot.displayName) (currently capped at 480 Mbps).")
                         )
                     )
                     emittedSpecificOptimization = true
@@ -312,14 +318,14 @@ public enum HubHealthEvaluator: Sendable {
             if let firstUSB2Drive = hubDrives.first {
                 let driveList = hubDrives.map(\.name).joined(separator: ", ")
                 let ssHint = acc.hasSuperSpeedPortOnSameHub
-                    ? " This same physical hub also provides a 5+ Gbps USB 3 port — move high-speed drives there or directly to your Mac for faster scans."
-                    : " Connect directly to a Mac USB-C/USB 3 port for full speed."
+                    ? L10n.text(" This same physical hub also provides a 5+ Gbps USB 3 port — move high-speed drives there or directly to your Mac for faster scans.")
+                    : L10n.text(" Connect directly to a Mac USB-C/USB 3 port for full speed.")
                 findings.append(
                     USBHubFinding(
                         code: "usb2_hub_bottleneck",
                         severity: .caution,
-                        title: "USB 2.0 Hub Bottleneck (480 Mbps)",
-                        detail: "\(driveList) \(hubDrives.count == 1 ? "is" : "are") running behind \(firstUSB2Drive.hubName ?? "USB 2.0 Hub") at 480 Mbps.\(ssHint)"
+                        title: L10n.text("USB 2.0 Hub Bottleneck (480 Mbps)"),
+                        detail: L10n.text("\(driveList) \(hubDrives.count == 1 ? L10n.text("is") : L10n.text("are")) running behind \(firstUSB2Drive.hubName ?? L10n.text("USB 2.0 Hub")) at 480 Mbps.\(ssHint)")
                     )
                 )
             }
@@ -330,8 +336,8 @@ public enum HubHealthEvaluator: Sendable {
                 USBHubFinding(
                     code: "dp_alt_mode_active",
                     severity: .ok,
-                    title: "DisplayPort Alt-Mode Active",
-                    detail: "External video output on \(hubContext) is sharing USB-C cable bandwidth and power."
+                    title: L10n.text("DisplayPort Alt-Mode Active"),
+                    detail: L10n.text("External video output on \(hubContext) is sharing USB-C cable bandwidth and power.")
                 )
             )
         }

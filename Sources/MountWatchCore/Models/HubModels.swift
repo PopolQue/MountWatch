@@ -65,19 +65,19 @@ public struct USBPortFaultStats: Sendable, Equatable {
     }
 
     public var compactSummary: String {
-        guard totalFaults > 0 else { return "0 bus faults" }
+        guard totalFaults > 0 else { return L10n.text("0 bus faults") }
         var parts: [String] = []
         if overcurrentCount > 0 {
-            parts.append("\(overcurrentCount) overcurrent")
+            parts.append(L10n.text("\(overcurrentCount) overcurrent"))
         }
         if linkErrorCount > 0 {
-            parts.append("\(linkErrorCount) link \(linkErrorCount == 1 ? "error" : "errors")")
+            parts.append(L10n.text("\(linkErrorCount) link \(linkErrorCount == 1 ? L10n.text("error") : L10n.text("errors"))"))
         }
         if enumerationFailureCount > 0 {
-            parts.append("\(enumerationFailureCount) enum \(enumerationFailureCount == 1 ? "fail" : "fails")")
+            parts.append(L10n.text("\(enumerationFailureCount) enum \(enumerationFailureCount == 1 ? L10n.text("fail") : L10n.text("fails"))"))
         }
         if addressFailureCount > 0 {
-            parts.append("\(addressFailureCount) addr \(addressFailureCount == 1 ? "fail" : "fails")")
+            parts.append(L10n.text("\(addressFailureCount) addr \(addressFailureCount == 1 ? L10n.text("fail") : L10n.text("fails"))"))
         }
         if eof2ViolationCount > 0 {
             parts.append("\(eof2ViolationCount) EOF2")
@@ -98,26 +98,26 @@ public enum USBHubPowerMode: String, Sendable, Equatable {
         case .usbCPDActive:
             return "USB-C PD"
         case .busPoweredNoPD, .busPowered:
-            return "Bus-Powered"
+            return L10n.text("Bus-Powered")
         case .selfPowered:
-            return "Self-Powered"
+            return L10n.text("Self-Powered")
         case .unknown:
-            return "Power Unknown"
+            return L10n.text("Power Unknown")
         }
     }
 
     public var detailLabel: String {
         switch self {
         case .usbCPDActive:
-            return "USB-C PD Active (External Power)"
+            return L10n.text("USB-C PD Active (External Power)")
         case .busPoweredNoPD:
-            return "Bus-Powered (No USB-C PD)"
+            return L10n.text("Bus-Powered (No USB-C PD)")
         case .selfPowered:
-            return "Self-Powered"
+            return L10n.text("Self-Powered")
         case .busPowered:
-            return "Bus-Powered"
+            return L10n.text("Bus-Powered")
         case .unknown:
-            return "Power Source Unknown"
+            return L10n.text("Power Source Unknown")
         }
     }
 
@@ -313,6 +313,8 @@ public struct USBHubReport: Identifiable, Sendable, Equatable {
     public let rootNodes: [USBHubDeviceNode]
     public let findings: [USBHubFinding]
     public let overallSeverity: DriveHealthStatus.Severity
+    /// Set when the app runs in another language, because copied reports are always in English.
+    private var englishFindings: [USBHubFinding]?
 
     public init(
         id: String,
@@ -362,9 +364,15 @@ public struct USBHubReport: Identifiable, Sendable, Equatable {
         self.overallSeverity = overallSeverity
     }
 
+    func withEnglishFindings(_ findings: [USBHubFinding]) -> USBHubReport {
+        var copy = self
+        copy.englishFindings = findings
+        return copy
+    }
+
     public var earlierFaultsNote: String? {
         guard earlierFaults.totalFaults > 0 else { return nil }
-        return "Earlier since the Mac started: \(earlierFaults.compactSummary)"
+        return L10n.text("Earlier since the Mac started: \(earlierFaults.compactSummary)")
     }
 
     public var hasOptimizationHint: Bool {
@@ -412,9 +420,9 @@ public struct USBHubReport: Identifiable, Sendable, Equatable {
     public var statusBadgeLabel: String {
         switch overallSeverity {
         case .ok:
-            return "Healthy"
+            return L10n.text("Healthy")
         case .caution:
-            return "Caution"
+            return L10n.text("Caution")
         case .critical:
             let hasNonOvercurrentFault = (
                 totalFaults.linkErrorCount
@@ -423,9 +431,9 @@ public struct USBHubReport: Identifiable, Sendable, Equatable {
                     + totalFaults.eof2ViolationCount
             ) > 0
             if !hasNonOvercurrentFault && (totalFaults.overcurrentCount > 0 || findings.contains(where: { $0.code == "power_overload" })) {
-                return "Overload"
+                return L10n.text("Overload")
             }
-            return "Bus Faults"
+            return L10n.text("Bus Faults")
         }
     }
 
@@ -434,6 +442,11 @@ public struct USBHubReport: Identifiable, Sendable, Equatable {
     }
 
     public func diagnosticText(alias: String?) -> String {
+        L10n.inEnglish { englishDiagnosticText(alias: alias) }
+    }
+
+    private func englishDiagnosticText(alias: String?) -> String {
+        let findings = englishFindings ?? findings
         var lines: [String] = []
         lines.append("MountWatch USB Hub Report")
         let trimmedAlias = alias?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -519,7 +532,7 @@ public struct USBHubReport: Identifiable, Sendable, Equatable {
     private static func formatMilliAmps(_ value: Int) -> String {
         let formatter = NumberFormatter()
         formatter.numberStyle = .decimal
-        formatter.groupingSeparator = ","
+        formatter.groupingSeparator = L10n.groupingSeparator
         return formatter.string(from: NSNumber(value: value)) ?? "\(value)"
     }
 }

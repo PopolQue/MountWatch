@@ -59,7 +59,7 @@ public enum SmartCtlParser {
                     reallocated = rawVal
                     keyAttributes.append(SmartAttribute(
                         id: 5,
-                        name: "Reallocated Sectors",
+                        name: L10n.text("Reallocated Sectors"),
                         rawValue: rawUInt,
                         formattedValue: "\(rawVal)",
                         current: current,
@@ -70,7 +70,7 @@ public enum SmartCtlParser {
                 case 9:
                     keyAttributes.append(SmartAttribute(
                         id: 9,
-                        name: "Power-On Hours",
+                        name: L10n.text("Power-On Hours"),
                         rawValue: rawUInt,
                         formattedValue: "\(rawVal)h",
                         current: current,
@@ -81,7 +81,7 @@ public enum SmartCtlParser {
                     powerCycles = rawUInt
                     keyAttributes.append(SmartAttribute(
                         id: 12,
-                        name: "Power Cycles",
+                        name: L10n.text("Power Cycles"),
                         rawValue: rawUInt,
                         formattedValue: "\(rawVal)",
                         current: current,
@@ -92,7 +92,7 @@ public enum SmartCtlParser {
                     uncorrectable = max(uncorrectable ?? 0, rawVal)
                     keyAttributes.append(SmartAttribute(
                         id: 187,
-                        name: "Reported Uncorrectable",
+                        name: L10n.text("Reported Uncorrectable"),
                         rawValue: rawUInt,
                         formattedValue: "\(rawVal)",
                         current: current,
@@ -105,7 +105,7 @@ public enum SmartCtlParser {
                     if rawVal > 0 {
                         keyAttributes.append(SmartAttribute(
                             id: 188,
-                            name: "Command Timeouts",
+                            name: L10n.text("Command Timeouts"),
                             rawValue: rawUInt,
                             formattedValue: "\(rawVal)",
                             current: current,
@@ -117,7 +117,7 @@ public enum SmartCtlParser {
                 case 194:
                     keyAttributes.append(SmartAttribute(
                         id: 194,
-                        name: "Temperature",
+                        name: L10n.text("Temperature"),
                         rawValue: rawUInt,
                         formattedValue: "\(rawVal)°C",
                         current: current,
@@ -129,7 +129,7 @@ public enum SmartCtlParser {
                     pending = rawVal
                     keyAttributes.append(SmartAttribute(
                         id: 197,
-                        name: "Current Pending Sectors",
+                        name: L10n.text("Current Pending Sectors"),
                         rawValue: rawUInt,
                         formattedValue: "\(rawVal)",
                         current: current,
@@ -141,7 +141,7 @@ public enum SmartCtlParser {
                     uncorrectable = max(uncorrectable ?? 0, rawVal)
                     keyAttributes.append(SmartAttribute(
                         id: 198,
-                        name: "Offline Uncorrectable",
+                        name: L10n.text("Offline Uncorrectable"),
                         rawValue: rawUInt,
                         formattedValue: "\(rawVal)",
                         current: current,
@@ -153,7 +153,7 @@ public enum SmartCtlParser {
                     crcErrors = rawVal
                     keyAttributes.append(SmartAttribute(
                         id: 199,
-                        name: "UDMA CRC Errors",
+                        name: L10n.text("UDMA CRC Errors"),
                         rawValue: rawUInt,
                         formattedValue: "\(rawVal)",
                         current: current,
@@ -167,7 +167,7 @@ public enum SmartCtlParser {
                         percentageUsed = used
                         keyAttributes.append(SmartAttribute(
                             id: id,
-                            name: "SSD Life Left",
+                            name: L10n.text("SSD Life Left"),
                             rawValue: rawUInt,
                             formattedValue: "\(current)%",
                             current: current,
@@ -223,7 +223,7 @@ public enum SmartCtlParser {
             if let temperature {
                 keyAttributes.append(SmartAttribute(
                     id: 1,
-                    name: "Composite Temperature",
+                    name: L10n.text("Composite Temperature"),
                     rawValue: UInt64(max(0, temperature)),
                     formattedValue: "\(temperature)°C",
                     severity: temperature >= 75 ? .failing : (temperature >= 65 ? .warning : .healthy)
@@ -232,18 +232,18 @@ public enum SmartCtlParser {
             if let percentageUsed {
                 keyAttributes.append(SmartAttribute(
                     id: 2,
-                    name: "SSD Life Used",
+                    name: L10n.text("SSD Life Used"),
                     rawValue: UInt64(max(0, percentageUsed)),
-                    formattedValue: "\(percentageUsed)% (\(max(0, 100 - percentageUsed))% left)",
+                    formattedValue: L10n.text("\(percentageUsed)% (\(max(0, 100 - percentageUsed))% left)"),
                     severity: percentageUsed >= 98 ? .failing : (percentageUsed >= 85 ? .warning : .healthy)
                 ))
             }
             if let availableSpare {
-                let threshText = availableSpareThreshold.map { " (min \($0)%)" } ?? ""
+                let threshText = availableSpareThreshold.map { L10n.text(" (min \($0)%)") } ?? ""
                 let sev: SmartHealthStatus = (availableSpareThreshold.map { availableSpare <= $0 } ?? false) ? .failing : .healthy
                 keyAttributes.append(SmartAttribute(
                     id: 3,
-                    name: "Available Spare",
+                    name: L10n.text("Available Spare"),
                     rawValue: UInt64(max(0, availableSpare)),
                     formattedValue: "\(availableSpare)%\(threshText)",
                     severity: sev
@@ -252,7 +252,7 @@ public enum SmartCtlParser {
             if let dataUnitsWrittenBytes {
                 keyAttributes.append(SmartAttribute(
                     id: 4,
-                    name: "Data Written",
+                    name: L10n.text("Data Written"),
                     rawValue: dataUnitsWrittenBytes,
                     formattedValue: MountWatchFormatters.formatBytes(dataUnitsWrittenBytes)
                 ))
@@ -260,7 +260,7 @@ public enum SmartCtlParser {
             if let unsafeShutdowns {
                 keyAttributes.append(SmartAttribute(
                     id: 8,
-                    name: "Unsafe Shutdowns",
+                    name: L10n.text("Unsafe Shutdowns"),
                     rawValue: unsafeShutdowns,
                     formattedValue: "\(unsafeShutdowns)"
                 ))
@@ -268,7 +268,7 @@ public enum SmartCtlParser {
             if let mediaErrors {
                 keyAttributes.append(SmartAttribute(
                     id: 9,
-                    name: "Media Errors",
+                    name: L10n.text("Media Errors"),
                     rawValue: mediaErrors,
                     formattedValue: "\(mediaErrors)",
                     severity: mediaErrors > 0 ? .failing : .healthy
@@ -396,7 +396,7 @@ public final class SmartCtlReader: SmartHealthReading {
 
                 guard let executablePath = Self.detectExecutablePath(customPath: customPath) else {
                     if !trimmedCustom.isEmpty {
-                        continuation.resume(returning: .unsupported("Custom smartctl binary not found or not executable at: \(trimmedCustom)"))
+                        continuation.resume(returning: .unsupported(L10n.text("Custom smartctl binary not found or not executable at: \(trimmedCustom)")))
                     } else {
                         continuation.resume(returning: .notInstalled)
                     }
@@ -420,12 +420,12 @@ public final class SmartCtlReader: SmartHealthReading {
                         return
                     }
                     if result.timedOut {
-                        continuation.resume(returning: .unsupported("S.M.A.R.T. query timed out — this USB bridge may be unresponsive."))
+                        continuation.resume(returning: .unsupported(L10n.text("S.M.A.R.T. query timed out — this USB bridge may be unresponsive.")))
                         return
                     }
                 }
 
-                continuation.resume(returning: .unsupported("S.M.A.R.T. not available through this enclosure (macOS blocks SAT pass-through on most USB bridges)."))
+                continuation.resume(returning: .unsupported(L10n.text("S.M.A.R.T. not available through this enclosure (macOS blocks SAT pass-through on most USB bridges).")))
             }
         }
     }

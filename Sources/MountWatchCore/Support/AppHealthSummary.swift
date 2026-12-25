@@ -50,7 +50,7 @@ public enum AppHealthSummary: Sendable {
             return AppMenuBarState(
                 symbolName: "externaldrive.badge.exclamationmark",
                 severity: .critical,
-                idleAlertHeadline: "Hardware I/O errors detected (\(totalIOErrors))"
+                idleAlertHeadline: L10n.text("Hardware I/O errors detected (\(totalIOErrors))")
             )
         }
 
@@ -68,14 +68,14 @@ public enum AppHealthSummary: Sendable {
                 return AppMenuBarState(
                     symbolName: "externaldrive.badge.exclamationmark",
                     severity: .critical,
-                    idleAlertHeadline: "S.M.A.R.T. failure on /dev/\(disk)"
+                    idleAlertHeadline: L10n.text("S.M.A.R.T. failure on /dev/\(disk)")
                 )
             }
             if let temp = report.temperatureCelsius, temp >= threshold + 10 {
                 return AppMenuBarState(
                     symbolName: "externaldrive.badge.exclamationmark",
                     severity: .critical,
-                    idleAlertHeadline: "Critical temperature (\(temp)°C) on /dev/\(disk)"
+                    idleAlertHeadline: L10n.text("Critical temperature (\(temp)°C) on /dev/\(disk)")
                 )
             }
         }
@@ -104,14 +104,14 @@ public enum AppHealthSummary: Sendable {
                 return AppMenuBarState(
                     symbolName: "externaldrive.badge.exclamationmark",
                     severity: .caution,
-                    idleAlertHeadline: "S.M.A.R.T. warning on /dev/\(disk)"
+                    idleAlertHeadline: L10n.text("S.M.A.R.T. warning on /dev/\(disk)")
                 )
             }
             if let temp = report.temperatureCelsius, temp >= threshold {
                 return AppMenuBarState(
                     symbolName: "externaldrive.badge.exclamationmark",
                     severity: .caution,
-                    idleAlertHeadline: "High drive temperature (\(temp)°C) on /dev/\(disk)"
+                    idleAlertHeadline: L10n.text("High drive temperature (\(temp)°C) on /dev/\(disk)")
                 )
             }
         }

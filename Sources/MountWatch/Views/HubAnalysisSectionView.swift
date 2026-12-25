@@ -9,7 +9,7 @@ struct HubAnalysisSectionView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("USB Hub Analysis")
+            Text(L10n.text("USB Hub Analysis"))
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
 
@@ -48,11 +48,11 @@ struct HubAnalysisSectionView: View {
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(.primary)
                                     .lineLimit(1)
-                                    .help(alias != nil ? "OEM hardware: \(report.displayName)" : report.displayName)
+                                    .help(alias != nil ? L10n.text("OEM hardware: \(report.displayName)") : report.displayName)
 
                                 let driveCount = report.attachedWholeDiskBSDNames.count
-                                let driveWord = driveCount == 1 ? "drive" : "drives"
-                                Text("\(report.macPortLabel ?? "USB Hub") · \(driveCount) \(driveWord) · \(report.powerSummaryText)")
+                                let driveWord = driveCount == 1 ? L10n.text("drive") : L10n.text("drives")
+                                Text("\(report.macPortLabel ?? L10n.text("USB Hub")) · \(driveCount) \(driveWord) · \(report.powerSummaryText)")
                                     .font(.caption2.monospacedDigit())
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
@@ -61,7 +61,7 @@ struct HubAnalysisSectionView: View {
                             Spacer(minLength: 4)
 
                             if report.hasOptimizationHint {
-                                Text("Optimize")
+                                Text(L10n.text("Optimize"))
                                     .font(.caption2.weight(.medium))
                                     .foregroundStyle(Color.cyan)
                                     .padding(.horizontal, 6)
@@ -83,7 +83,7 @@ struct HubAnalysisSectionView: View {
                     .buttonStyle(TactileButtonStyle())
                     .contextMenu {
                         if let onRequestRename {
-                            Button("Rename Hub…") {
+                            Button(L10n.text("Rename Hub…")) {
                                 onRequestRename(
                                     RenameTarget(
                                         id: "hub-\(report.effectiveHardwareKey)",
@@ -95,12 +95,12 @@ struct HubAnalysisSectionView: View {
                             }
                         }
                         if store.customAlias(for: report) != nil {
-                            Button("Reset Name") {
+                            Button(L10n.text("Reset Name")) {
                                 store.removeCustomHubName(forHardwareKey: report.effectiveHardwareKey)
                             }
                         }
                         Divider()
-                        Button("Copy Hub Report") {
+                        Button(L10n.text("Copy Hub Report")) {
                             store.copyHubReport(report)
                         }
                     }
@@ -159,7 +159,7 @@ struct HubAnalysisSectionView: View {
                     Text(note)
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
-                        .help("Counted by macOS before MountWatch was watching, or more than a day ago. Not a current problem.")
+                        .help(L10n.text("Counted by macOS before MountWatch was watching, or more than a day ago. Not a current problem."))
                 }
 
                 HStack(spacing: 8) {
@@ -171,13 +171,13 @@ struct HubAnalysisSectionView: View {
                     .foregroundStyle(report.totalFaults.totalFaults > 0 ? .red : .green)
 
                     if report.displayPortCapable {
-                        Text(report.displayPortActive ? "· DP Alt-Mode Active" : "· DP Alt-Mode Ready")
+                        Text(report.displayPortActive ? L10n.text("· DP Alt-Mode Active") : L10n.text("· DP Alt-Mode Ready"))
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
 
                     if let plugs = report.plugEventCount, plugs > 0 {
-                        Text("· \(plugs) plugs")
+                        Text(L10n.text("· \(plugs) plugs"))
                             .font(.caption2.monospacedDigit())
                             .foregroundStyle(.tertiary)
                     }
@@ -187,7 +187,7 @@ struct HubAnalysisSectionView: View {
             // Device Topology Tree
             if !report.rootNodes.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Port Topology")
+                    Text(L10n.text("Port Topology"))
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.secondary)
 
@@ -237,7 +237,7 @@ struct HubAnalysisSectionView: View {
                     store.copyHubReport(report)
                 } label: {
                     Label(
-                        store.copiedFeedbackID == copyID ? "Copied" : "Copy Hub Report",
+                        store.copiedFeedbackID == copyID ? L10n.text("Copied") : L10n.text("Copy Hub Report"),
                         systemImage: store.copiedFeedbackID == copyID ? "checkmark" : "doc.on.doc"
                     )
                     .font(.caption2.weight(.medium))
@@ -280,7 +280,7 @@ struct HubAnalysisSectionView: View {
                             .padding(.vertical, 1)
                             .background(Capsule().fill(.quaternary.opacity(0.6)))
                     } else if node.isHub, let occ = node.occupiedPortCount, let total = node.hubPortCount {
-                        Text("\(occ)/\(total) ports")
+                        Text(L10n.text("\(occ)/\(total) ports"))
                             .font(.caption2.monospacedDigit())
                             .foregroundStyle(.tertiary)
                     }

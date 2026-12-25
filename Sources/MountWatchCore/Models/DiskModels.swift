@@ -8,11 +8,11 @@ public enum FsckMode: String, Sendable, Equatable {
     public var displayLabel: String {
         switch self {
         case .autoRepair:
-            return "Auto-Repair"
+            return L10n.text("Auto-Repair")
         case .verifyOnly:
-            return "Verify Only"
+            return L10n.text("Verify Only")
         case .unknown:
-            return "Check"
+            return L10n.text("Check")
         }
     }
 }
@@ -211,7 +211,7 @@ public struct DiskVolumeInfo: Identifiable, Sendable, Equatable {
         if !unique.isEmpty {
             return unique.joined(separator: " ")
         }
-        return "External Disk (\(wholeDiskBSDName))"
+        return L10n.text("External Disk (\(wholeDiskBSDName))")
     }
 
     public var isMounted: Bool {
@@ -348,7 +348,7 @@ public struct DiskLinkInfo: Sendable, Equatable {
     public var badgeText: String {
         var parts: [String] = []
         if isUSB4Tunnel {
-            parts.append("USB4 Tunnel")
+            parts.append(L10n.text("USB4 Tunnel"))
         } else if isThunderbolt {
             parts.append(usbSpeedLabel.map { "Thunderbolt (\($0))" } ?? "Thunderbolt")
         } else if let usbSpeedLabel {
@@ -369,11 +369,11 @@ public struct DiskLinkInfo: Sendable, Equatable {
             parts.append("\(mA) mA")
         }
         if hubDepth >= 2 {
-            parts.append("via \(hubDepth) Hubs")
+            parts.append(L10n.text("via \(hubDepth) Hubs"))
         } else if hubDepth == 1 || hubName != nil {
-            parts.append("via Hub")
+            parts.append(L10n.text("via Hub"))
         }
-        return parts.isEmpty ? "External" : parts.joined(separator: " · ")
+        return parts.isEmpty ? L10n.text("External") : parts.joined(separator: " · ")
     }
 
     public var hubTooltip: String? {
@@ -385,7 +385,7 @@ public struct DiskLinkInfo: Sendable, Equatable {
             components.append(hubName)
         }
         if portFaultCount > 0 {
-            components.append("\(portFaultCount) bus \(portFaultCount == 1 ? "fault" : "faults")")
+            components.append(L10n.text("\(portFaultCount) bus \(portFaultCount == 1 ? L10n.text("fault") : L10n.text("faults"))"))
         }
         return components.isEmpty ? nil : components.joined(separator: " → ")
     }
@@ -524,32 +524,32 @@ public enum DriveHealthStatus: Sendable, Equatable {
     public var headline: String {
         switch self {
         case .healthy:
-            return "Hardware Healthy"
+            return L10n.text("Hardware Healthy")
         case .verifyingMetadata:
-            return "Verifying Metadata"
+            return L10n.text("Verifying Metadata")
         case .stalled(let seconds):
-            return "No I/O Activity (\(seconds)s)"
+            return L10n.text("No I/O Activity (\(seconds)s)")
         case .retrying(let readRetries, let writeRetries):
             let total = readRetries + writeRetries
-            return "Drive Retrying (\(total) \(total == 1 ? "retry" : "retries"))"
+            return L10n.text("Drive Retrying (\(total) \(total == 1 ? L10n.text("retry") : L10n.text("retries")))")
         case .hardwareErrors(let readErrors, let writeErrors):
             let total = readErrors + writeErrors
-            return "Hardware I/O Errors (\(total))"
+            return L10n.text("Hardware I/O Errors (\(total))")
         }
     }
 
     public var detail: String {
         switch self {
         case .healthy:
-            return "0 read/write errors · 0 retries"
+            return L10n.text("0 read/write errors · 0 retries")
         case .verifyingMetadata:
-            return "fsck is actively processing directory/bitmap tables in memory"
+            return L10n.text("fsck is actively processing directory/bitmap tables in memory")
         case .stalled:
-            return "No disk reads or writes recently; check USB-C cable or wait a moment"
+            return L10n.text("No disk reads or writes recently; check USB-C cable or wait a moment")
         case .retrying(let readRetries, let writeRetries):
-            return "Read retries: \(readRetries) · Write retries: \(writeRetries)"
+            return L10n.text("Read retries: \(readRetries) · Write retries: \(writeRetries)")
         case .hardwareErrors(let readErrors, let writeErrors):
-            return "Read errors: \(readErrors) · Write errors: \(writeErrors) — back up data once mounted"
+            return L10n.text("Read errors: \(readErrors) · Write errors: \(writeErrors) — back up data once mounted")
         }
     }
 }
@@ -660,6 +660,10 @@ public struct ActiveCheckSession: Identifiable, Sendable, Equatable {
     }
 
     public var diagnosticSummary: String {
+        L10n.inEnglish { englishDiagnosticSummary }
+    }
+
+    private var englishDiagnosticSummary: String {
         let sizeStr = volume.map { MountWatchFormatters.formatBytes($0.mediaSizeBytes) } ?? "Unknown size"
         let statsLine: String
         if let latestStats {
@@ -814,11 +818,11 @@ public enum SmartHealthStatus: String, Codable, Sendable, Equatable {
     public var label: String {
         switch self {
         case .healthy:
-            return "Healthy"
+            return L10n.text("Healthy")
         case .warning:
-            return "Warning"
+            return L10n.text("Warning")
         case .failing:
-            return "Failing"
+            return L10n.text("Failing")
         }
     }
 }
@@ -949,12 +953,12 @@ public struct SmartHealthReport: Codable, Sendable, Equatable {
     public var criticalWarningDescriptions: [String] {
         guard let flags = criticalWarningFlags, flags != 0 else { return [] }
         var result: [String] = []
-        if (flags & 0x01) != 0 { result.append("Available spare below threshold") }
-        if (flags & 0x02) != 0 { result.append("Temperature threshold exceeded") }
-        if (flags & 0x04) != 0 { result.append("NVM subsystem reliability degraded") }
-        if (flags & 0x08) != 0 { result.append("Media placed in read-only mode") }
-        if (flags & 0x10) != 0 { result.append("Volatile memory backup device failed") }
-        if result.isEmpty { result.append("Critical warning flag 0x\(String(flags, radix: 16))") }
+        if (flags & 0x01) != 0 { result.append(L10n.text("Available spare below threshold")) }
+        if (flags & 0x02) != 0 { result.append(L10n.text("Temperature threshold exceeded")) }
+        if (flags & 0x04) != 0 { result.append(L10n.text("NVM subsystem reliability degraded")) }
+        if (flags & 0x08) != 0 { result.append(L10n.text("Media placed in read-only mode")) }
+        if (flags & 0x10) != 0 { result.append(L10n.text("Volatile memory backup device failed")) }
+        if result.isEmpty { result.append(L10n.text("Critical warning flag 0x\(String(flags, radix: 16))")) }
         return result
     }
 
@@ -995,31 +999,45 @@ public struct SmartHealthReport: Codable, Sendable, Equatable {
         healthAlerts(temperatureWarningCelsius: Self.defaultTemperatureWarningCelsius)
     }
 
+    /// `summary` in the app's language. The stored one stays English for reports and the command-line tool.
+    public var localizedSummary: String {
+        var parts: [String] = []
+        if let passed { parts.append(passed ? L10n.text("PASSED") : L10n.text("FAILED")) }
+        if let temperatureCelsius { parts.append("\(temperatureCelsius)°C") }
+        if let lifeRemainingPercent { parts.append(L10n.text("\(lifeRemainingPercent)% life")) }
+        if let powerOnHours { parts.append("\(powerOnHours)h") }
+        if let reallocatedSectors, reallocatedSectors > 0 { parts.append(L10n.text("\(reallocatedSectors) reallocated")) }
+        if let pendingSectors, pendingSectors > 0 { parts.append(L10n.text("\(pendingSectors) pending")) }
+        if let mediaErrors, mediaErrors > 0 { parts.append(L10n.text("\(mediaErrors) media err")) }
+        if let crcErrorCount, crcErrorCount > 0 { parts.append(L10n.text("\(crcErrorCount) CRC err")) }
+        return parts.isEmpty ? L10n.text("S.M.A.R.T. data available") : parts.joined(separator: " · ")
+    }
+
     public func healthAlerts(temperatureWarningCelsius limit: Int) -> [String] {
         var alerts = criticalWarningDescriptions
         if passed == false && alerts.isEmpty {
-            alerts.append("Drive reported S.M.A.R.T. health failure")
+            alerts.append(L10n.text("Drive reported S.M.A.R.T. health failure"))
         }
         if let used = percentageUsed, used >= 85 {
-            alerts.append("SSD wear at \(used)% (\(max(0, 100 - used))% life remaining)")
+            alerts.append(L10n.text("SSD wear at \(used)% (\(max(0, 100 - used))% life remaining)"))
         }
         if let uncorr = uncorrectableSectors, uncorr > 0 {
-            alerts.append("\(uncorr) uncorrectable \(uncorr == 1 ? "sector" : "sectors") detected")
+            alerts.append(L10n.text("\(uncorr) uncorrectable \(uncorr == 1 ? L10n.text("sector") : L10n.text("sectors")) detected"))
         }
         if let pending = pendingSectors, pending > 0 {
-            alerts.append("\(pending) pending \(pending == 1 ? "sector" : "sectors") awaiting reallocation")
+            alerts.append(L10n.text("\(pending) pending \(pending == 1 ? L10n.text("sector") : L10n.text("sectors")) awaiting reallocation"))
         }
         if let realloc = reallocatedSectors, realloc > 0, driveKind != .nvme {
-            alerts.append("\(realloc) reallocated \(realloc == 1 ? "sector" : "sectors")")
+            alerts.append(L10n.text("\(realloc) reallocated \(realloc == 1 ? L10n.text("sector") : L10n.text("sectors"))"))
         }
         if let media = mediaErrors, media > 0 {
-            alerts.append("\(media) NVMe media/integrity \(media == 1 ? "error" : "errors")")
+            alerts.append(L10n.text("\(media) NVMe media/integrity \(media == 1 ? L10n.text("error") : L10n.text("errors"))"))
         }
         if let crc = crcErrorCount, crc >= 5 {
-            alerts.append("\(crc) UDMA CRC errors — inspect cable or enclosure")
+            alerts.append(L10n.text("\(crc) UDMA CRC errors — inspect cable or enclosure"))
         }
         if let temp = temperatureCelsius, temp >= limit {
-            alerts.append("Elevated drive temperature (\(temp)°C)")
+            alerts.append(L10n.text("Elevated drive temperature (\(temp)°C)"))
         }
         return alerts
     }
@@ -1124,13 +1142,13 @@ public struct DiskBackgroundContext: Codable, Sendable, Equatable {
         switch kind {
         case .timeMachine:
             if let detail, !detail.isEmpty {
-                return "Time Machine \(detail)"
+                return L10n.text("Time Machine \(detail)")
             }
             return "Time Machine"
         case .spotlightIndexing:
-            return "Indexing"
+            return L10n.text("Indexing")
         case .encryptedLocked:
-            return "Locked"
+            return L10n.text("Locked")
         }
     }
 }
@@ -1175,11 +1193,11 @@ public enum DriveReliabilityTier: Int, Comparable, Codable, Sendable {
     public var label: String {
         switch self {
         case .ok:
-            return "Healthy"
+            return L10n.text("Healthy")
         case .watch:
-            return "Watch"
+            return L10n.text("Watch")
         case .atRisk:
-            return "At Risk"
+            return L10n.text("At Risk")
         }
     }
 }
@@ -1529,33 +1547,33 @@ public struct DriveReliabilityLedger: Codable, Sendable, Equatable, Identifiable
     public var summaryLine: String {
         var parts: [String] = []
         if dirtyMountCount > 0 {
-            parts.append("\(dirtyMountCount) dirty \(dirtyMountCount == 1 ? "mount" : "mounts")")
+            parts.append(L10n.text("\(dirtyMountCount) dirty \(dirtyMountCount == 1 ? L10n.text("mount") : L10n.text("mounts"))"))
         }
         if unexpectedDisconnectCount > 0 {
-            parts.append("\(unexpectedDisconnectCount) unexpected \(unexpectedDisconnectCount == 1 ? "disconnect" : "disconnects")")
+            parts.append(L10n.text("\(unexpectedDisconnectCount) unexpected \(unexpectedDisconnectCount == 1 ? L10n.text("disconnect") : L10n.text("disconnects"))"))
         }
         if totalCumulativeErrors > 0 {
-            parts.append("\(totalCumulativeErrors) I/O \(totalCumulativeErrors == 1 ? "error" : "errors")")
+            parts.append(L10n.text("\(totalCumulativeErrors) I/O \(totalCumulativeErrors == 1 ? L10n.text("error") : L10n.text("errors"))"))
         } else if cumulativeRetries > 0 {
-            parts.append("\(cumulativeRetries) \(cumulativeRetries == 1 ? "retry" : "retries")")
+            parts.append("\(cumulativeRetries) \(cumulativeRetries == 1 ? L10n.text("retry") : L10n.text("retries"))")
         }
         if case let .lengthening(ratio, _, _, _, _) = repairTrend {
-            parts.append("Repairs ↑ \(String(format: "%.1f", ratio))× slower")
+            parts.append(L10n.text("Repairs ↑ \(L10n.decimal(ratio))× slower"))
         }
         if let peakLinkSpeedLabel, !peakLinkSpeedLabel.isEmpty {
-            parts.append("Peak \(peakLinkSpeedLabel)")
+            parts.append(L10n.text("Peak \(peakLinkSpeedLabel)"))
         }
         if let lastSmartPassed {
-            var smartPart = lastSmartPassed ? "SMART OK" : "SMART Failed"
+            var smartPart = lastSmartPassed ? "SMART OK" : L10n.text("SMART Failed")
             if let wear = lastSmartWearPercent {
-                smartPart += " · \(max(0, 100 - wear))% life"
+                smartPart += L10n.text(" · \(max(0, 100 - wear))% life")
             }
             parts.append(smartPart)
         }
         if let peakTemp = peakSmartTemperatureC {
-            parts.append("Peak \(peakTemp)°C")
+            parts.append(L10n.text("Peak \(peakTemp)°C"))
         }
-        return parts.isEmpty ? "Clean behavioral history" : parts.joined(separator: " · ")
+        return parts.isEmpty ? L10n.text("Clean behavioral history") : parts.joined(separator: " · ")
     }
 }
 
@@ -1579,9 +1597,9 @@ public enum MountWatchFormatters {
     public static func formatSpeed(_ bytesPerSecond: Double) -> String {
         let clamped = max(0, bytesPerSecond)
         if clamped >= 1_000_000_000 {
-            return String(format: "%.2f GB/s", clamped / 1_000_000_000)
+            return "\(L10n.decimal(clamped / 1_000_000_000, digits: 2)) GB/s"
         } else if clamped >= 1_000_000 {
-            return String(format: "%.1f MB/s", clamped / 1_000_000)
+            return "\(L10n.decimal(clamped / 1_000_000)) MB/s"
         } else if clamped >= 1_000 {
             return String(format: "%.0f KB/s", clamped / 1_000)
         } else {
@@ -1679,25 +1697,25 @@ public enum DiskUtilMessageFormatter: Sendable {
             || fallbackDescription.contains("OSStatus error -47")
         if isBusy {
             return hasDetectedBlockers
-                ? "Volume is in use by the processes below."
-                : "Volume is busy — likely in use by Finder, Spotlight, or a macOS background service. Close open files or wait a moment, then retry."
+                ? L10n.text("Volume is in use by the processes below.")
+                : L10n.text("Volume is busy — likely in use by Finder, Spotlight, or a macOS background service. Close open files or wait a moment, then retry.")
         }
         if domain == NSOSStatusErrorDomain {
             switch code {
             case -35:
-                return "Volume is no longer mounted."
+                return L10n.text("Volume is no longer mounted.")
             case -43:
-                return "Volume path could not be found — it may have already been disconnected."
+                return L10n.text("Volume path could not be found — it may have already been disconnected.")
             case -128:
-                return "Eject was canceled."
+                return L10n.text("Eject was canceled.")
             case -5000:
-                return "Permission denied while ejecting this volume."
+                return L10n.text("Permission denied while ejecting this volume.")
             default:
                 break
             }
         }
         if domain == NSPOSIXErrorDomain && (code == 1 || code == 13) {
-            return "Permission denied while ejecting this volume."
+            return L10n.text("Permission denied while ejecting this volume.")
         }
         return conciseError(from: fallbackDescription)
     }

@@ -20,28 +20,28 @@ extension DriveTestResult {
     public var summary: String {
         switch status {
         case .passed:
-            var text = "Passed. \(MountWatchFormatters.formatBytes(bytesTested)) written and read back correctly."
+            var text = L10n.text("Passed. \(MountWatchFormatters.formatBytes(bytesTested)) written and read back correctly.")
             if let write = writeMegabytesPerSecond, let read = readMegabytesPerSecond {
-                text += " Write \(Int(write)) MB/s, read \(Int(read)) MB/s."
+                text += L10n.text(" Write \(Int(write)) MB/s, read \(Int(read)) MB/s.")
             }
             if let ratio = sustainedWriteRatio, ratio < 0.5 {
-                text += " Writing slowed to \(Int(ratio * 100))% once the fast cache was full."
+                text += L10n.text(" Writing slowed to \(Int(ratio * 100))% once the fast cache was full.")
             }
             return text
         case .dataMismatch:
-            let position = firstBadByte.map { " after \(MountWatchFormatters.formatBytes($0))" } ?? ""
-            return "Failed. Data came back wrong\(position). The drive is failing or has less capacity than it claims."
+            let position = firstBadByte.map { L10n.text(" after \(MountWatchFormatters.formatBytes($0))") } ?? ""
+            return L10n.text("Failed. Data came back wrong\(position). The drive is failing or has less capacity than it claims.")
         case .ioError:
-            let position = firstBadByte.map { " after \(MountWatchFormatters.formatBytes($0))" } ?? ""
-            return "Failed. The drive reported an error\(position)."
+            let position = firstBadByte.map { L10n.text(" after \(MountWatchFormatters.formatBytes($0))") } ?? ""
+            return L10n.text("Failed. The drive reported an error\(position).")
         case .cancelled:
-            return "Stopped. The test files were deleted."
+            return L10n.text("Stopped. The test files were deleted.")
         case .notEnoughSpace:
-            return "Not enough free space for this test."
+            return L10n.text("Not enough free space for this test.")
         case .notWritable:
-            return "MountWatch can't write to this volume."
+            return L10n.text("MountWatch can't write to this volume.")
         case .volumeUnavailable:
-            return "The drive disappeared during the test. Leftover test files are deleted the next time you test it."
+            return L10n.text("The drive disappeared during the test. Leftover test files are deleted the next time you test it.")
         }
     }
 }
@@ -51,28 +51,32 @@ extension DriveAssessment {
     public func facts() -> [String] {
         var facts: [String] = []
         if case .stable(let usual, let recent) = latency {
-            facts.append(String(format: "Response time: %.1f ms (usually %.1f ms)", recent, usual))
+            facts.append(L10n.text("Response time: \(L10n.decimal(recent)) ms (usually \(L10n.decimal(usual)) ms)"))
         }
         if let wearPercent {
-            facts.append("SSD endurance used: \(wearPercent)%")
+            facts.append(L10n.text("SSD endurance used: \(wearPercent)%"))
         }
         if let wearOutDate {
-            facts.append("Reaches its rated endurance around \(Self.month(wearOutDate))")
+            facts.append(L10n.text("Reaches its rated endurance around \(Self.month(wearOutDate))"))
         }
         if let diskFullDate {
-            facts.append("Full around \(Self.month(diskFullDate)) at the current rate")
+            facts.append(L10n.text("Full around \(Self.month(diskFullDate)) at the current rate"))
         }
         if let integrity {
-            let checked = integrity.lastCompletedAt.map { "last checked \($0.formatted(date: .abbreviated, time: .omitted))" } ?? "first check not finished"
-            facts.append("Files: \(integrity.trackedFiles) tracked, \(checked)")
+            let checked = integrity.lastCompletedAt.map { L10n.text("last checked \($0.formatted(Self.day))") } ?? L10n.text("first check not finished")
+            facts.append(L10n.text("Files: \(integrity.trackedFiles) tracked, \(checked)"))
         }
         if let lastTest {
-            facts.append("Drive test on \(lastTest.finishedAt.formatted(date: .abbreviated, time: .omitted)): \(lastTest.summary)")
+            facts.append(L10n.text("Drive test on \(lastTest.finishedAt.formatted(Self.day)): \(lastTest.summary)"))
         }
         return facts
     }
 
+    private static var day: Date.FormatStyle {
+        Date.FormatStyle(date: .abbreviated, time: .omitted, locale: L10n.locale)
+    }
+
     private static func month(_ date: Date) -> String {
-        date.formatted(.dateTime.month(.wide).year())
+        date.formatted(.dateTime.month(.wide).year().locale(L10n.locale))
     }
 }

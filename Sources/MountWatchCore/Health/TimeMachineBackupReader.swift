@@ -13,16 +13,16 @@ public enum BackupStatus: Sendable, Equatable {
         case .unknown:
             return nil
         case .notConfigured:
-            return "Time Machine is not set up on this Mac, so make sure you have another backup."
+            return L10n.text("Time Machine is not set up on this Mac, so make sure you have another backup.")
         case .excluded:
-            return "Time Machine does not back up this drive, so make sure you have another backup."
+            return L10n.text("Time Machine does not back up this drive, so make sure you have another backup.")
         case .included(nil):
-            return "Time Machine has not backed up this drive yet."
+            return L10n.text("Time Machine has not backed up this drive yet.")
         case .included(let date?):
             let days = max(0, Int(now.timeIntervalSince(date) / 86_400))
             return days == 0
-                ? "Time Machine last ran today."
-                : "Time Machine last ran \(days) \(days == 1 ? "day" : "days") ago."
+                ? L10n.text("Time Machine last ran today.")
+                : L10n.text("Time Machine last ran \(days) \(days == 1 ? L10n.text("day") : L10n.text("days")) ago.")
         }
     }
 }

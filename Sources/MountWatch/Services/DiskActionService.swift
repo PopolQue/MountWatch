@@ -63,7 +63,7 @@ final class DiskActionService: Sendable {
                 return .ejected
             case .blockedByFsck(let process):
                 return .blocked(
-                    message: "Skipped: \(process.executableName) (PID \(process.pid)) is active on /dev/\(process.targetPartitionBSDName ?? bsdName).",
+                    message: L10n.text("Skipped: \(process.executableName) (PID \(process.pid)) is active on /dev/\(process.targetPartitionBSDName ?? bsdName)."),
                     blockers: []
                 )
             case .blocked(let message, let blockers):
@@ -135,7 +135,7 @@ final class DiskActionService: Sendable {
                 return .ejected
             case .blockedByFsck(let process):
                 return .blocked(
-                    message: "Blocked: \(process.executableName) (PID \(process.pid)) is active on /dev/\(process.targetPartitionBSDName ?? bsdName).",
+                    message: L10n.text("Blocked: \(process.executableName) (PID \(process.pid)) is active on /dev/\(process.targetPartitionBSDName ?? bsdName)."),
                     blockers: []
                 )
             case .blocked(let message, let blockers):
@@ -168,7 +168,7 @@ final class DiskActionService: Sendable {
             case .succeeded(let message):
                 return .mounted(message: message)
             case .blockedByFsck(let process):
-                return .failed(message: "Blocked: \(process.executableName) (PID \(process.pid)) is active. Wait for it to finish before mounting.")
+                return .failed(message: L10n.text("Blocked: \(process.executableName) (PID \(process.pid)) is active. Wait for it to finish before mounting."))
             case .blocked(let message, _), .failed(let message):
                 return .failed(message: message)
             }
@@ -191,7 +191,7 @@ final class DiskActionService: Sendable {
             case .succeeded(let message):
                 return .mounted(message: message)
             case .blockedByFsck(let process):
-                return .failed(message: "Blocked: \(process.executableName) (PID \(process.pid)) is active. Wait for it to finish before unlocking.")
+                return .failed(message: L10n.text("Blocked: \(process.executableName) (PID \(process.pid)) is active. Wait for it to finish before unlocking."))
             case .blocked(let message, _), .failed(let message):
                 return .failed(message: message)
             }

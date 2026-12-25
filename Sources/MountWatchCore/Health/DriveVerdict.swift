@@ -21,10 +21,10 @@ public enum DriveVerdictLevel: String, Sendable, Codable, Comparable {
 
     public var label: String {
         switch self {
-        case .unknown: return "Not enough data"
-        case .healthy: return "Healthy"
-        case .watch: return "Watch"
-        case .replaceSoon: return "Replace soon"
+        case .unknown: return L10n.text("Not enough data")
+        case .healthy: return L10n.text("Healthy")
+        case .watch: return L10n.text("Watch")
+        case .replaceSoon: return L10n.text("Replace soon")
         }
     }
 }
@@ -174,58 +174,58 @@ public enum DriveHealthAssessor {
         if let smart = input.smart {
             let alerts = smart.healthAlerts(temperatureWarningCelsius: .max)
             if isOnlyTemperatureWarning(smart) {
-                add(.heat, .watch, "The drive reports that it is overheating.")
+                add(.heat, .watch, L10n.text("The drive reports that it is overheating."))
             } else {
                 switch smart.health(temperatureWarningCelsius: .max) {
                 case .failing:
-                    add(.smartFailure, .replaceSoon, alerts.isEmpty ? "S.M.A.R.T. reports a failure." : alerts.joined(separator: " · "))
+                    add(.smartFailure, .replaceSoon, alerts.isEmpty ? L10n.text("S.M.A.R.T. reports a failure.") : alerts.joined(separator: " · "))
                 case .warning:
-                    add(.smartWarning, .watch, alerts.isEmpty ? "S.M.A.R.T. reports a warning." : alerts.joined(separator: " · "))
+                    add(.smartWarning, .watch, alerts.isEmpty ? L10n.text("S.M.A.R.T. reports a warning.") : alerts.joined(separator: " · "))
                 default:
                     break
                 }
             }
             if let temperature = smart.temperatureCelsius, temperature >= input.temperatureLimitCelsius {
-                add(.heat, .watch, "Running hot: \(temperature)°C (your limit is \(input.temperatureLimitCelsius)°C).")
+                add(.heat, .watch, L10n.text("Running hot: \(temperature)°C (your limit is \(input.temperatureLimitCelsius)°C)."))
             }
         } else if input.ledger?.lastSmartPassed == false {
-            add(.smartFailure, .replaceSoon, "The last S.M.A.R.T. check failed.")
+            add(.smartFailure, .replaceSoon, L10n.text("The last S.M.A.R.T. check failed."))
         }
 
         // Errors seen by macOS. Cables and hubs cause these too, so look for signs of a bad connection first.
         let looksLikeConnection = disconnects >= 3 || (input.smart?.crcErrorCount ?? 0) >= 5
         if ioErrors > 0 {
-            let text = "\(ioErrors) I/O \(ioErrors == 1 ? "error" : "errors") in the last \(recentDays) days."
+            let text = L10n.text("\(ioErrors) I/O \(ioErrors == 1 ? L10n.text("error") : L10n.text("errors")) in the last \(recentDays) days.")
             if looksLikeConnection {
-                add(.ioErrors, .watch, text + " The connection looks unstable, so try another cable or port first.")
+                add(.ioErrors, .watch, text + L10n.text(" The connection looks unstable, so try another cable or port first."))
             } else {
                 add(.ioErrors, ioErrors >= 10 ? .replaceSoon : .watch, text)
             }
         }
         if disconnects >= 3 {
-            add(.disconnects, .watch, "Disconnected unexpectedly \(disconnects) times in the last \(recentDays) days. Check the cable, hub, and power.")
+            add(.disconnects, .watch, L10n.text("Disconnected unexpectedly \(disconnects) times in the last \(recentDays) days. Check the cable, hub, and power."))
         }
         let failedMounts = (input.ledger?.repairHistory ?? []).filter {
             $0.outcome == .failedToMount && now.timeIntervalSince($0.completedAt) < Double(recentDays) * 86_400
         }.count
         if failedMounts >= 2 {
-            add(.failedMounts, .watch, "Failed to mount \(failedMounts) times in the last \(recentDays) days.")
+            add(.failedMounts, .watch, L10n.text("Failed to mount \(failedMounts) times in the last \(recentDays) days."))
         }
 
         if case .slowing(let ratio, let baseline, let recent) = latency {
-            let text = String(format: "Responses are %.1f× slower than usual (%.1f ms, normally %.1f ms).", ratio, recent, baseline)
+            let text = L10n.text("Responses are \(L10n.decimal(ratio))× slower than usual (\(L10n.decimal(recent)) ms, normally \(L10n.decimal(baseline)) ms).")
             add(.slowResponses, ratio >= 4 && ioErrors > 0 && !looksLikeConnection ? .replaceSoon : .watch, text)
         }
         if case .lengthening(let ratio, _, _, _, _) = input.ledger?.repairTrend {
-            add(.slowRepairs, .watch, String(format: "Filesystem checks take %.1f× longer than they used to.", ratio))
+            add(.slowRepairs, .watch, L10n.text("Filesystem checks take \(L10n.decimal(ratio))× longer than they used to."))
         }
 
         if let wearOut {
             let days = max(0, Int(wearOut.timeIntervalSince(now) / 86_400))
             if days < 90 {
-                add(.wearOut, .replaceSoon, "At the current rate, the SSD reaches its rated endurance in about \(days) days.")
+                add(.wearOut, .replaceSoon, L10n.text("At the current rate, the SSD reaches its rated endurance in about \(days) days."))
             } else if days < 365 {
-                add(.wearOut, .watch, "At the current rate, the SSD reaches its rated endurance in about \(days / 30) months.")
+                add(.wearOut, .watch, L10n.text("At the current rate, the SSD reaches its rated endurance in about \(days / 30) months."))
             }
         }
 
@@ -233,21 +233,21 @@ public enum DriveHealthAssessor {
         if let integrity = input.integrity {
             let unreadable = integrity.count(.unreadable)
             if unreadable > 0 {
-                add(.unreadableFiles, .replaceSoon, "\(files(unreadable)) can't be read.")
+                add(.unreadableFiles, .replaceSoon, L10n.text("\(files(unreadable)) can't be read."))
             }
             let corrupted = integrity.count(.corrupted)
             if corrupted > 0 {
-                add(.corruptedFiles, .watch, "\(files(corrupted)) changed without being modified, which points to silent corruption.")
+                add(.corruptedFiles, .watch, L10n.text("\(files(corrupted)) changed without being modified, which points to silent corruption."))
             }
             let unstable = integrity.count(.unstable)
             if unstable > 0 {
-                add(.unstableReads, .watch, "\(files(unstable)) read back differently each time. Try another cable or port.")
+                add(.unstableReads, .watch, L10n.text("\(files(unstable)) read back differently each time. Try another cable or port."))
             }
         }
         if let lastTest, lastTest.foundProblem {
             add(.failedTest, .replaceSoon, lastTest.status == .dataMismatch
-                ? "The drive test read back wrong data. The drive is failing or has less capacity than it claims."
-                : "The drive test hit an I/O error.")
+                ? L10n.text("The drive test read back wrong data. The drive is failing or has less capacity than it claims.")
+                : L10n.text("The drive test hit an I/O error."))
         }
 
         guard !findings.isEmpty else {
@@ -275,6 +275,6 @@ public enum DriveHealthAssessor {
     }
 
     private static func files(_ count: Int) -> String {
-        "\(count) \(count == 1 ? "file" : "files")"
+        "\(count) \(count == 1 ? L10n.text("file") : L10n.text("files"))"
     }
 }

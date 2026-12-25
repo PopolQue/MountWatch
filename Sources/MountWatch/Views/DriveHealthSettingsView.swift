@@ -64,7 +64,7 @@ struct DriveHealthSettingsView<Header: View>: View {
 
             if store.health.monitor == nil {
                 Section {
-                    Label("The health database could not be opened, so no history is recorded.", systemImage: "exclamationmark.triangle.fill")
+                    Label(L10n.text("The health database could not be opened, so no history is recorded."), systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
                 }
             } else if store.health.assessments.isEmpty {
@@ -84,14 +84,14 @@ struct DriveHealthSettingsView<Header: View>: View {
 
             Section {
                 Picker(L10n.tr("health.files.interval", default: "Check files every"), selection: $store.settings.integrityCheckIntervalDays) {
-                    Text("7 days").tag(7)
-                    Text("30 days").tag(30)
-                    Text("90 days").tag(90)
+                    Text(L10n.text("7 days")).tag(7)
+                    Text(L10n.text("30 days")).tag(30)
+                    Text(L10n.text("90 days")).tag(90)
                 }
             } header: {
                 Text(L10n.tr("health.files.scheduled", default: "Scheduled File Checks"))
             } footer: {
-                Text("Turn this on for each drive above. MountWatch reads every file and compares it with a checksum stored on this Mac, so files that change silently are noticed. Scheduled checks run at low priority, only on mains power, and stop when you eject the drive.")
+                Text(L10n.text("Turn this on for each drive above. MountWatch reads every file and compares it with a checksum stored on this Mac, so files that change silently are noticed. Scheduled checks run at low priority, only on mains power, and stop when you eject the drive."))
             }
         }
         .formStyle(.grouped)
@@ -131,7 +131,7 @@ private struct DriveHealthSection: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if assessment.verdict.level == .unknown {
-                    Text("This drive's enclosure may hide S.M.A.R.T. data. Response times need about ten days of use; a file check or drive test gives an answer sooner.")
+                    Text(L10n.text("This drive's enclosure may hide S.M.A.R.T. data. Response times need about ten days of use; a file check or drive test gives an answer sooner."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -176,7 +176,7 @@ private struct DriveHealthSection: View {
                     ProgressView()
                         .controlSize(.small)
                 }
-                Text(job.detail.isEmpty ? "Starting" : job.detail)
+                Text(job.detail.isEmpty ? L10n.text("Starting") : job.detail)
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -209,21 +209,21 @@ private struct DriveHealthSection: View {
             }
             .controlSize(.small)
             .disabled(!isMounted)
-            .confirmationDialog("Fill the free space on \(assessment.name)?", isPresented: $isConfirmingFullTest) {
-                Button("Start Test") {
+            .confirmationDialog(L10n.text("Fill the free space on \(assessment.name)?"), isPresented: $isConfirmingFullTest) {
+                Button(L10n.text("Start Test")) {
                     health.testDrive(drive, isFullCapacity: true)
                 }
-                Button("Cancel", role: .cancel) {}
+                Button(L10n.text("Cancel"), role: .cancel) {}
             } message: {
-                Text("MountWatch fills the free space with temporary files, reads them back, and deletes them. This finds drives that claim more capacity than they have. Your files are not touched, but on a drive with fake capacity, writing can overwrite existing data, so back it up first. Large drives take hours, and the test adds wear to SSDs.")
+                Text(L10n.text("MountWatch fills the free space with temporary files, reads them back, and deletes them. This finds drives that claim more capacity than they have. Your files are not touched, but on a drive with fake capacity, writing can overwrite existing data, so back it up first. Large drives take hours, and the test adds wear to SSDs."))
             }
-            .confirmationDialog("Delete the stored checksums for \(assessment.name)?", isPresented: $isConfirmingChecksumDeletion) {
-                Button("Delete Checksums", role: .destructive) {
+            .confirmationDialog(L10n.text("Delete the stored checksums for \(assessment.name)?"), isPresented: $isConfirmingChecksumDeletion) {
+                Button(L10n.text("Delete Checksums"), role: .destructive) {
                     health.deleteChecksums(drive)
                 }
-                Button("Cancel", role: .cancel) {}
+                Button(L10n.text("Cancel"), role: .cancel) {}
             } message: {
-                Text("Files on the drive stay as they are. The next check starts from scratch and can't tell whether files changed before it.")
+                Text(L10n.text("Files on the drive stay as they are. The next check starts from scratch and can't tell whether files changed before it."))
             }
 
             if let message = health.jobMessages[drive.key] {
@@ -257,19 +257,19 @@ private struct DriveHealthSection: View {
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button("Show in Finder") {
+                    Button(L10n.text("Show in Finder")) {
                         NSWorkspace.shared.activateFileViewerSelecting([entry.file])
                     }
                     .controlSize(.small)
                 }
             }
             if flaggedFiles.count > Self.shownFileLimit {
-                Text("And \(flaggedFiles.count - Self.shownFileLimit) more. Run “mountwatch verify” in Terminal for the full list.")
+                Text(L10n.text("And \(flaggedFiles.count - Self.shownFileLimit) more. Run “mountwatch verify” in Terminal for the full list."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
             HStack {
-                Text("Changed these files yourself, or restored them from a backup?")
+                Text(L10n.text("Changed these files yourself, or restored them from a backup?"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -284,10 +284,10 @@ private struct DriveHealthSection: View {
 
     private static func explanation(_ kind: IntegrityIssueKind) -> String {
         switch kind {
-        case .corrupted: return "Contents changed, but nothing recorded a change. Restore it from a backup."
-        case .unclear: return "Contents changed under the same modification date. Some apps do this on purpose."
-        case .unreadable: return "The drive reported an error while reading it."
-        case .unstable: return "Reading it twice gave different results. Try another cable or port."
+        case .corrupted: return L10n.text("Contents changed, but nothing recorded a change. Restore it from a backup.")
+        case .unclear: return L10n.text("Contents changed under the same modification date. Some apps do this on purpose.")
+        case .unreadable: return L10n.text("The drive reported an error while reading it.")
+        case .unstable: return L10n.text("Reading it twice gave different results. Try another cable or port.")
         }
     }
 }
@@ -318,19 +318,19 @@ private struct DriveHistoryChart: View {
     var body: some View {
         DisclosureGroup(L10n.tr("health.history", default: "History"), isExpanded: $isExpanded) {
             if available.isEmpty {
-                Text("The chart appears after two days of readings.")
+                Text(L10n.text("The chart appears after two days of readings."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else {
                 HStack {
-                    Picker("Metric", selection: $metric) {
+                    Picker(L10n.text("Metric"), selection: $metric) {
                         ForEach(available, id: \.self) { Text(Self.name($0)).tag(DriveMetric?.some($0)) }
                     }
-                    Picker("Period", selection: $days) {
-                        Text("30 days").tag(30)
-                        Text("90 days").tag(90)
-                        Text("1 year").tag(365)
-                        Text("5 years").tag(1_830)
+                    Picker(L10n.text("Period"), selection: $days) {
+                        Text(L10n.text("30 days")).tag(30)
+                        Text(L10n.text("90 days")).tag(90)
+                        Text(L10n.text("1 year")).tag(365)
+                        Text(L10n.text("5 years")).tag(1_830)
                     }
                 }
                 .labelsHidden()
@@ -357,17 +357,17 @@ private struct DriveHistoryChart: View {
                 .foregroundStyle(.secondary)
             Chart {
                 ForEach(points) { point in
-                    AreaMark(x: .value("Day", point.id), yStart: .value("Lowest", point.low), yEnd: .value("Highest", point.high))
+                    AreaMark(x: .value(L10n.text("Day"), point.id), yStart: .value(L10n.text("Lowest"), point.low), yEnd: .value(L10n.text("Highest"), point.high))
                         .foregroundStyle(Color.accentColor.opacity(0.15))
-                    LineMark(x: .value("Day", point.id), y: .value("Average", point.value))
+                    LineMark(x: .value(L10n.text("Day"), point.id), y: .value(L10n.text("Average"), point.value))
                         .foregroundStyle(Color.accentColor)
                         .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
                 }
                 if let selected {
-                    RuleMark(x: .value("Day", selected.id))
+                    RuleMark(x: .value(L10n.text("Day"), selected.id))
                         .foregroundStyle(Color.secondary.opacity(0.5))
                         .lineStyle(StrokeStyle(lineWidth: 1))
-                    PointMark(x: .value("Day", selected.id), y: .value("Average", selected.value))
+                    PointMark(x: .value(L10n.text("Day"), selected.id), y: .value(L10n.text("Average"), selected.value))
                         .foregroundStyle(Color.accentColor)
                         .symbolSize(64)
                 }
@@ -390,7 +390,7 @@ private struct DriveHistoryChart: View {
         guard let point = selected ?? points.last else { return "" }
         let date = point.id.formatted(date: .abbreviated, time: .omitted)
         guard point.low != point.high else { return "\(date): \(format(point.value))" }
-        return "\(date): average \(format(point.value)), from \(format(point.low)) to \(format(point.high))"
+        return L10n.text("\(date): average \(format(point.value)), from \(format(point.low)) to \(format(point.high))")
     }
 
     private func load() {
@@ -420,13 +420,13 @@ private struct DriveHistoryChart: View {
 
     private static func name(_ metric: DriveMetric) -> String {
         switch metric {
-        case .temperature: return "Temperature"
-        case .wear: return "SSD endurance used"
-        case .usedBytes: return "Used space"
-        case .readLatencySmall: return "Response time: small reads"
-        case .readLatencyLarge: return "Response time: large reads"
-        case .writeLatencySmall: return "Response time: small writes"
-        case .writeLatencyLarge: return "Response time: large writes"
+        case .temperature: return L10n.text("Temperature")
+        case .wear: return L10n.text("SSD endurance used")
+        case .usedBytes: return L10n.text("Used space")
+        case .readLatencySmall: return L10n.text("Response time: small reads")
+        case .readLatencyLarge: return L10n.text("Response time: large reads")
+        case .writeLatencySmall: return L10n.text("Response time: small writes")
+        case .writeLatencyLarge: return L10n.text("Response time: large writes")
         default: return metric.rawValue
         }
     }
@@ -476,7 +476,7 @@ struct RemoteAlertsSection: View {
         } header: {
             Text(L10n.tr("remote.title", default: "Remote Alerts"))
         } footer: {
-            Text("Sent when a drive develops a problem, fails to mount, or disconnects. Alerts contain the drive's name, the problem, and this Mac's name, and go only to the address you enter. Anyone who knows an ntfy topic can read it, so choose a name that is hard to guess.")
+            Text(L10n.text("Sent when a drive develops a problem, fails to mount, or disconnects. Alerts contain the drive's name, the problem, and this Mac's name, and go only to the address you enter. Anyone who knows an ntfy topic can read it, so choose a name that is hard to guess."))
         }
         .onChange(of: store.settings.remoteAlertsEnabled, initial: true) { _, isEnabled in
             // Reading the keychain only when needed avoids a pointless permission prompt.

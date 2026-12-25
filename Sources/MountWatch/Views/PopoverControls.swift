@@ -89,7 +89,7 @@ enum PopoverDateFormatting {
     static func relative(_ date: Date, relativeTo now: Date = Date()) -> String {
         let delta = abs(now.timeIntervalSince(date))
         if delta < 5 {
-            return "Just now"
+            return L10n.text("Just now")
         }
         let formatter = RelativeDateTimeFormatter()
         formatter.unitsStyle = .abbreviated
@@ -107,11 +107,11 @@ struct EjectBlockerBannerView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack {
-                Label(isUnmountOnly ? "Unmount blocked" : "Eject blocked", systemImage: "exclamationmark.triangle.fill")
+                Label(isUnmountOnly ? L10n.text("Unmount blocked") : L10n.text("Eject blocked"), systemImage: "exclamationmark.triangle.fill")
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.orange)
                 Spacer()
-                Button("Retry") {
+                Button(L10n.text("Retry")) {
                     if isUnmountOnly {
                         store.unmount(volume)
                     } else {
@@ -120,7 +120,7 @@ struct EjectBlockerBannerView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.mini)
-                Button("Dismiss") {
+                Button(L10n.text("Dismiss")) {
                     store.dismissEjectBlockers(for: volume.bsdName)
                 }
                 .buttonStyle(.borderless)
@@ -147,7 +147,7 @@ struct EjectBlockerBannerView: View {
                             }
                         }
                         Spacer()
-                        Button("Reveal") {
+                        Button(L10n.text("Reveal")) {
                             store.revealBlockerApp(pid: blocker.pid)
                         }
                         .buttonStyle(.bordered)
@@ -204,14 +204,14 @@ struct SmartResultBannerView: View {
                         .font(.caption2)
                 }
                 .buttonStyle(.borderless)
-                .help("Refresh S.M.A.R.T. data")
+                .help(L10n.text("Refresh S.M.A.R.T. data"))
 
                 if let onDismiss {
-                    Button("Dismiss", action: onDismiss)
+                    Button(L10n.text("Dismiss"), action: onDismiss)
                         .buttonStyle(.borderless)
                         .font(.caption2)
                 } else {
-                    Button("Dismiss") {
+                    Button(L10n.text("Dismiss")) {
                         store.dismissSmart(forWholeDisk: wholeDiskBSDName)
                     }
                     .buttonStyle(.borderless)
@@ -225,12 +225,12 @@ struct SmartResultBannerView: View {
 
             case .notInstalled:
                 HStack(spacing: 6) {
-                    Text("No native IOKit S.M.A.R.T. interface on this enclosure. Install smartmontools to probe USB bridges:")
+                    Text(L10n.text("No native IOKit S.M.A.R.T. interface on this enclosure. Install smartmontools to probe USB bridges:"))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     let brewID = "brew-smart-\(wholeDiskBSDName)"
-                    Button(store.copiedFeedbackID == brewID ? "Copied" : "Copy brew cmd") {
+                    Button(store.copiedFeedbackID == brewID ? L10n.text("Copied") : L10n.text("Copy brew cmd")) {
                         store.copyToClipboard("brew install smartmontools", feedbackID: brewID)
                     }
                     .buttonStyle(.bordered)
@@ -282,36 +282,36 @@ struct SmartResultBannerView: View {
         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 4) {
             if let temp = report.temperatureCelsius {
                 metricCell(
-                    label: "Temperature",
+                    label: L10n.text("Temperature"),
                     value: "\(temp)°C",
                     color: temp >= store.smartTemperatureLimit(for: report) ? .orange : .primary
                 )
             }
             if let life = report.lifeRemainingPercent {
-                let spareNote = report.availableSparePercent.map { " · \($0)% spare" } ?? ""
+                let spareNote = report.availableSparePercent.map { L10n.text(" · \($0)% spare") } ?? ""
                 metricCell(
-                    label: "SSD Life Left",
+                    label: L10n.text("SSD Life Left"),
                     value: "\(life)%\(spareNote)",
                     color: life <= 10 ? .red : (life <= 20 ? .orange : .green)
                 )
             }
             if let written = report.dataUnitsWrittenBytes, written > 0 {
                 metricCell(
-                    label: "Data Written",
+                    label: L10n.text("Data Written"),
                     value: MountWatchFormatters.formatBytes(written),
                     color: .primary
                 )
             }
             if let hours = report.powerOnHours {
                 metricCell(
-                    label: "Power-On",
+                    label: L10n.text("Power-On"),
                     value: "\(hours)h" + (report.powerCycles.map { " · \($0)×" } ?? ""),
                     color: .primary
                 )
             }
             if let unsafe = report.unsafeShutdowns {
                 metricCell(
-                    label: "Unsafe Shutdowns",
+                    label: L10n.text("Unsafe Shutdowns"),
                     value: "\(unsafe)",
                     color: unsafe > 0 ? .secondary : .primary
                 )
@@ -319,14 +319,14 @@ struct SmartResultBannerView: View {
             let mediaErr = report.totalMediaOrSectorErrors
             if mediaErr > 0 || report.driveKind == .nvme || report.reallocatedSectors != nil {
                 metricCell(
-                    label: report.driveKind == .nvme ? "Media Errors" : "Sector Errors",
+                    label: report.driveKind == .nvme ? L10n.text("Media Errors") : L10n.text("Sector Errors"),
                     value: "\(mediaErr)",
                     color: mediaErr > 0 ? .red : .green
                 )
             }
             if let crc = report.crcErrorCount, crc > 0 {
                 metricCell(
-                    label: "UDMA CRC Errors",
+                    label: L10n.text("UDMA CRC Errors"),
                     value: "\(crc)",
                     color: crc >= 5 ? .orange : .secondary
                 )
@@ -352,7 +352,7 @@ struct SmartResultBannerView: View {
         }
 
         if !report.keyAttributes.isEmpty {
-            DisclosureGroup("Key Attributes (\(report.keyAttributes.count))", isExpanded: $showAllAttributes) {
+            DisclosureGroup(L10n.text("Key Attributes (\(report.keyAttributes.count))"), isExpanded: $showAllAttributes) {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(report.keyAttributes) { attr in
                         HStack(spacing: 6) {
@@ -410,9 +410,9 @@ struct RenameTarget: Identifiable, Equatable {
     var title: String {
         switch kind {
         case .hub:
-            return "Rename Hub"
+            return L10n.text("Rename Hub")
         case .drive:
-            return "Rename Drive"
+            return L10n.text("Rename Drive")
         }
     }
 }
@@ -445,7 +445,7 @@ struct InlineRenameBannerView: View {
                 Text(target.title)
                     .font(.caption.weight(.semibold))
                 Spacer()
-                Text("Original: \(target.originalName)")
+                Text(L10n.text("Original: \(target.originalName)"))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -475,7 +475,7 @@ struct InlineRenameBannerView: View {
                     .controlSize(.small)
                 }
 
-                Button("Cancel") {
+                Button(L10n.text("Cancel")) {
                     onCancel()
                 }
                 .buttonStyle(.borderless)
@@ -525,7 +525,7 @@ struct SafeToUnplugBannerView: View {
 
             Spacer(minLength: 4)
 
-            Button("Dismiss") {
+            Button(L10n.text("Dismiss")) {
                 onDismiss()
             }
             .buttonStyle(.borderless)
@@ -553,14 +553,14 @@ struct OpenFilesBannerView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack {
-                Label("Open Files (\(volume.bsdName))", systemImage: "doc.text.magnifyingglass")
+                Label(L10n.text("Open Files (\(volume.bsdName))"), systemImage: "doc.text.magnifyingglass")
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
                 if isLoading {
                     ProgressView().controlSize(.mini)
                 } else {
-                    Button("Refresh") {
+                    Button(L10n.text("Refresh")) {
                         store.inspectOpenFiles(for: volume)
                     }
                     .buttonStyle(.bordered)
@@ -573,7 +573,7 @@ struct OpenFilesBannerView: View {
                     .buttonStyle(.bordered)
                     .controlSize(.mini)
                 }
-                Button("Dismiss", action: onDismiss)
+                Button(L10n.text("Dismiss"), action: onDismiss)
                     .buttonStyle(.borderless)
                     .font(.caption2)
             }
@@ -583,7 +583,7 @@ struct OpenFilesBannerView: View {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.caption2)
                         .foregroundStyle(.green)
-                    Text("No open files detected — ready to eject.")
+                    Text(L10n.text("No open files detected — ready to eject."))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
@@ -602,7 +602,7 @@ struct OpenFilesBannerView: View {
                             }
                         }
                         Spacer()
-                        Button("Reveal") {
+                        Button(L10n.text("Reveal")) {
                             store.revealBlockerApp(pid: blocker.pid)
                         }
                         .buttonStyle(.bordered)
@@ -641,7 +641,7 @@ struct DriveReliabilityBannerView: View {
                 Button(L10n.tr("health.details", default: "Details…"), action: onShowDetails)
                     .buttonStyle(.borderless)
                     .font(.caption2)
-                Button("Dismiss", action: onDismiss)
+                Button(L10n.text("Dismiss"), action: onDismiss)
                     .buttonStyle(.borderless)
                     .font(.caption2)
             }
@@ -653,10 +653,10 @@ struct DriveReliabilityBannerView: View {
             }
 
             Text(
-                "\(ledger.dirtyMountCount) dirty \(ledger.dirtyMountCount == 1 ? "mount" : "mounts") · "
-                    + "\(ledger.unexpectedDisconnectCount) unexpected \(ledger.unexpectedDisconnectCount == 1 ? "disconnect" : "disconnects") · "
-                    + "\(ledger.totalCumulativeErrors) lifetime I/O \(ledger.totalCumulativeErrors == 1 ? "error" : "errors") · "
-                    + "\(ledger.cumulativeRetries) \(ledger.cumulativeRetries == 1 ? "retry" : "retries")"
+                L10n.text("\(ledger.dirtyMountCount) dirty \(ledger.dirtyMountCount == 1 ? L10n.text("mount") : L10n.text("mounts")) · ")
+                    + L10n.text("\(ledger.unexpectedDisconnectCount) unexpected \(ledger.unexpectedDisconnectCount == 1 ? L10n.text("disconnect") : L10n.text("disconnects")) · ")
+                    + L10n.text("\(ledger.totalCumulativeErrors) lifetime I/O \(ledger.totalCumulativeErrors == 1 ? L10n.text("error") : L10n.text("errors")) · ")
+                    + "\(ledger.cumulativeRetries) \(ledger.cumulativeRetries == 1 ? L10n.text("retry") : L10n.text("retries"))"
             )
             .font(.caption2.monospacedDigit())
             .foregroundStyle(.secondary)
@@ -677,7 +677,7 @@ struct DriveReliabilityBannerView: View {
                     }
                     .frame(height: 14, alignment: .bottom)
 
-                    Text("Repairs: \(progression)")
+                    Text(L10n.text("Repairs: \(progression)"))
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -688,15 +688,15 @@ struct DriveReliabilityBannerView: View {
             if case let .lengthening(ratio, baselineSeconds, latestSeconds, throughputDropped, basis) = ledger.repairTrend {
                 let message: String = switch basis {
                 case let .bytesScanned(baseBps, latestBps):
-                    "Repairs \(String(format: "%.1f", ratio))× slower per GB "
+                    L10n.text("Repairs \(L10n.decimal(ratio))× slower per GB ")
                         + "(\(MountWatchFormatters.formatSpeed(baseBps)) → \(MountWatchFormatters.formatSpeed(latestBps)))"
                 case .usedCapacity:
-                    "Repairs \(String(format: "%.1f", ratio))× slower per GB used "
+                    L10n.text("Repairs \(L10n.decimal(ratio))× slower per GB used ")
                         + "(\(MountWatchFormatters.formatElapsed(baselineSeconds)) → \(MountWatchFormatters.formatElapsed(latestSeconds)))"
                 case .rawDuration:
-                    "Repairs taking \(String(format: "%.1f", ratio))× longer "
+                    L10n.text("Repairs taking \(L10n.decimal(ratio))× longer ")
                         + "(\(MountWatchFormatters.formatElapsed(baselineSeconds)) → \(MountWatchFormatters.formatElapsed(latestSeconds)))"
-                        + (throughputDropped ? " · throughput dropped" : "")
+                        + (throughputDropped ? L10n.text(" · throughput dropped") : "")
                 }
                 Text(message)
                     .font(.caption2.weight(.medium))
@@ -706,18 +706,18 @@ struct DriveReliabilityBannerView: View {
 
             HStack(spacing: 8) {
                 if let peak = ledger.peakLinkSpeedLabel, !peak.isEmpty {
-                    Text("Peak link: \(peak)")
+                    Text(L10n.text("Peak link: \(peak)"))
                 }
                 if let smartPassed = ledger.lastSmartPassed {
                     let temp = ledger.lastSmartTemperatureC.map { " \($0)°C" } ?? ""
-                    let peak = ledger.peakSmartTemperatureC.map { " (peak \($0)°C)" } ?? ""
-                    let life = ledger.lastSmartWearPercent.map { " · \(max(0, 100 - $0))% life" } ?? ""
-                    let written = ledger.lastSmartTotalWrittenBytes.map { " · \(MountWatchFormatters.formatBytes($0)) written" } ?? ""
-                    Text("· SMART \(smartPassed ? "OK" : "FAIL")\(temp)\(peak)\(life)\(written)")
+                    let peak = ledger.peakSmartTemperatureC.map { L10n.text(" (peak \($0)°C)") } ?? ""
+                    let life = ledger.lastSmartWearPercent.map { L10n.text(" · \(max(0, 100 - $0))% life") } ?? ""
+                    let written = ledger.lastSmartTotalWrittenBytes.map { L10n.text(" · \(MountWatchFormatters.formatBytes($0)) written") } ?? ""
+                    Text("· SMART \(smartPassed ? "OK" : L10n.text("FAIL"))\(temp)\(peak)\(life)\(written)")
                         .foregroundStyle(smartPassed ? Color.green : Color.red)
                 }
                 Spacer()
-                Text("Last seen \(PopoverDateFormatting.relative(ledger.lastSeenAt))")
+                Text(L10n.text("Last seen \(PopoverDateFormatting.relative(ledger.lastSeenAt))"))
                     .foregroundStyle(.tertiary)
             }
             .font(.caption2.monospacedDigit())
@@ -743,7 +743,7 @@ struct DriveReliabilityBannerView: View {
                         .frame(height: 13, alignment: .bottom)
 
                         let tempSeries = temps.map { "\($0)°C" }.joined(separator: " → ")
-                        Text("Temps: \(tempSeries)")
+                        Text(L10n.text("Temps: \(tempSeries)"))
                             .font(.caption2.monospacedDigit())
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -791,7 +791,7 @@ struct UpdateAvailableBannerView: View {
                 Link(L10n.tr("update.open_release", default: "Release Notes"), destination: releaseURL)
                     .buttonStyle(.bordered)
                     .controlSize(.mini)
-                Button(copiedFeedback ? "Copied" : L10n.tr("update.copy_brew", default: "Copy brew upgrade"), action: onCopyBrew)
+                Button(copiedFeedback ? L10n.text("Copied") : L10n.tr("update.copy_brew", default: "Copy brew upgrade"), action: onCopyBrew)
                     .buttonStyle(.bordered)
                     .controlSize(.mini)
             }
@@ -834,7 +834,7 @@ struct OnboardingWelcomeCardView: View {
                         Text(L10n.tr("onboarding.notifications", default: "Enable macOS Alerts"))
                             .font(.caption2)
                         Spacer()
-                        Button("Allow") {
+                        Button(L10n.text("Allow")) {
                             store.requestNotificationPermission()
                         }
                         .buttonStyle(.borderedProminent)

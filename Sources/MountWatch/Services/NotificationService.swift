@@ -196,8 +196,8 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         case .started(let session):
             guard preferences.onCheckStarted else { return }
             identifier = "mountwatch-check-\(session.partitionBSDName)"
-            content.title = "Checking \(session.displayVolumeName)"
-            content.body = "macOS is running \(session.process.executableName) (\(session.filesystemLabel)) on /dev/\(session.partitionBSDName). Do not unplug the drive."
+            content.title = L10n.text("Checking \(session.displayVolumeName)")
+            content.body = L10n.text("macOS is running \(session.process.executableName) (\(session.filesystemLabel)) on /dev/\(session.partitionBSDName). Do not unplug the drive.")
             content.categoryIdentifier = Self.checkIssueCategoryID
             content.userInfo = [
                 "partitionBSDName": session.partitionBSDName,
@@ -207,7 +207,7 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         case .healthDegraded(let session, _):
             guard preferences.onHealthWarning else { return }
             identifier = "mountwatch-check-\(session.partitionBSDName)"
-            content.title = "Drive Attention: \(session.displayVolumeName)"
+            content.title = L10n.text("Drive Attention: \(session.displayVolumeName)")
             content.body = "\(session.health.headline) — \(session.health.detail)"
             content.categoryIdentifier = Self.checkIssueCategoryID
             content.userInfo = [
@@ -224,16 +224,16 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
             case .mounted(let url):
                 guard preferences.onMountedCleanly else { return }
                 identifier = "mountwatch-check-\(record.bsdName)"
-                content.title = "\(record.volumeName) Mounted"
-                content.body = "\(record.filesystem) check finished in \(duration) (\(readStr) scanned). Safe to use."
+                content.title = L10n.text("\(record.volumeName) Mounted")
+                content.body = L10n.text("\(record.filesystem) check finished in \(duration) (\(readStr) scanned). Safe to use.")
                 content.categoryIdentifier = Self.mountedCategoryID
                 content.userInfo = ["volumePath": url.path]
 
             case .interrupted:
                 guard preferences.onHealthWarning else { return }
                 identifier = "mountwatch-check-\(record.bsdName)"
-                content.title = "\(record.volumeName) Disconnected"
-                content.body = "The drive was disconnected before \(record.filesystem) check completed."
+                content.title = L10n.text("\(record.volumeName) Disconnected")
+                content.body = L10n.text("The drive was disconnected before \(record.filesystem) check completed.")
                 content.categoryIdentifier = Self.checkIssueCategoryID
                 content.userInfo = [
                     "partitionBSDName": record.bsdName,
@@ -243,8 +243,8 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
             case .failedToMount:
                 guard preferences.onFailedToMount else { return }
                 identifier = "mountwatch-check-\(record.bsdName)"
-                content.title = "\(record.volumeName) Did Not Mount"
-                content.body = "Check finished after \(duration), but the volume has not mounted. Open MountWatch for safe read-only recovery options."
+                content.title = L10n.text("\(record.volumeName) Did Not Mount")
+                content.body = L10n.text("Check finished after \(duration), but the volume has not mounted. Open MountWatch for safe read-only recovery options.")
                 content.categoryIdentifier = Self.checkIssueCategoryID
                 content.userInfo = [
                     "partitionBSDName": record.bsdName,
@@ -254,8 +254,8 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
             case .unexpectedDisconnect:
                 guard preferences.onUnexpectedDisconnect else { return }
                 identifier = "mountwatch-disconnect-\(record.bsdName)"
-                content.title = "\(record.volumeName) Disconnected Unexpectedly"
-                content.body = "Reconnecting this \(record.filesystem) drive will likely trigger a background fsck check."
+                content.title = L10n.text("\(record.volumeName) Disconnected Unexpectedly")
+                content.body = L10n.text("Reconnecting this \(record.filesystem) drive will likely trigger a background fsck check.")
                 content.categoryIdentifier = Self.checkIssueCategoryID
                 content.userInfo = [
                     "partitionBSDName": record.bsdName,
@@ -266,8 +266,8 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         case .mountedDriveErrorsDetected(let event):
             guard preferences.onHealthWarning else { return }
             identifier = "mountwatch-ioerr-\(event.wholeDiskBSDName)"
-            content.title = "Hardware I/O Errors: \(event.displayName)"
-            content.body = "\(event.readErrors) read / \(event.writeErrors) write errors on /dev/\(event.wholeDiskBSDName). Back up data and check cable or enclosure."
+            content.title = L10n.text("Hardware I/O Errors: \(event.displayName)")
+            content.body = L10n.text("\(event.readErrors) read / \(event.writeErrors) write errors on /dev/\(event.wholeDiskBSDName). Back up data and check cable or enclosure.")
             content.categoryIdentifier = Self.checkIssueCategoryID
             content.userInfo = [
                 "partitionBSDName": event.wholeDiskBSDName,
@@ -294,9 +294,9 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         guard !failedNames.isEmpty, preferences.enabled, preferences.onHealthWarning, let center else { return }
 
         let content = UNMutableNotificationContent()
-        content.title = "Sleep-Guard Could Not Unmount"
+        content.title = L10n.text("Sleep-Guard Could Not Unmount")
         let list = failedNames.joined(separator: ", ")
-        content.body = "Busy before sleep: \(list). Close open files or eject manually before unplugging."
+        content.body = L10n.text("Busy before sleep: \(list). Close open files or eject manually before unplugging.")
         content.sound = preferences.playSound ? .default : nil
         content.categoryIdentifier = Self.sleepGuardCategoryID
         content.userInfo = ["settingsPane": "sleepGuard"]
@@ -384,8 +384,8 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         guard granted else { return (status, false) }
 
         let content = UNMutableNotificationContent()
-        content.title = "MountWatch Notifications Active"
-        content.body = "This is how MountWatch alerts you when a background filesystem check starts or finishes."
+        content.title = L10n.text("MountWatch Notifications Active")
+        content.body = L10n.text("This is how MountWatch alerts you when a background filesystem check starts or finishes.")
         content.sound = playSound ? .default : nil
 
         let request = UNNotificationRequest(

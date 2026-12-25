@@ -26,7 +26,7 @@ public enum RemoteAlertService: String, Codable, Sendable, CaseIterable, Identif
 
     public var label: String {
         switch self {
-        case .json: return "Webhook (JSON)"
+        case .json: return L10n.text("Webhook (JSON)")
         case .ntfy: return "ntfy"
         case .slack: return "Slack"
         case .discord: return "Discord"
@@ -41,8 +41,8 @@ public enum RemoteAlertError: Error, Equatable, LocalizedError {
 
     public var errorDescription: String? {
         switch self {
-        case .invalidURL: return "Enter an https:// address. Plain http:// works only on your local network."
-        case .rejected(let status): return "The server answered with error \(status)."
+        case .invalidURL: return L10n.text("Enter an https:// address. Plain http:// works only on your local network.")
+        case .rejected(let status): return L10n.text("The server answered with error \(status).")
         case .unreachable(let reason): return reason
         }
     }

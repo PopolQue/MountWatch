@@ -104,3 +104,5 @@
 "remote.address" = "Address";
 "remote.save" = "Save";
 "remote.test" = "Send Test Alert";
+
+"app.language" = "en";

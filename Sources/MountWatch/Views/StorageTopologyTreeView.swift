@@ -154,7 +154,7 @@ struct StorageTopologyTreeView: View {
                             .padding(.top, 4)
                     } else if let optFinding = report.findings.first(where: \.isOptimization) {
                         HStack(alignment: .top, spacing: 5) {
-                            Text("Optimize")
+                            Text(L10n.text("Optimize"))
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(Color.cyan)
                             Text(optFinding.detail)
@@ -232,7 +232,7 @@ struct StorageTopologyTreeView: View {
                         Spacer(minLength: 4)
 
                         if report.hasOptimizationHint {
-                            Text("Optimize")
+                            Text(L10n.text("Optimize"))
                                 .font(.caption2.weight(.medium))
                                 .foregroundStyle(Color.cyan)
                                 .padding(.horizontal, 5)
@@ -256,7 +256,7 @@ struct StorageTopologyTreeView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(TactileButtonStyle())
-                .help(hubAlias != nil ? "OEM hardware: \(report.displayName)" : report.displayName)
+                .help(hubAlias != nil ? L10n.text("OEM hardware: \(report.displayName)") : report.displayName)
 
                 if mountedOnHub.count >= 2 {
                     Button {
@@ -272,19 +272,19 @@ struct StorageTopologyTreeView: View {
                     .buttonStyle(.bordered)
                     .controlSize(.mini)
                     .disabled(isEjectingHub || store.isEjectingAll)
-                    .help("Safely eject all \(mountedOnHub.count) drives on \(resolvedHubName)")
-                    .accessibilityLabel("Eject all drives on \(resolvedHubName)")
+                    .help(L10n.text("Safely eject all \(mountedOnHub.count) drives on \(resolvedHubName)"))
+                    .accessibilityLabel(L10n.text("Eject all drives on \(resolvedHubName)"))
                 }
             }
             .contextMenu {
                 if !mountedOnHub.isEmpty {
-                    Button("Eject All on Hub (\(mountedOnHub.count))") {
+                    Button(L10n.text("Eject All on Hub (\(mountedOnHub.count))")) {
                         store.ejectHub(report)
                     }
                     .disabled(isEjectingHub || store.isEjectingAll)
                     Divider()
                 }
-                Button("Rename Hub…") {
+                Button(L10n.text("Rename Hub…")) {
                     onRequestRename(
                         RenameTarget(
                             id: "hub-\(report.effectiveHardwareKey)",
@@ -295,12 +295,12 @@ struct StorageTopologyTreeView: View {
                     )
                 }
                 if hubAlias != nil {
-                    Button("Reset Name") {
+                    Button(L10n.text("Reset Name")) {
                         store.removeCustomHubName(forHardwareKey: report.effectiveHardwareKey)
                     }
                 }
                 Divider()
-                Button("Copy Hub Report") {
+                Button(L10n.text("Copy Hub Report")) {
                     store.copyHubReport(report)
                 }
             }
@@ -319,7 +319,7 @@ struct StorageTopologyTreeView: View {
                     var summaryParts: [String] = []
                     let _ = {
                         if let speedLabel { summaryParts.append(speedLabel) }
-                        if let occupied, let total { summaryParts.append("\(occupied)/\(total) ports") }
+                        if let occupied, let total { summaryParts.append(L10n.text("\(occupied)/\(total) ports")) }
                     }()
                     let suffix = summaryParts.isEmpty ? "" : " (\(summaryParts.joined(separator: " · ")))"
 
@@ -337,7 +337,7 @@ struct StorageTopologyTreeView: View {
                     Spacer(minLength: 4)
 
                     if isBottleneck {
-                        Text("Bottleneck")
+                        Text(L10n.text("Bottleneck"))
                             .font(.caption2.weight(.medium))
                             .foregroundStyle(.orange)
                             .padding(.horizontal, 5)
@@ -400,7 +400,7 @@ struct StorageTopologyTreeView: View {
             .lineLimit(1)
 
         case .openPorts(let openCount, let speedLabel, let isSuperSpeed):
-            let portWord = openCount == 1 ? "open port" : "open ports"
+            let portWord = openCount == 1 ? L10n.text("open port") : L10n.text("open ports")
             let speedSuffix = speedLabel.map { " (\($0))" } ?? ""
             Text("\(openCount) \(portWord)\(speedSuffix)")
                 .font(.caption2)
@@ -439,7 +439,7 @@ struct StorageTopologyTreeView: View {
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
 
-                let titleHelpText = (driveAlias != nil ? singleVolume.map { "Volume: \($0.displayName) (/dev/\($0.bsdName))" } : nil) ?? resolvedName
+                let titleHelpText = (driveAlias != nil ? singleVolume.map { L10n.text("Volume: \($0.displayName) (/dev/\($0.bsdName))") } : nil) ?? resolvedName
                 Text(resolvedName)
                     .font(.caption.weight(.semibold))
                     .lineLimit(1)
@@ -487,7 +487,7 @@ struct StorageTopologyTreeView: View {
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1)
                         .background(Capsule().fill(.orange.opacity(0.14)))
-                        .help("Usually connects at \(downgradedPeak) (currently \(speedLabel ?? "slower")) — check cable or port")
+                        .help(L10n.text("Usually connects at \(downgradedPeak) (currently \(speedLabel ?? L10n.text("slower"))) — check cable or port"))
                 } else if isDegradedUSB2, let speedLabel {
                     Text(speedLabel)
                         .font(.caption2.weight(.medium))
@@ -496,7 +496,7 @@ struct StorageTopologyTreeView: View {
                         .padding(.vertical, 1)
                         .background(Capsule().fill(.orange.opacity(0.14)))
                 } else if let vol = singleVolume, vol.isMounted, vol.isNonJournaled, store.settings.showNonJournaledReminder {
-                    Text("eject safely")
+                    Text(L10n.text("eject safely"))
                         .font(.caption2)
                         .foregroundStyle(.orange)
                 }
@@ -509,7 +509,7 @@ struct StorageTopologyTreeView: View {
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1)
                         .background(Capsule().fill(bgColor.opacity(0.13)))
-                        .help(bgContext.kind == .encryptedLocked ? "Encrypted APFS volume — unlock in Finder or Disk Utility" : bgContext.badgeLabel)
+                        .help(bgContext.kind == .encryptedLocked ? L10n.text("Encrypted APFS volume — unlock in Finder or Disk Utility") : bgContext.badgeLabel)
                 }
 
                 if let vol = singleVolume {
@@ -532,7 +532,7 @@ struct StorageTopologyTreeView: View {
                             .background(Capsule().fill(tempColor.opacity(0.13)))
                     }
                     .buttonStyle(.plain)
-                    .help(smartCached.summary)
+                    .help(smartCached.localizedSummary)
                 }
             }
 
@@ -561,7 +561,7 @@ struct StorageTopologyTreeView: View {
                             Text("· \(MountWatchFormatters.formatBytes(size))")
                         }
                         if let stats {
-                            Text("· \(stats.totalErrors) \(stats.totalErrors == 1 ? "error" : "errors")")
+                            Text("· \(stats.totalErrors) \(stats.totalErrors == 1 ? L10n.text("error") : L10n.text("errors"))")
                                 .foregroundStyle(stats.totalErrors > 0 ? .red : .green)
                         }
                     }
@@ -654,45 +654,45 @@ struct StorageTopologyTreeView: View {
                 let alias = store.customAlias(for: vol)
                 let blockingFsck = store.activeFsckBlocking(vol)
                 if vol.isMounted {
-                    Button("Unmount (Keep Connected)") {
+                    Button(L10n.text("Unmount (Keep Connected)")) {
                         store.unmount(vol)
                     }
-                    Button("Eject Safely") {
+                    Button(L10n.text("Eject Safely")) {
                         store.eject(vol)
                     }
-                    Button("Inspect Open Files…") {
+                    Button(L10n.text("Inspect Open Files…")) {
                         store.inspectOpenFiles(for: vol)
                     }
                     Divider()
                 } else if vol.isExternalUnmountedPartition {
                     if vol.isLocked {
-                        Button("Unlock…") {
+                        Button(L10n.text("Unlock…")) {
                             onRequestUnlock(vol)
                         }
                         .disabled(blockingFsck != nil)
-                        Button("Open Disk Utility") {
+                        Button(L10n.text("Open Disk Utility")) {
                             store.openDiskUtility()
                         }
                     } else {
-                        Button("Mount") {
+                        Button(L10n.text("Mount")) {
                             store.mount(vol)
                         }
                         .disabled(blockingFsck != nil)
-                        Button("Mount Read-Only…") {
+                        Button(L10n.text("Mount Read-Only…")) {
                             onRequestReadOnlyMount(vol)
                         }
                         .disabled(blockingFsck != nil)
                     }
                     Divider()
                 }
-                Button("Drive Health History") {
+                Button(L10n.text("Drive Health History")) {
                     toggleLedgerDrawer(forVolumeKey: volKey)
                 }
-                Button(store.isSleepGuardEnabled(forVolumeKey: volKey) ? "✓ Unmount on Sleep" : "Unmount on Sleep") {
+                Button(store.isSleepGuardEnabled(forVolumeKey: volKey) ? L10n.text("✓ Unmount on Sleep") : L10n.text("Unmount on Sleep")) {
                     store.toggleSleepGuard(forVolumeKey: volKey)
                 }
                 Divider()
-                Button("Rename Drive…") {
+                Button(L10n.text("Rename Drive…")) {
                     onRequestRename(
                         RenameTarget(
                             id: "drive-\(volKey)",
@@ -703,7 +703,7 @@ struct StorageTopologyTreeView: View {
                     )
                 }
                 if alias != nil {
-                    Button("Reset Name") {
+                    Button(L10n.text("Reset Name")) {
                         store.removeCustomDriveName(forVolumeKey: volKey)
                     }
                 }
@@ -711,7 +711,7 @@ struct StorageTopologyTreeView: View {
             if singleVolume != nil {
                 Divider()
             }
-            Button("Check S.M.A.R.T.") {
+            Button(L10n.text("Check S.M.A.R.T.")) {
                 store.inspectSmart(forWholeDisk: wholeDiskBSDName)
             }
         }
@@ -739,34 +739,34 @@ struct StorageTopologyTreeView: View {
 
         HStack(spacing: 6) {
             HStack(spacing: 4) {
-                Text((volume.filesystemKind ?? "disk").uppercased())
+                Text((volume.filesystemKind ?? L10n.text("disk")).uppercased())
                 if let size = mediaSizeBytes, size > 0 {
                     Text("· \(MountWatchFormatters.formatBytes(size))")
                 }
                 if !volume.isMounted {
                     if activeSession != nil {
-                        Text("· checking")
+                        Text(L10n.text("· checking"))
                             .foregroundStyle(Color.accentColor)
                     } else if volume.isLocked {
-                        Text("· locked")
+                        Text(L10n.text("· locked"))
                             .foregroundStyle(.orange)
                     } else {
-                        Text("· unmounted")
+                        Text(L10n.text("· unmounted"))
                             .foregroundStyle(.orange)
                     }
                 } else {
                     if let freeBytes = volume.volumeFreeBytes {
-                        Text("· \(MountWatchFormatters.formatBytes(freeBytes)) free")
+                        Text(L10n.text("· \(MountWatchFormatters.formatBytes(freeBytes)) free"))
                             .foregroundStyle(volume.isLowFreeSpace ? .orange : .secondary)
-                            .help(volume.isLowFreeSpace ? "Low free space (< 5% remaining)" : "Available space")
+                            .help(volume.isLowFreeSpace ? L10n.text("Low free space (< 5% remaining)") : L10n.text("Available space"))
                     }
                     if let stats {
-                        Text("· \(stats.totalErrors) \(stats.totalErrors == 1 ? "error" : "errors")")
+                        Text("· \(stats.totalErrors) \(stats.totalErrors == 1 ? L10n.text("error") : L10n.text("errors"))")
                             .foregroundStyle(stats.totalErrors > 0 ? .red : .green)
                     }
                 }
                 if let portNumber, (isSuperSpeedSlot && isDegradedUSB2) || (isSuperSpeedSlot && volume.filesystemKind != nil && store.hubReport(forWholeDisk: wholeDiskBSDName)?.hasOptimizationHint == true) || (isDegradedUSB2 && store.hubReport(forWholeDisk: wholeDiskBSDName)?.hasOptimizationHint == true) {
-                    Text(isSuperSpeedSlot ? "· P\(portNumber) (5G slot)" : "· P\(portNumber) (2.0 slot)")
+                    Text(isSuperSpeedSlot ? L10n.text("· P\(portNumber) (5G slot)") : L10n.text("· P\(portNumber) (2.0 slot)"))
                         .foregroundStyle(isSuperSpeedSlot ? Color.cyan : Color.orange)
                 }
             }
@@ -803,7 +803,7 @@ struct StorageTopologyTreeView: View {
                         .buttonStyle(.bordered)
                         .controlSize(.mini)
                         .disabled(isLoadingSmart)
-                        .help("Inspect S.M.A.R.T. health")
+                        .help(L10n.text("Inspect S.M.A.R.T. health"))
                     }
 
                     Button {
@@ -818,8 +818,8 @@ struct StorageTopologyTreeView: View {
                     .buttonStyle(.bordered)
                     .controlSize(.mini)
                     .disabled(isEjecting)
-                    .help("Safely eject \(volume.displayName)")
-                    .accessibilityLabel("Eject \(volume.displayName)")
+                    .help(L10n.text("Safely eject \(volume.displayName)"))
+                    .accessibilityLabel(L10n.text("Eject \(volume.displayName)"))
                 }
             } else {
                 HStack(spacing: 4) {
@@ -831,15 +831,15 @@ struct StorageTopologyTreeView: View {
                                 if store.unlockingVolumeIDs.contains(volume.bsdName) {
                                     ProgressView().controlSize(.mini)
                                 } else {
-                                    Text("Unlock…")
+                                    Text(L10n.text("Unlock…"))
                                 }
                             }
                             .buttonStyle(.borderedProminent)
                             .controlSize(.mini)
                             .disabled(isAnyMounting || blockingFsck != nil)
-                            .help(blockingFsck != nil ? "Wait for active fsck to finish before unlocking" : "Unlock \(volume.displayName)")
+                            .help(blockingFsck != nil ? L10n.text("Wait for active fsck to finish before unlocking") : L10n.text("Unlock \(volume.displayName)"))
 
-                            Button("Disk Utility") {
+                            Button(L10n.text("Disk Utility")) {
                                 store.openDiskUtility()
                             }
                             .buttonStyle(.bordered)
@@ -851,14 +851,14 @@ struct StorageTopologyTreeView: View {
                                 if isMountingRW {
                                     ProgressView().controlSize(.mini)
                                 } else {
-                                    Text("Mount")
+                                    Text(L10n.text("Mount"))
                                 }
                             }
                             .buttonStyle(.borderedProminent)
                             .controlSize(.mini)
                             .disabled(isAnyMounting || blockingFsck != nil)
-                            .help(blockingFsck != nil ? "Wait for active fsck to finish before mounting" : "Mount \(volume.displayName)")
-                            .accessibilityLabel("Mount \(volume.displayName)")
+                            .help(blockingFsck != nil ? L10n.text("Wait for active fsck to finish before mounting") : L10n.text("Mount \(volume.displayName)"))
+                            .accessibilityLabel(L10n.text("Mount \(volume.displayName)"))
 
                             Button {
                                 onRequestReadOnlyMount(volume)
@@ -872,8 +872,8 @@ struct StorageTopologyTreeView: View {
                             .buttonStyle(.bordered)
                             .controlSize(.mini)
                             .disabled(isAnyMounting || blockingFsck != nil)
-                            .help(blockingFsck != nil ? "Wait for active fsck to finish before mounting" : "Mount \(volume.displayName) read-only")
-                            .accessibilityLabel("Mount \(volume.displayName) read-only")
+                            .help(blockingFsck != nil ? L10n.text("Wait for active fsck to finish before mounting") : L10n.text("Mount \(volume.displayName) read-only"))
+                            .accessibilityLabel(L10n.text("Mount \(volume.displayName) read-only"))
                         }
                     }
 
@@ -923,26 +923,26 @@ struct StorageTopologyTreeView: View {
                 Text(resolvedVolName)
                     .font(.caption2.weight(.medium))
                     .lineLimit(1)
-                    .help(volAlias != nil ? "Volume: \(volume.displayName) (/dev/\(volume.bsdName))" : resolvedVolName)
-                Text("· \((volume.filesystemKind ?? "disk").uppercased())")
+                    .help(volAlias != nil ? L10n.text("Volume: \(volume.displayName) (/dev/\(volume.bsdName))") : resolvedVolName)
+                Text("· \((volume.filesystemKind ?? L10n.text("disk")).uppercased())")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                 if !volume.isMounted {
                     if activeSession != nil {
-                        Text("· fsck")
+                        Text(L10n.text("· fsck"))
                             .font(.caption2)
                             .foregroundStyle(Color.accentColor)
                     } else if volume.isLocked {
-                        Text("· locked")
+                        Text(L10n.text("· locked"))
                             .font(.caption2)
                             .foregroundStyle(.orange)
                     } else {
-                        Text("· unmounted")
+                        Text(L10n.text("· unmounted"))
                             .font(.caption2)
                             .foregroundStyle(.orange)
                     }
                 } else if let freeBytes = volume.volumeFreeBytes {
-                    Text("· \(MountWatchFormatters.formatBytes(freeBytes)) free")
+                    Text(L10n.text("· \(MountWatchFormatters.formatBytes(freeBytes)) free"))
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(volume.isLowFreeSpace ? .orange : .secondary)
                 }
@@ -982,8 +982,8 @@ struct StorageTopologyTreeView: View {
                         .buttonStyle(.bordered)
                         .controlSize(.mini)
                         .disabled(isEjecting)
-                        .help("Safely eject \(volume.displayName)")
-                        .accessibilityLabel("Eject \(volume.displayName)")
+                        .help(L10n.text("Safely eject \(volume.displayName)"))
+                        .accessibilityLabel(L10n.text("Eject \(volume.displayName)"))
                     }
                 } else if volume.isExternalUnmountedPartition {
                     let showLog = expandedLogDisks.contains(volume.bsdName)
@@ -995,7 +995,7 @@ struct StorageTopologyTreeView: View {
                                 if store.unlockingVolumeIDs.contains(volume.bsdName) {
                                     ProgressView().controlSize(.mini)
                                 } else {
-                                    Text("Unlock…")
+                                    Text(L10n.text("Unlock…"))
                                 }
                             }
                             .buttonStyle(.borderedProminent)
@@ -1008,14 +1008,14 @@ struct StorageTopologyTreeView: View {
                                 if isMountingRW {
                                     ProgressView().controlSize(.mini)
                                 } else {
-                                    Text("Mount")
+                                    Text(L10n.text("Mount"))
                                 }
                             }
                             .buttonStyle(.borderedProminent)
                             .controlSize(.mini)
                             .disabled(isAnyMounting || blockingFsck != nil)
-                            .help(blockingFsck != nil ? "Wait for active fsck to finish before mounting" : "Mount \(volume.displayName)")
-                            .accessibilityLabel("Mount \(volume.displayName)")
+                            .help(blockingFsck != nil ? L10n.text("Wait for active fsck to finish before mounting") : L10n.text("Mount \(volume.displayName)"))
+                            .accessibilityLabel(L10n.text("Mount \(volume.displayName)"))
 
                             Button {
                                 onRequestReadOnlyMount(volume)
@@ -1029,8 +1029,8 @@ struct StorageTopologyTreeView: View {
                             .buttonStyle(.bordered)
                             .controlSize(.mini)
                             .disabled(isAnyMounting || blockingFsck != nil)
-                            .help(blockingFsck != nil ? "Wait for active fsck to finish before mounting" : "Mount \(volume.displayName) read-only")
-                            .accessibilityLabel("Mount \(volume.displayName) read-only")
+                            .help(blockingFsck != nil ? L10n.text("Wait for active fsck to finish before mounting") : L10n.text("Mount \(volume.displayName) read-only"))
+                            .accessibilityLabel(L10n.text("Mount \(volume.displayName) read-only"))
                         }
 
                         Button(showLog ? L10n.tr("action.hide_log", default: "Hide Log") : L10n.tr("action.log", default: "Log")) {
@@ -1105,45 +1105,45 @@ struct StorageTopologyTreeView: View {
         }
         .contextMenu {
             if volume.isMounted {
-                Button("Unmount (Keep Connected)") {
+                Button(L10n.text("Unmount (Keep Connected)")) {
                     store.unmount(volume)
                 }
-                Button("Eject Safely") {
+                Button(L10n.text("Eject Safely")) {
                     store.eject(volume)
                 }
-                Button("Inspect Open Files…") {
+                Button(L10n.text("Inspect Open Files…")) {
                     store.inspectOpenFiles(for: volume)
                 }
                 Divider()
             } else if volume.isExternalUnmountedPartition {
                 if volume.isLocked {
-                    Button("Unlock…") {
+                    Button(L10n.text("Unlock…")) {
                         onRequestUnlock(volume)
                     }
                     .disabled(blockingFsck != nil)
-                    Button("Open Disk Utility") {
+                    Button(L10n.text("Open Disk Utility")) {
                         store.openDiskUtility()
                     }
                 } else {
-                    Button("Mount") {
+                    Button(L10n.text("Mount")) {
                         store.mount(volume)
                     }
                     .disabled(blockingFsck != nil)
-                    Button("Mount Read-Only…") {
+                    Button(L10n.text("Mount Read-Only…")) {
                         onRequestReadOnlyMount(volume)
                     }
                     .disabled(blockingFsck != nil)
                 }
                 Divider()
             }
-            Button("Drive Health History") {
+            Button(L10n.text("Drive Health History")) {
                 toggleLedgerDrawer(forVolumeKey: volKey)
             }
-            Button(store.isSleepGuardEnabled(forVolumeKey: volKey) ? "✓ Unmount on Sleep" : "Unmount on Sleep") {
+            Button(store.isSleepGuardEnabled(forVolumeKey: volKey) ? L10n.text("✓ Unmount on Sleep") : L10n.text("Unmount on Sleep")) {
                 store.toggleSleepGuard(forVolumeKey: volKey)
             }
             Divider()
-            Button("Rename Drive…") {
+            Button(L10n.text("Rename Drive…")) {
                 onRequestRename(
                     RenameTarget(
                         id: "drive-\(volKey)",
@@ -1154,12 +1154,12 @@ struct StorageTopologyTreeView: View {
                 )
             }
             if volAlias != nil {
-                Button("Reset Name") {
+                Button(L10n.text("Reset Name")) {
                     store.removeCustomDriveName(forVolumeKey: volKey)
                 }
             }
             Divider()
-            Button("Check S.M.A.R.T.") {
+            Button(L10n.text("Check S.M.A.R.T.")) {
                 store.inspectSmart(forWholeDisk: volume.wholeDiskBSDName)
             }
         }
@@ -1176,14 +1176,14 @@ struct StorageTopologyTreeView: View {
             if let note = report.earlierFaultsNote {
                 Text(note)
                     .foregroundStyle(.secondary)
-                    .help("Counted by macOS before MountWatch was watching, or more than a day ago. Not a current problem.")
+                    .help(L10n.text("Counted by macOS before MountWatch was watching, or more than a day ago. Not a current problem."))
             }
 
             HStack(spacing: 6) {
                 Text(report.totalFaults.compactSummary)
                     .foregroundStyle(report.totalFaults.totalFaults > 0 ? .red : .green)
                 if report.displayPortCapable {
-                    Text(report.displayPortActive ? "· DP Alt-Mode Active" : "· DP Alt-Mode Ready")
+                    Text(report.displayPortActive ? L10n.text("· DP Alt-Mode Active") : L10n.text("· DP Alt-Mode Ready"))
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -1193,7 +1193,7 @@ struct StorageTopologyTreeView: View {
                     Button {
                         store.ejectHub(report)
                     } label: {
-                        Label(isEjectingHub ? "Ejecting…" : "Eject Hub", systemImage: "eject.fill")
+                        Label(isEjectingHub ? L10n.text("Ejecting…") : L10n.text("Eject Hub"), systemImage: "eject.fill")
                     }
                     .buttonStyle(TactileButtonStyle())
                     .disabled(isEjectingHub || store.isEjectingAll)
@@ -1203,7 +1203,7 @@ struct StorageTopologyTreeView: View {
                     store.copyHubReport(report)
                 } label: {
                     Label(
-                        store.copiedFeedbackID == copyID ? "Copied" : "Copy Hub Report",
+                        store.copiedFeedbackID == copyID ? L10n.text("Copied") : L10n.text("Copy Hub Report"),
                         systemImage: store.copiedFeedbackID == copyID ? "checkmark" : "doc.on.doc"
                     )
                 }
@@ -1251,15 +1251,15 @@ struct StorageTopologyTreeView: View {
     private func powerTag(for mode: USBHubPowerMode) -> String {
         switch mode {
         case .usbCPDActive:
-            return "USB-C PD"
+            return L10n.text("USB-C PD")
         case .busPoweredNoPD:
-            return "Bus-Powered · No PD"
+            return L10n.text("Bus-Powered · No PD")
         case .selfPowered:
-            return "Self-Powered"
+            return L10n.text("Self-Powered")
         case .busPowered:
-            return "Bus-Powered"
+            return L10n.text("Bus-Powered")
         case .unknown:
-            return "Power Unknown"
+            return L10n.text("Power Unknown")
         }
     }
 
@@ -1277,7 +1277,7 @@ struct StorageTopologyTreeView: View {
     private func formatMilliAmps(_ value: Int) -> String {
         let formatter = NumberFormatter()
         formatter.numberStyle = .decimal
-        formatter.groupingSeparator = ","
+        formatter.groupingSeparator = L10n.groupingSeparator
         return formatter.string(from: NSNumber(value: value)) ?? "\(value)"
     }
 }

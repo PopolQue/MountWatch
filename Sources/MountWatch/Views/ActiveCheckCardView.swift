@@ -38,9 +38,9 @@ struct ActiveCheckCardView: View {
                     .foregroundStyle(bannerColor)
 
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Do not unplug — macOS is checking this volume")
+                    Text(L10n.text("Do not unplug — macOS is checking this volume"))
                         .font(.caption.weight(.semibold))
-                    Text("Triggered \(session.process.isSystemTriggered ? "automatically by macOS" : "manually") · \(session.process.executableName) (\(session.process.mode.displayLabel))")
+                    Text(L10n.text("Triggered \(session.process.isSystemTriggered ? L10n.text("automatically by macOS") : L10n.text("manually")) · \(session.process.executableName) (\(session.process.mode.displayLabel))"))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
@@ -100,9 +100,9 @@ struct ActiveCheckCardView: View {
                         Text("~\(MountWatchFormatters.formatBytes(session.bytesScanned)) / ~\(MountWatchFormatters.formatBytes(est.expectedTotalBytes))")
                         Spacer()
                         if let rem = est.estimatedRemainingSeconds {
-                            Text("~\(MountWatchFormatters.formatElapsed(rem)) left (est.)")
+                            Text(L10n.text("~\(MountWatchFormatters.formatElapsed(rem)) left (est.)"))
                         } else {
-                            Text("Based on \(est.basedOnCheckCount) prior \(est.basedOnCheckCount == 1 ? "check" : "checks")")
+                            Text(L10n.text("Based on \(est.basedOnCheckCount) prior \(est.basedOnCheckCount == 1 ? L10n.text("check") : L10n.text("checks"))"))
                         }
                     }
                     .font(.caption2.monospacedDigit())
@@ -119,26 +119,26 @@ struct ActiveCheckCardView: View {
                 spacing: 8
             ) {
                 metricTile(
-                    label: "Throughput",
+                    label: L10n.text("Throughput"),
                     value: session.readBytesPerSecond > 0
                         ? MountWatchFormatters.formatSpeed(session.readBytesPerSecond)
                         : (session.writeBytesPerSecond > 0 ? MountWatchFormatters.formatSpeed(session.writeBytesPerSecond) : "0 B/s"),
-                    subvalue: session.writeBytesPerSecond > 0 ? "+\(MountWatchFormatters.formatSpeed(session.writeBytesPerSecond)) write" : "Read rate"
+                    subvalue: session.writeBytesPerSecond > 0 ? L10n.text("+\(MountWatchFormatters.formatSpeed(session.writeBytesPerSecond)) write") : L10n.text("Read rate")
                 )
                 metricTile(
-                    label: "Data Scanned",
+                    label: L10n.text("Data Scanned"),
                     value: MountWatchFormatters.formatBytes(session.bytesScanned),
-                    subvalue: session.bytesWritten > 0 ? "\(MountWatchFormatters.formatBytes(session.bytesWritten)) repaired" : "Since attach"
+                    subvalue: session.bytesWritten > 0 ? L10n.text("\(MountWatchFormatters.formatBytes(session.bytesWritten)) repaired") : L10n.text("Since attach")
                 )
                 metricTile(
-                    label: "Elapsed",
+                    label: L10n.text("Elapsed"),
                     value: MountWatchFormatters.formatElapsed(session.process.elapsedSeconds),
-                    subvalue: String(format: "CPU %.1f%% · PID %d", session.process.cpuPercent, session.process.pid)
+                    subvalue: "CPU \(L10n.decimal(session.process.cpuPercent))% · PID \(session.process.pid)"
                 )
                 metricTile(
-                    label: "Activity",
+                    label: L10n.text("Activity"),
                     value: "\(Int(session.iops.rounded())) IOPS",
-                    subvalue: "State \(session.process.processState)"
+                    subvalue: L10n.text("State \(session.process.processState)")
                 )
             }
 
@@ -148,7 +148,7 @@ struct ActiveCheckCardView: View {
             // Footer pills & copy action
             HStack(spacing: 6) {
                 if isSleepPrevented {
-                    Label("Sleep off", systemImage: "moon.zzz.fill")
+                    Label(L10n.text("Sleep off"), systemImage: "moon.zzz.fill")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 6)
@@ -174,7 +174,7 @@ struct ActiveCheckCardView: View {
                 let diagID = "diag-\(session.id)"
                 Button(action: onCopyDiagnostics) {
                     Label(
-                        copiedFeedbackID == diagID ? "Copied" : "Diagnostics",
+                        copiedFeedbackID == diagID ? L10n.text("Copied") : L10n.text("Diagnostics"),
                         systemImage: copiedFeedbackID == diagID ? "checkmark" : "doc.on.doc"
                     )
                     .font(.caption2.weight(.medium))
@@ -187,8 +187,8 @@ struct ActiveCheckCardView: View {
                hubReport.overallSeverity == .critical || hubReport.attachedWholeDiskBSDNames.count >= 2 {
                 let isCritical = hubReport.overallSeverity == .critical
                 let message = isCritical
-                    ? "Hub bus faults on \(hubReport.macPortLabel ?? hubReport.displayName): \(hubReport.totalFaults.compactSummary)"
-                    : "Shared hub \(hubReport.macPortLabel ?? hubReport.displayName) (\(hubReport.attachedWholeDiskBSDNames.count) drives) — do not unplug hub"
+                    ? L10n.text("Hub bus faults on \(hubReport.macPortLabel ?? hubReport.displayName): \(hubReport.totalFaults.compactSummary)")
+                    : L10n.text("Shared hub \(hubReport.macPortLabel ?? hubReport.displayName) (\(hubReport.attachedWholeDiskBSDNames.count) drives) — do not unplug hub")
                 Label(message, systemImage: "exclamationmark.triangle.fill")
                     .font(.caption2)
                     .foregroundStyle(isCritical ? .red : .orange)
@@ -196,7 +196,7 @@ struct ActiveCheckCardView: View {
             }
 
             AccordionRowButton(
-                title: "System Log",
+                title: L10n.text("System Log"),
                 isExpanded: $showLogs,
                 onToggle: { expanded in
                     if expanded && logs.isEmpty {

@@ -339,7 +339,7 @@ final class MountWatchStore {
 
     var menuBarAccessibilityLabel: String {
         if let primary = primarySession {
-            var label = "MountWatch: checking \(primary.displayVolumeName), \(primary.health.headline)"
+            var label = L10n.text("MountWatch: checking \(primary.displayVolumeName), \(primary.health.headline)")
             if let text = menuBarText {
                 label += ", \(text)"
             }
@@ -347,13 +347,13 @@ final class MountWatchStore {
         }
         let unmountedCount = unmountedExternalVolumes.count
         if unmountedCount > 0 {
-            return "MountWatch: \(unmountedCount) unmounted external \(unmountedCount == 1 ? "volume" : "volumes")"
+            return L10n.text("MountWatch: \(unmountedCount) unmounted external \(unmountedCount == 1 ? L10n.text("volume") : L10n.text("volumes"))")
         }
         let mountedCount = mountedExternalVolumes.count
         if let headline = appHealthState.idleAlertHeadline {
             return "MountWatch: \(headline)"
         }
-        return "MountWatch: idle, \(mountedCount) external \(mountedCount == 1 ? "volume" : "volumes") mounted"
+        return L10n.text("MountWatch: idle, \(mountedCount) external \(mountedCount == 1 ? L10n.text("volume") : L10n.text("volumes")) mounted")
     }
 
     func start() {
@@ -500,6 +500,8 @@ final class MountWatchStore {
     }
 
     func stop() {
+        // Lets a running drive test delete its test files.
+        health.jobRegistry.cancelAndWait(wholeDisks: nil, timeout: 5)
         loopTask?.cancel()
         loopTask = nil
         sleepTask?.cancel()
@@ -608,7 +610,7 @@ final class MountWatchStore {
             ) {
                 self.ejectingVolumeIDs.remove(volume.bsdName)
                 self.ejectBlockersByVolume[volume.bsdName] = (
-                    "Blocked: \(blocking.executableName) (PID \(blocking.pid)) is active on /dev/\(blocking.targetPartitionBSDName ?? volume.wholeDiskBSDName). Wait for it to finish before ejecting.",
+                    L10n.text("Blocked: \(blocking.executableName) (PID \(blocking.pid)) is active on /dev/\(blocking.targetPartitionBSDName ?? volume.wholeDiskBSDName). Wait for it to finish before ejecting."),
                     [],
                     false
                 )
@@ -678,7 +680,7 @@ final class MountWatchStore {
         guard !isEjectingAll else { return }
         let targetVolumes = mountedExternalVolumes
         guard !targetVolumes.isEmpty else { return }
-        ejectBatch(volumes: targetVolumes, hubID: nil, label: "All External Drives")
+        ejectBatch(volumes: targetVolumes, hubID: nil, label: L10n.text("All External Drives"))
     }
 
     private func ejectBatch(volumes: [DiskVolumeInfo], hubID: String?, label: String) {
@@ -722,7 +724,7 @@ final class MountWatchStore {
                     for vol in diskVolumes {
                         self.ejectingVolumeIDs.remove(vol.bsdName)
                         self.ejectBlockersByVolume[vol.bsdName] = (
-                            "Skipped: active fsck repair in progress on /dev/\(wholeDisk).",
+                            L10n.text("Skipped: active fsck repair in progress on /dev/\(wholeDisk)."),
                             [],
                             false
                         )
@@ -804,9 +806,9 @@ final class MountWatchStore {
 
             if !anyFailed && !skippedForFsck && ejectedDiskCount > 0 {
                 let title = hubID != nil
-                    ? "Safe to unplug \(label)"
-                    : "All external drives safely ejected"
-                let subtitle = "\(ejectedDiskCount) \(ejectedDiskCount == 1 ? "drive" : "drives") ejected cleanly"
+                    ? L10n.text("Safe to unplug \(label)")
+                    : L10n.text("All external drives safely ejected")
+                let subtitle = L10n.text("\(ejectedDiskCount) \(ejectedDiskCount == 1 ? L10n.text("drive") : L10n.text("drives")) ejected cleanly")
                 self.showSafeToUnplugBanner(SafeToUnplugNotice(title: title, subtitle: subtitle))
             }
 
@@ -863,7 +865,7 @@ final class MountWatchStore {
         }
         if let blocking = activeFsckBlocking(volume) {
             readOnlyMountMessageByVolume[volume.bsdName] =
-                "Blocked: \(blocking.executableName) (PID \(blocking.pid)) is active on /dev/\(volume.wholeDiskBSDName). Wait for it to finish before mounting."
+                L10n.text("Blocked: \(blocking.executableName) (PID \(blocking.pid)) is active on /dev/\(volume.wholeDiskBSDName). Wait for it to finish before mounting.")
             return
         }
 
@@ -883,7 +885,7 @@ final class MountWatchStore {
             ) {
                 self.mountingVolumeIDs.remove(volume.bsdName)
                 self.readOnlyMountMessageByVolume[volume.bsdName] =
-                    "Blocked: \(blocking.executableName) (PID \(blocking.pid)) is active on /dev/\(volume.wholeDiskBSDName). Wait for it to finish before mounting."
+                    L10n.text("Blocked: \(blocking.executableName) (PID \(blocking.pid)) is active on /dev/\(volume.wholeDiskBSDName). Wait for it to finish before mounting.")
                 return
             }
 
@@ -910,7 +912,7 @@ final class MountWatchStore {
         }
         if let blocking = activeFsckBlocking(volume) {
             readOnlyMountMessageByVolume[volume.bsdName] =
-                "Blocked: \(blocking.executableName) (PID \(blocking.pid)) is active on /dev/\(volume.wholeDiskBSDName). Wait for it to finish before mounting."
+                L10n.text("Blocked: \(blocking.executableName) (PID \(blocking.pid)) is active on /dev/\(volume.wholeDiskBSDName). Wait for it to finish before mounting.")
             return
         }
 
@@ -930,7 +932,7 @@ final class MountWatchStore {
             ) {
                 self.mountingReadOnlyIDs.remove(volume.bsdName)
                 self.readOnlyMountMessageByVolume[volume.bsdName] =
-                    "Blocked: \(blocking.executableName) (PID \(blocking.pid)) is active on /dev/\(volume.wholeDiskBSDName). Wait for it to finish before mounting."
+                    L10n.text("Blocked: \(blocking.executableName) (PID \(blocking.pid)) is active on /dev/\(volume.wholeDiskBSDName). Wait for it to finish before mounting.")
                 return
             }
 
@@ -954,7 +956,7 @@ final class MountWatchStore {
         }
         if let blocking = activeFsckBlocking(volume) {
             readOnlyMountMessageByVolume[volume.bsdName] =
-                "Blocked: \(blocking.executableName) (PID \(blocking.pid)) is active on /dev/\(volume.wholeDiskBSDName). Wait for it to finish before unlocking."
+                L10n.text("Blocked: \(blocking.executableName) (PID \(blocking.pid)) is active on /dev/\(volume.wholeDiskBSDName). Wait for it to finish before unlocking.")
             return
         }
 
@@ -1146,7 +1148,7 @@ final class MountWatchStore {
         let bundledCLI = Bundle.main.bundleURL
             .appendingPathComponent("Contents/MacOS/mountwatch-cli")
         guard FileManager.default.isExecutableFile(atPath: bundledCLI.path) else {
-            cliInstallFeedback = "Requires running from MountWatch.app bundle."
+            cliInstallFeedback = L10n.text("Requires running from MountWatch.app bundle.")
             return
         }
 
@@ -1163,7 +1165,7 @@ final class MountWatchStore {
                     try fm.removeItem(at: targetLink)
                 }
                 try fm.createSymbolicLink(at: targetLink, withDestinationURL: bundledCLI)
-                cliInstallFeedback = "Installed symlink at /usr/local/bin/mountwatch."
+                cliInstallFeedback = L10n.text("Installed symlink at /usr/local/bin/mountwatch.")
                 return
             } catch {
                 // Fall back to copying sudo command below.
@@ -1172,7 +1174,7 @@ final class MountWatchStore {
 
         let cmd = "sudo mkdir -p /usr/local/bin && sudo ln -sf \"\(bundledCLI.path)\" /usr/local/bin/mountwatch"
         copyToClipboard(cmd, feedbackID: "cli-install-cmd")
-        cliInstallFeedback = "Administrator permission required — copied install command to clipboard."
+        cliInstallFeedback = L10n.text("Administrator permission required — copied install command to clipboard.")
     }
 
     func handleNotificationAction(_ action: NotificationAction) {
@@ -1390,7 +1392,7 @@ final class MountWatchStore {
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
-        panel.message = "Select the smartctl executable (from smartmontools)"
+        panel.message = L10n.text("Select the smartctl executable (from smartmontools)")
         let homebrewBin = URL(fileURLWithPath: "/opt/homebrew/bin", isDirectory: true)
         if FileManager.default.fileExists(atPath: homebrewBin.path) {
             panel.directoryURL = homebrewBin
@@ -1672,15 +1674,15 @@ final class MountWatchStore {
         switch record.outcome {
         case .failedToMount:
             health.sendRemoteAlert(
-                title: "\(record.volumeName) did not mount",
-                body: "The \(record.filesystem) check finished, but the volume has not mounted.",
+                title: L10n.text("\(record.volumeName) did not mount"),
+                body: L10n.text("The \(record.filesystem) check finished, but the volume has not mounted."),
                 isCritical: true,
                 settings: settings
             )
         case .unexpectedDisconnect, .interrupted:
             health.sendRemoteAlert(
-                title: "\(record.volumeName) disconnected",
-                body: "The drive disappeared without being ejected.",
+                title: L10n.text("\(record.volumeName) disconnected"),
+                body: L10n.text("The drive disappeared without being ejected."),
                 isCritical: false,
                 settings: settings
             )
@@ -1799,7 +1801,7 @@ final class MountWatchStore {
                     let prevLedger = self.driveLedgers[key]
                     self.historyStore.recordSmartReport(
                         volumeKey: key,
-                        volumeName: report.modelName ?? "Internal Mac SSD",
+                        volumeName: report.modelName ?? L10n.text("Internal Mac SSD"),
                         report: report,
                         at: Date()
                     )
@@ -1821,7 +1823,7 @@ final class MountWatchStore {
                         }
                         self.smartAlertCooldowns[cooldownKey] = Date()
                         self.notificationService.notifySmartAlert(
-                            volumeName: report.modelName ?? "Internal Mac SSD",
+                            volumeName: report.modelName ?? L10n.text("Internal Mac SSD"),
                             wholeDiskBSDName: internalDisk,
                             alert: alert,
                             preferences: self.settings.notifications

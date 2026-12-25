@@ -52,7 +52,7 @@ struct HotkeyRecorderView: View {
                     }
                     .buttonStyle(.plain)
                     .help(L10n.tr("settings.hotkey.clear", default: "Clear"))
-                    .accessibilityLabel("Clear \(title)")
+                    .accessibilityLabel(L10n.text("Clear \(title)"))
                 }
 
                 Menu {
@@ -115,7 +115,7 @@ struct HotkeyRecorderView: View {
                 hintMessage = nil
                 stopRecording()
             } else {
-                hintMessage = "Include ⌘, ⌃, or ⌥ with a key."
+                hintMessage = L10n.text("Include ⌘, ⌃, or ⌥ with a key.")
             }
             return nil
         }

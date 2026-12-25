@@ -35,19 +35,19 @@ private enum SettingsPane: String, CaseIterable, Identifiable {
     var subtitle: String {
         switch self {
         case .general:
-            return "Startup behavior, menu bar readout, global shortcuts, and updates."
+            return L10n.text("Startup behavior, menu bar readout, global shortcuts, and updates.")
         case .monitoring:
-            return "Polling cadence, stall thresholds, mount grace period, and log window."
+            return L10n.text("Polling cadence, stall thresholds, mount grace period, and log window.")
         case .sleepGuard:
-            return "Automatically unmount drives before Mac sleep and remount on wake."
+            return L10n.text("Automatically unmount drives before Mac sleep and remount on wake.")
         case .driveHealth:
-            return "One verdict per drive, history, file checks, and drive tests."
+            return L10n.text("One verdict per drive, history, file checks, and drive tests.")
         case .smartHealth:
-            return "Native IOKit NVMe & ATA diagnostics, temperature alerts, and drive ledger."
+            return L10n.text("Native IOKit NVMe & ATA diagnostics, temperature alerts, and drive ledger.")
         case .notifications:
-            return "macOS alert permissions, sound, and event triggers."
+            return L10n.text("macOS alert permissions, sound, and event triggers.")
         case .drivesData:
-            return "Custom hub & drive nicknames, filters, and diagnostic exports."
+            return L10n.text("Custom hub & drive nicknames, filters, and diagnostic exports.")
         }
     }
 
@@ -99,29 +99,59 @@ private struct SettingsSearchItem: Identifiable {
     var subtitle: String { pane.title }
 
     static let catalog: [SettingsSearchItem] = [
-        SettingsSearchItem(id: "login", title: "Launch at Login", keywords: "startup autostart boot login", pane: .general),
-        SettingsSearchItem(id: "dock", title: "Dock Icon", keywords: "dock icon visibility", pane: .general),
-        SettingsSearchItem(id: "menubar", title: "Menu Bar Readout", keywords: "speed eta elapsed icon only", pane: .general),
-        SettingsSearchItem(id: "hotkeys", title: "Keyboard Shortcuts", keywords: "hotkey shortcut popover eject all", pane: .general),
-        SettingsSearchItem(id: "updates", title: "Check for Updates", keywords: "version release brew about automatic", pane: .general),
-        SettingsSearchItem(id: "polling", title: "Polling Intervals", keywords: "active idle interval seconds", pane: .monitoring),
-        SettingsSearchItem(id: "stall", title: "Stall & Completion Grace", keywords: "stall timeout grace period", pane: .monitoring),
-        SettingsSearchItem(id: "logs", title: "System Log Lookback", keywords: "log diskarbitrationd minutes", pane: .monitoring),
-        SettingsSearchItem(id: "sleepguard", title: "Sleep-Guard Mode & Wake Remount", keywords: "sleep wake unmount remount battery lid", pane: .sleepGuard),
-        SettingsSearchItem(id: "verdict", title: "Drive Verdicts & Forecasts", keywords: "health latency response time wear history chart replace", pane: .driveHealth),
-        SettingsSearchItem(id: "filecheck", title: "File Checks", keywords: "integrity checksum corruption bit rot verify schedule", pane: .driveHealth),
-        SettingsSearchItem(id: "drivetest", title: "Drive Test", keywords: "speed benchmark fake capacity counterfeit", pane: .driveHealth),
-        SettingsSearchItem(id: "remotealerts", title: "Remote Alerts", keywords: "webhook ntfy slack discord phone push", pane: .notifications),
-        SettingsSearchItem(id: "smartpoll", title: "Background S.M.A.R.T. Monitoring", keywords: "smart nvme ata temperature wear tbw iokit", pane: .smartHealth),
-        SettingsSearchItem(id: "smartctl", title: "Optional smartctl Path", keywords: "smartmontools usb bridge path", pane: .smartHealth),
-        SettingsSearchItem(id: "internalssd", title: "Internal Mac SSD", keywords: "disk0 internal apple ssd wear background", pane: .smartHealth),
-        SettingsSearchItem(id: "ledger", title: "Drive Reliability & Repair History", keywords: "ledger fsck repair trend baseline smart history", pane: .smartHealth),
-        SettingsSearchItem(id: "notifperm", title: "Notification Permissions & Alerts", keywords: "permission alert sound temperature overheating", pane: .notifications),
-        SettingsSearchItem(id: "aliases", title: "Custom Hub & Drive Names", keywords: "rename nickname alias hub", pane: .drivesData),
-        SettingsSearchItem(id: "filters", title: "Volume Filters & .dmg", keywords: "ignore dmg virtual disk filter", pane: .drivesData),
-        SettingsSearchItem(id: "cli", title: "Command-Line Tool (mountwatch)", keywords: "cli path terminal symlink install", pane: .drivesData),
-        SettingsSearchItem(id: "export", title: "History & Diagnostic Report", keywords: "history json export diagnostic markdown check log", pane: .drivesData),
+        SettingsSearchItem(id: "login", title: L10n.text("Launch at Login"), keywords: L10n.text("startup autostart boot login"), pane: .general),
+        SettingsSearchItem(id: "language", title: L10n.text("Language"), keywords: L10n.text("english german deutsch sprache"), pane: .general),
+        SettingsSearchItem(id: "dock", title: L10n.text("Dock Icon"), keywords: L10n.text("dock icon visibility"), pane: .general),
+        SettingsSearchItem(id: "menubar", title: L10n.text("Menu Bar Readout"), keywords: L10n.text("speed eta elapsed icon only"), pane: .general),
+        SettingsSearchItem(id: "hotkeys", title: L10n.text("Keyboard Shortcuts"), keywords: L10n.text("hotkey shortcut popover eject all"), pane: .general),
+        SettingsSearchItem(id: "updates", title: L10n.text("Check for Updates"), keywords: L10n.text("version release brew about automatic"), pane: .general),
+        SettingsSearchItem(id: "polling", title: L10n.text("Polling Intervals"), keywords: L10n.text("active idle interval seconds"), pane: .monitoring),
+        SettingsSearchItem(id: "stall", title: L10n.text("Stall & Completion Grace"), keywords: L10n.text("stall timeout grace period"), pane: .monitoring),
+        SettingsSearchItem(id: "logs", title: L10n.text("System Log Lookback"), keywords: L10n.text("log diskarbitrationd minutes"), pane: .monitoring),
+        SettingsSearchItem(id: "sleepguard", title: L10n.text("Sleep-Guard Mode & Wake Remount"), keywords: L10n.text("sleep wake unmount remount battery lid"), pane: .sleepGuard),
+        SettingsSearchItem(id: "verdict", title: L10n.text("Drive Verdicts & Forecasts"), keywords: L10n.text("health latency response time wear history chart replace"), pane: .driveHealth),
+        SettingsSearchItem(id: "filecheck", title: L10n.text("File Checks"), keywords: L10n.text("integrity checksum corruption bit rot verify schedule"), pane: .driveHealth),
+        SettingsSearchItem(id: "drivetest", title: L10n.text("Drive Test"), keywords: L10n.text("speed benchmark fake capacity counterfeit"), pane: .driveHealth),
+        SettingsSearchItem(id: "remotealerts", title: L10n.text("Remote Alerts"), keywords: L10n.text("webhook ntfy slack discord phone push"), pane: .notifications),
+        SettingsSearchItem(id: "smartpoll", title: L10n.text("Background S.M.A.R.T. Monitoring"), keywords: L10n.text("smart nvme ata temperature wear tbw iokit"), pane: .smartHealth),
+        SettingsSearchItem(id: "smartctl", title: L10n.text("Optional smartctl Path"), keywords: L10n.text("smartmontools usb bridge path"), pane: .smartHealth),
+        SettingsSearchItem(id: "internalssd", title: L10n.text("Internal Mac SSD"), keywords: L10n.text("disk0 internal apple ssd wear background"), pane: .smartHealth),
+        SettingsSearchItem(id: "ledger", title: L10n.text("Drive Reliability & Repair History"), keywords: L10n.text("ledger fsck repair trend baseline smart history"), pane: .smartHealth),
+        SettingsSearchItem(id: "notifperm", title: L10n.text("Notification Permissions & Alerts"), keywords: L10n.text("permission alert sound temperature overheating"), pane: .notifications),
+        SettingsSearchItem(id: "aliases", title: L10n.text("Custom Hub & Drive Names"), keywords: L10n.text("rename nickname alias hub"), pane: .drivesData),
+        SettingsSearchItem(id: "filters", title: L10n.text("Volume Filters & .dmg"), keywords: L10n.text("ignore dmg virtual disk filter"), pane: .drivesData),
+        SettingsSearchItem(id: "cli", title: L10n.text("Command-Line Tool (mountwatch)"), keywords: L10n.text("cli path terminal symlink install"), pane: .drivesData),
+        SettingsSearchItem(id: "export", title: L10n.text("History & Diagnostic Report"), keywords: L10n.text("history json export diagnostic markdown check log"), pane: .drivesData),
     ]
+}
+
+private struct LanguageSection: View {
+    private static let languageAtLaunch = AppLanguage.selected
+    @State private var language = AppLanguage.selected
+
+    var body: some View {
+        Section {
+            Picker(L10n.text("Language"), selection: $language) {
+                Text(L10n.text("System")).tag(AppLanguage.system)
+                Text(verbatim: "English").tag(AppLanguage.english)
+                Text(verbatim: "Deutsch").tag(AppLanguage.german)
+            }
+            .onChange(of: language) { AppLanguage.selected = language }
+
+            if language != Self.languageAtLaunch {
+                HStack {
+                    Text(L10n.text("The language changes when MountWatch restarts."))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button(L10n.text("Restart Now")) { AppLanguage.restartApp() }
+                }
+            }
+        } footer: {
+            Text(L10n.text("The command-line tool and copied diagnostic reports are always in English."))
+        }
+        // Read before anything changes it, so the hint compares with the language in use.
+        .onAppear { _ = Self.languageAtLaunch }
+    }
 }
 
 private struct SettingsIconBadge: View {
@@ -176,6 +206,7 @@ struct SettingsWindowView: View {
     var body: some View {
         NavigationSplitView {
             sidebarContent
+                .frame(minWidth: 205)
                 .navigationSplitViewColumnWidth(min: 205, ideal: 215, max: 235)
                 .toolbar(removing: .sidebarToggle)
         } detail: {
@@ -196,13 +227,13 @@ struct SettingsWindowView: View {
             store.refreshNotificationPermissionStatus()
             store.refreshLoginItemStatus()
         }
-        .alert("Reset All Settings?", isPresented: $showResetConfirmation) {
-            Button("Reset to Defaults", role: .destructive) {
+        .alert(L10n.text("Reset All Settings?"), isPresented: $showResetConfirmation) {
+            Button(L10n.text("Reset to Defaults"), role: .destructive) {
                 store.resetSettingsToDefaults()
             }
-            Button("Cancel", role: .cancel) {}
+            Button(L10n.text("Cancel"), role: .cancel) {}
         } message: {
-            Text("This restores all MountWatch preferences to their default values. Your check history and learned drive baselines will be kept.")
+            Text(L10n.text("This restores all MountWatch preferences to their default values. Your check history and learned drive baselines will be kept."))
         }
     }
 
@@ -231,7 +262,7 @@ struct SettingsWindowView: View {
                 Image(systemName: "magnifyingglass")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                TextField("Search", text: $searchQuery)
+                TextField(L10n.text("Search"), text: $searchQuery)
                     .textFieldStyle(.plain)
                     .font(.callout)
                 if !searchQuery.isEmpty {
@@ -257,7 +288,7 @@ struct SettingsWindowView: View {
             if !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 List {
                     if searchResults.isEmpty {
-                        Text("No matching settings")
+                        Text(L10n.text("No matching settings"))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     } else {
@@ -358,62 +389,64 @@ struct SettingsWindowView: View {
         Form {
             paneHeader(for: .general)
 
+            LanguageSection()
+
             Section {
                 Toggle(
-                    "Launch MountWatch at Login",
+                    L10n.text("Launch MountWatch at Login"),
                     isOn: Binding(
                         get: { store.launchAtLogin },
                         set: { store.toggleLaunchAtLogin($0) }
                     )
                 )
 
-                Toggle("Show MountWatch icon in Dock", isOn: $store.settings.showInDock)
+                Toggle(L10n.text("Show MountWatch icon in Dock"), isOn: $store.settings.showInDock)
 
-                Picker("Menu Bar Readout", selection: $store.settings.menuBarReadoutMode) {
+                Picker(L10n.text("Menu Bar Readout"), selection: $store.settings.menuBarReadoutMode) {
                     ForEach(MenuBarReadoutMode.allCases) { mode in
                         Text(mode.displayLabel).tag(mode)
                     }
                 }
             } header: {
-                Text("Startup & Menu Bar")
+                Text(L10n.text("Startup & Menu Bar"))
             } footer: {
                 if let note = store.loginItemNote {
                     Text(note)
                 }
             }
 
-            Section("Behavior") {
-                Toggle("Prevent idle sleep during active checks", isOn: $store.settings.preventSleepWhileChecking)
-                Toggle("Auto-open Finder when a checked volume mounts", isOn: $store.settings.autoOpenFinderOnMount)
-                Toggle("Show \"eject safely\" badge on exFAT / FAT32 volumes", isOn: $store.settings.showNonJournaledReminder)
+            Section(L10n.text("Behavior")) {
+                Toggle(L10n.text("Prevent idle sleep during active checks"), isOn: $store.settings.preventSleepWhileChecking)
+                Toggle(L10n.text("Auto-open Finder when a checked volume mounts"), isOn: $store.settings.autoOpenFinderOnMount)
+                Toggle(L10n.text("Show \"eject safely\" badge on exFAT / FAT32 volumes"), isOn: $store.settings.showNonJournaledReminder)
             }
 
             Section {
                 HotkeyRecorderView(
-                    title: "Toggle MountWatch Popover",
+                    title: L10n.text("Toggle MountWatch Popover"),
                     hotkey: $store.settings.togglePopoverHotkey,
                     presets: [.togglePopoverDefault, .togglePopoverAlt],
                     errorMessage: store.toggleHotkeyError
                 )
 
                 HotkeyRecorderView(
-                    title: "Eject All External Drives",
+                    title: L10n.text("Eject All External Drives"),
                     hotkey: $store.settings.ejectAllHotkey,
                     presets: [.ejectAllDefault, .ejectAllAlt],
                     errorMessage: store.ejectAllHotkeyError
                 )
             } header: {
-                Text("Keyboard Shortcuts")
+                Text(L10n.text("Keyboard Shortcuts"))
             } footer: {
-                Text("Global shortcuts work from any app without requiring macOS Accessibility permissions.")
+                Text(L10n.text("Global shortcuts work from any app without requiring macOS Accessibility permissions."))
             }
 
             Section {
-                Toggle("Automatically check for updates (GitHub Releases)", isOn: $store.settings.checkForUpdatesAutomatically)
+                Toggle(L10n.text("Automatically check for updates (GitHub Releases)"), isOn: $store.settings.checkForUpdatesAutomatically)
             } header: {
-                Text("Updates")
+                Text(L10n.text("Updates"))
             } footer: {
-                Text("Off by default. When enabled, MountWatch checks GitHub Releases at most once every 24 hours without sending telemetry.")
+                Text(L10n.text("Off by default. When enabled, MountWatch checks GitHub Releases at most once every 24 hours without sending telemetry."))
             }
 
             Section {
@@ -427,7 +460,7 @@ struct SettingsWindowView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("MountWatch v\(appVersion) (\(appBuild))")
                                 .font(.callout.weight(.medium))
-                            Text("MIT License · Zero-sudo DiskArbitration + IOKit")
+                            Text(L10n.text("MIT License · Zero-sudo DiskArbitration + IOKit"))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -438,7 +471,7 @@ struct SettingsWindowView: View {
                             if store.isCheckingForUpdates {
                                 ProgressView().controlSize(.small)
                             } else {
-                                Text("Check for Updates…")
+                                Text(L10n.text("Check for Updates…"))
                             }
                         }
                         .controlSize(.small)
@@ -448,7 +481,7 @@ struct SettingsWindowView: View {
                             Link("GitHub", destination: repoURL)
                                 .controlSize(.small)
                         }
-                        Button("Reset Defaults…", role: .destructive) {
+                        Button(L10n.text("Reset Defaults…"), role: .destructive) {
                             showResetConfirmation = true
                         }
                         .controlSize(.small)
@@ -468,24 +501,24 @@ struct SettingsWindowView: View {
             paneHeader(for: .monitoring)
 
             Section {
-                Picker("Active Check Poll Interval", selection: $store.settings.activePollIntervalSeconds) {
-                    Text("0.5 seconds (Fast)").tag(0.5)
-                    Text("1.0 second (Default)").tag(1.0)
-                    Text("2.0 seconds").tag(2.0)
-                    Text("3.0 seconds").tag(3.0)
+                Picker(L10n.text("Active Check Poll Interval"), selection: $store.settings.activePollIntervalSeconds) {
+                    Text(L10n.text("0.5 seconds (Fast)")).tag(0.5)
+                    Text(L10n.text("1.0 second (Default)")).tag(1.0)
+                    Text(L10n.text("2.0 seconds")).tag(2.0)
+                    Text(L10n.text("3.0 seconds")).tag(3.0)
                 }
 
-                Picker("Idle Poll Interval", selection: $store.settings.idlePollIntervalSeconds) {
-                    Text("2 seconds").tag(2.0)
-                    Text("3 seconds").tag(3.0)
-                    Text("5 seconds (Default)").tag(5.0)
-                    Text("10 seconds").tag(10.0)
-                    Text("15 seconds").tag(15.0)
+                Picker(L10n.text("Idle Poll Interval"), selection: $store.settings.idlePollIntervalSeconds) {
+                    Text(L10n.text("2 seconds")).tag(2.0)
+                    Text(L10n.text("3 seconds")).tag(3.0)
+                    Text(L10n.text("5 seconds (Default)")).tag(5.0)
+                    Text(L10n.text("10 seconds")).tag(10.0)
+                    Text(L10n.text("15 seconds")).tag(15.0)
                 }
             } header: {
-                Text("Polling Intervals")
+                Text(L10n.text("Polling Intervals"))
             } footer: {
-                Text("DiskArbitration events wake MountWatch immediately when drives attach or mount, even with slower idle polling.")
+                Text(L10n.text("DiskArbitration events wake MountWatch immediately when drives attach or mount, even with slower idle polling."))
             }
 
             Section {
@@ -495,7 +528,7 @@ struct SettingsWindowView: View {
                     step: 15
                 ) {
                     HStack {
-                        Text("Stall Detection Timeout")
+                        Text(L10n.text("Stall Detection Timeout"))
                         Spacer()
                         Text("\(Int(store.settings.stallThresholdSeconds))s")
                             .monospacedDigit()
@@ -503,9 +536,9 @@ struct SettingsWindowView: View {
                     }
                 }
             } header: {
-                Text("Stall Detection")
+                Text(L10n.text("Stall Detection"))
             } footer: {
-                Text("Flags a check as stalled (or metadata-verifying if CPU is active) after this many seconds with zero disk I/O.")
+                Text(L10n.text("Flags a check as stalled (or metadata-verifying if CPU is active) after this many seconds with zero disk I/O."))
             }
 
             Section {
@@ -515,7 +548,7 @@ struct SettingsWindowView: View {
                     step: 1
                 ) {
                     HStack {
-                        Text("Post-Check Mount Grace Period")
+                        Text(L10n.text("Post-Check Mount Grace Period"))
                         Spacer()
                         Text("\(Int(store.settings.completionGracePeriodSeconds))s")
                             .monospacedDigit()
@@ -523,18 +556,18 @@ struct SettingsWindowView: View {
                     }
                 }
             } header: {
-                Text("Completion Detection")
+                Text(L10n.text("Completion Detection"))
             } footer: {
-                Text("Waits this long after fsck exits before reporting that a volume finished without mounting.")
+                Text(L10n.text("Waits this long after fsck exits before reporting that a volume finished without mounting."))
             }
 
-            Section("System Logs") {
-                Picker("System Log Lookback Window", selection: $store.settings.systemLogLookbackMinutes) {
-                    Text("5 minutes").tag(5)
-                    Text("10 minutes (Default)").tag(10)
-                    Text("15 minutes").tag(15)
-                    Text("30 minutes").tag(30)
-                    Text("60 minutes").tag(60)
+            Section(L10n.text("System Logs")) {
+                Picker(L10n.text("System Log Lookback Window"), selection: $store.settings.systemLogLookbackMinutes) {
+                    Text(L10n.text("5 minutes")).tag(5)
+                    Text(L10n.text("10 minutes (Default)")).tag(10)
+                    Text(L10n.text("15 minutes")).tag(15)
+                    Text(L10n.text("30 minutes")).tag(30)
+                    Text(L10n.text("60 minutes")).tag(60)
                 }
             }
         }
@@ -546,27 +579,27 @@ struct SettingsWindowView: View {
             paneHeader(for: .sleepGuard)
 
             Section {
-                Picker("On Mac Sleep", selection: $store.settings.sleepGuardMode) {
+                Picker(L10n.text("On Mac Sleep"), selection: $store.settings.sleepGuardMode) {
                     ForEach(SleepGuardMode.allCases) { mode in
                         Text(mode.displayLabel).tag(mode)
                     }
                 }
 
-                Toggle("Auto-remount still-connected drives on wake", isOn: $store.settings.sleepGuardAutoRemountOnWake)
+                Toggle(L10n.text("Auto-remount still-connected drives on wake"), isOn: $store.settings.sleepGuardAutoRemountOnWake)
                     .disabled(store.settings.sleepGuardMode == .off)
             } header: {
-                Text("Sleep & Wake Behavior")
+                Text(L10n.text("Sleep & Wake Behavior"))
             } footer: {
-                Text("Cleanly unmounts eligible external drives before macOS sleeps (skipping any active fsck repairs) so unplugging while asleep never causes improper-eject corruption.")
+                Text(L10n.text("Cleanly unmounts eligible external drives before macOS sleeps (skipping any active fsck repairs) so unplugging while asleep never causes improper-eject corruption."))
             }
 
             if store.settings.sleepGuardMode != .off {
                 let connectedPartitions = store.externalVolumes.filter {
                     !$0.isWholeDisk && !$0.isNonMountableContainerOrScheme && !$0.isVirtualDiskImage
                 }
-                Section("Connected External Drives") {
+                Section(L10n.text("Connected External Drives")) {
                     if connectedPartitions.isEmpty {
-                        Text("Connect an external drive to configure per-drive Sleep-Guard overrides.")
+                        Text(L10n.text("Connect an external drive to configure per-drive Sleep-Guard overrides."))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     } else {
@@ -581,7 +614,7 @@ struct SettingsWindowView: View {
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(store.displayName(for: volume))
                                         .font(.callout.weight(.medium))
-                                    Text("/dev/\(volume.bsdName) · \((volume.filesystemKind ?? "disk").uppercased())")
+                                    Text("/dev/\(volume.bsdName) · \((volume.filesystemKind ?? L10n.text("disk")).uppercased())")
                                         .font(.caption2.monospacedDigit())
                                         .foregroundStyle(.secondary)
                                 }
@@ -603,23 +636,23 @@ struct SettingsWindowView: View {
                     Image(systemName: "checkmark.seal.fill")
                         .foregroundStyle(.green)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("Built-in IOKit NVMe & ATA S.M.A.R.T.")
+                        Text(L10n.text("Built-in IOKit NVMe & ATA S.M.A.R.T."))
                             .font(.callout.weight(.medium))
-                        Text("Ready out of the box on Thunderbolt, USB4, PCIe, and SATA (no sudo or dependencies).")
+                        Text(L10n.text("Ready out of the box on Thunderbolt, USB4, PCIe, and SATA (no sudo or dependencies)."))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
 
-                Toggle("Monitor native S.M.A.R.T. drives in background", isOn: $store.settings.enableBackgroundSmartMonitoring)
-                Toggle("Include internal Mac SSD in background checks", isOn: $store.settings.monitorInternalSystemSSDInBackground)
+                Toggle(L10n.text("Monitor native S.M.A.R.T. drives in background"), isOn: $store.settings.enableBackgroundSmartMonitoring)
+                Toggle(L10n.text("Include internal Mac SSD in background checks"), isOn: $store.settings.monitorInternalSystemSSDInBackground)
                     .disabled(!store.settings.enableBackgroundSmartMonitoring)
 
-                Picker("Background Check Interval", selection: $store.settings.smartPollIntervalMinutes) {
-                    Text("15 minutes").tag(15)
-                    Text("30 minutes (Default)").tag(30)
-                    Text("60 minutes").tag(60)
-                    Text("120 minutes").tag(120)
+                Picker(L10n.text("Background Check Interval"), selection: $store.settings.smartPollIntervalMinutes) {
+                    Text(L10n.text("15 minutes")).tag(15)
+                    Text(L10n.text("30 minutes (Default)")).tag(30)
+                    Text(L10n.text("60 minutes")).tag(60)
+                    Text(L10n.text("120 minutes")).tag(120)
                 }
                 .disabled(!store.settings.enableBackgroundSmartMonitoring)
 
@@ -629,7 +662,7 @@ struct SettingsWindowView: View {
                     step: 5
                 ) {
                     HStack {
-                        Text("NVMe / SSD Temperature Warning")
+                        Text(L10n.text("NVMe / SSD Temperature Warning"))
                         Spacer()
                         Text("\(store.settings.smartTempWarningCelsiusNVMe)°C")
                             .monospacedDigit()
@@ -643,7 +676,7 @@ struct SettingsWindowView: View {
                     step: 5
                 ) {
                     HStack {
-                        Text("HDD Temperature Warning")
+                        Text(L10n.text("HDD Temperature Warning"))
                         Spacer()
                         Text("\(store.settings.smartTempWarningCelsiusHDD)°C")
                             .monospacedDigit()
@@ -651,18 +684,18 @@ struct SettingsWindowView: View {
                     }
                 }
             } header: {
-                Text("Native S.M.A.R.T. Monitoring")
+                Text(L10n.text("Native S.M.A.R.T. Monitoring"))
             } footer: {
-                Text("Background polling skips drives with active fsck checks and never wakes unsupported USB bridges.")
+                Text(L10n.text("Background polling skips drives with active fsck checks and never wakes unsupported USB bridges."))
             }
 
             Section {
                 let internalDisk = IOKitSmartReader.detectInternalSystemDiskBSDName() ?? "disk0"
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Internal Mac SSD (/dev/\(internalDisk))")
+                        Text(L10n.text("Internal Mac SSD (/dev/\(internalDisk))"))
                             .font(.callout.weight(.medium))
-                        Text("Read-only NVMe wear, TBW, unsafe shutdowns, and temperature check.")
+                        Text(L10n.text("Read-only NVMe wear, TBW, unsafe shutdowns, and temperature check."))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -673,7 +706,7 @@ struct SettingsWindowView: View {
                         if store.isLoadingInternalSmart {
                             ProgressView().controlSize(.small)
                         } else {
-                            Text("Inspect Internal SSD")
+                            Text(L10n.text("Inspect Internal SSD"))
                         }
                     }
                     .disabled(store.isLoadingInternalSmart)
@@ -689,39 +722,39 @@ struct SettingsWindowView: View {
                     )
                 }
             } header: {
-                Text("System SSD (Read-Only)")
+                Text(L10n.text("System SSD (Read-Only)"))
             }
 
             Section {
                 HStack {
-                    TextField("Custom smartctl path (blank = auto-detect)", text: $store.settings.customSmartCtlPath)
+                    TextField(L10n.text("Custom smartctl path (blank = auto-detect)"), text: $store.settings.customSmartCtlPath)
                         .textFieldStyle(.roundedBorder)
-                    Button("Browse…") {
+                    Button(L10n.text("Browse…")) {
                         store.browseForSmartCtlPath()
                     }
                 }
 
                 if let resolved = store.resolvedSmartCtlPath() {
-                    Label("Detected smartctl: \(resolved)", systemImage: "checkmark.circle.fill")
+                    Label(L10n.text("Detected smartctl: \(resolved)"), systemImage: "checkmark.circle.fill")
                         .font(.caption)
                         .foregroundStyle(.green)
                 } else {
                     HStack {
-                        Label("smartctl not installed (optional for USB bridges)", systemImage: "info.circle")
+                        Label(L10n.text("smartctl not installed (optional for USB bridges)"), systemImage: "info.circle")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         Spacer()
                         let brewID = "settings-brew-smart"
-                        Button(store.copiedFeedbackID == brewID ? "Copied" : "Copy brew install smartmontools") {
+                        Button(store.copiedFeedbackID == brewID ? L10n.text("Copied") : L10n.text("Copy brew install smartmontools")) {
                             store.copyToClipboard("brew install smartmontools", feedbackID: brewID)
                         }
                         .controlSize(.small)
                     }
                 }
             } header: {
-                Text("Optional USB-Bridge Fallback (smartmontools)")
+                Text(L10n.text("Optional USB-Bridge Fallback (smartmontools)"))
             } footer: {
-                Text("macOS blocks SAT pass-through on most standard USB enclosures; installing smartctl adds probing for JMicron, Realtek, and ASMedia bridges.")
+                Text(L10n.text("macOS blocks SAT pass-through on most standard USB enclosures; installing smartctl adds probing for JMicron, Realtek, and ASMedia bridges."))
             }
 
             driveReliabilityLedgerSection
@@ -731,7 +764,7 @@ struct SettingsWindowView: View {
 
     @ViewBuilder
     private var driveReliabilityLedgerSection: some View {
-        Section("Drive Reliability & Repair History") {
+        Section(L10n.text("Drive Reliability & Repair History")) {
             let allKeys = Array(Set(store.volumeBaselines.keys).union(store.driveLedgers.keys)).sorted { lhs, rhs in
                 let leftName = store.driveLedgers[lhs]?.volumeName ?? store.volumeBaselines[lhs]?.volumeName ?? lhs
                 let rightName = store.driveLedgers[rhs]?.volumeName ?? store.volumeBaselines[rhs]?.volumeName ?? rhs
@@ -739,7 +772,7 @@ struct SettingsWindowView: View {
             }
 
             if allKeys.isEmpty {
-                Text("No drive reliability data or learned baselines yet. MountWatch records behavioral metrics automatically as external drives connect and mount.")
+                Text(L10n.text("No drive reliability data or learned baselines yet. MountWatch records behavioral metrics automatically as external drives connect and mount."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else {
@@ -762,7 +795,7 @@ struct SettingsWindowView: View {
                                         .foregroundStyle(.secondary)
                                 }
                                 if let baseline {
-                                    Text("ETA baseline: \(MountWatchFormatters.formatBytes(baseline.lastBytesScanned)) · \(baseline.checkCount) \(baseline.checkCount == 1 ? "check" : "checks")")
+                                    Text(L10n.text("ETA baseline: \(MountWatchFormatters.formatBytes(baseline.lastBytesScanned)) · \(baseline.checkCount) \(baseline.checkCount == 1 ? L10n.text("check") : L10n.text("checks"))"))
                                         .font(.caption2.monospacedDigit())
                                         .foregroundStyle(.tertiary)
                                 }
@@ -800,15 +833,15 @@ struct SettingsWindowView: View {
                                                 let speed = sample.averageBytesPerSecond > 0
                                                     ? " (\(MountWatchFormatters.formatSpeed(sample.averageBytesPerSecond)))"
                                                     : ""
-                                                let usedNote = sample.volumeUsedBytes.flatMap { $0 > 0 ? " · \(MountWatchFormatters.formatBytes($0)) used" : nil } ?? ""
+                                                let usedNote = sample.volumeUsedBytes.flatMap { $0 > 0 ? L10n.text(" · \(MountWatchFormatters.formatBytes($0)) used") : nil } ?? ""
                                                 Text("\(MountWatchFormatters.formatBytes(sample.bytesScanned))\(speed)\(usedNote)")
                                                     .foregroundStyle(.secondary)
                                             } else if let used = sample.volumeUsedBytes, used > 0 {
-                                                Text("\(MountWatchFormatters.formatBytes(used)) used")
+                                                Text(L10n.text("\(MountWatchFormatters.formatBytes(used)) used"))
                                                     .foregroundStyle(.secondary)
                                             }
                                             if sample.totalErrors > 0 {
-                                                Text("\(sample.totalErrors) err")
+                                                Text(L10n.text("\(sample.totalErrors) err"))
                                                     .foregroundStyle(.red)
                                             }
                                             Spacer()
@@ -820,7 +853,7 @@ struct SettingsWindowView: View {
                                 }
                                 .padding(.top, 4)
                             } label: {
-                                Text("Repair History (\(ledger.repairHistory.count))")
+                                Text(L10n.text("Repair History (\(ledger.repairHistory.count))"))
                                     .font(.caption2.weight(.medium))
                                     .foregroundStyle(.secondary)
                             }
@@ -850,11 +883,11 @@ struct SettingsWindowView: View {
                                                     .foregroundStyle(temp >= 70 ? .red : (temp >= 55 ? .orange : .primary))
                                             }
                                             if let wear = snap.percentageUsed {
-                                                Text("\(max(0, 100 - wear))% life")
+                                                Text(L10n.text("\(max(0, 100 - wear))% life"))
                                                     .foregroundStyle(.secondary)
                                             }
                                             if snap.mediaOrSectorErrors > 0 {
-                                                Text("\(snap.mediaOrSectorErrors) err")
+                                                Text(L10n.text("\(snap.mediaOrSectorErrors) err"))
                                                     .foregroundStyle(.red)
                                             }
                                             if let crc = snap.crcErrors, crc > 0 {
@@ -863,7 +896,7 @@ struct SettingsWindowView: View {
                                             }
                                             Spacer()
                                             if let passed = snap.passed {
-                                                Text(passed ? "PASSED" : "FAILED")
+                                                Text(passed ? L10n.text("PASSED") : L10n.text("FAILED"))
                                                     .foregroundStyle(passed ? Color.green : Color.red)
                                             }
                                         }
@@ -872,7 +905,7 @@ struct SettingsWindowView: View {
                                 }
                                 .padding(.top, 4)
                             } label: {
-                                Text("S.M.A.R.T. History (\(ledger.smartSnapshots.count))")
+                                Text(L10n.text("S.M.A.R.T. History (\(ledger.smartSnapshots.count))"))
                                     .font(.caption2.weight(.medium))
                                     .foregroundStyle(.secondary)
                             }
@@ -882,7 +915,7 @@ struct SettingsWindowView: View {
 
                 HStack {
                     Spacer()
-                    Button("Clear All Drive History", role: .destructive) {
+                    Button(L10n.text("Clear All Drive History"), role: .destructive) {
                         store.clearAllBaselines()
                     }
                 }
@@ -894,37 +927,37 @@ struct SettingsWindowView: View {
         Form {
             paneHeader(for: .notifications)
 
-            Section("macOS Permission") {
+            Section(L10n.text("macOS Permission")) {
                 notificationPermissionRow
             }
 
             Section {
-                Toggle("Enable macOS notifications", isOn: $store.settings.notifications.enabled)
-                Toggle("Play notification sound", isOn: $store.settings.notifications.playSound)
+                Toggle(L10n.text("Enable macOS notifications"), isOn: $store.settings.notifications.enabled)
+                Toggle(L10n.text("Play notification sound"), isOn: $store.settings.notifications.playSound)
                     .disabled(!store.settings.notifications.enabled)
             }
             .disabled(store.notificationPermissionStatus == .denied)
 
-            Section("Notify Me When") {
-                Toggle("Background fsck check starts", isOn: $store.settings.notifications.onCheckStarted)
-                Toggle("Volume mounts cleanly", isOn: $store.settings.notifications.onMountedCleanly)
-                Toggle("Drive reports retries, errors, or stalls", isOn: $store.settings.notifications.onHealthWarning)
-                Toggle("Mounted drive disconnects unexpectedly", isOn: $store.settings.notifications.onUnexpectedDisconnect)
-                Toggle("Check finishes without mounting", isOn: $store.settings.notifications.onFailedToMount)
-                Toggle("S.M.A.R.T. health, wear, or temperature alert", isOn: $store.settings.notifications.onSmartAlert)
-                Toggle("Drive slows down, wears out, or damages files", isOn: $store.settings.notifications.onHealthFinding)
+            Section(L10n.text("Notify Me When")) {
+                Toggle(L10n.text("Background fsck check starts"), isOn: $store.settings.notifications.onCheckStarted)
+                Toggle(L10n.text("Volume mounts cleanly"), isOn: $store.settings.notifications.onMountedCleanly)
+                Toggle(L10n.text("Drive reports retries, errors, or stalls"), isOn: $store.settings.notifications.onHealthWarning)
+                Toggle(L10n.text("Mounted drive disconnects unexpectedly"), isOn: $store.settings.notifications.onUnexpectedDisconnect)
+                Toggle(L10n.text("Check finishes without mounting"), isOn: $store.settings.notifications.onFailedToMount)
+                Toggle(L10n.text("S.M.A.R.T. health, wear, or temperature alert"), isOn: $store.settings.notifications.onSmartAlert)
+                Toggle(L10n.text("Drive slows down, wears out, or damages files"), isOn: $store.settings.notifications.onHealthFinding)
             }
             .disabled(!store.settings.notifications.enabled || store.notificationPermissionStatus == .denied)
 
             Section {
                 HStack(spacing: 10) {
-                    Button("Send Test Notification") {
+                    Button(L10n.text("Send Test Notification")) {
                         store.sendTestNotification()
                     }
                     .disabled(!store.isNotificationsAvailable || store.notificationPermissionStatus == .denied)
 
                     if store.testNotificationSentFeedback {
-                        Label("Sent", systemImage: "checkmark.circle.fill")
+                        Label(L10n.text("Sent"), systemImage: "checkmark.circle.fill")
                             .font(.caption)
                             .foregroundStyle(.green)
                     }
@@ -932,7 +965,7 @@ struct SettingsWindowView: View {
                     Spacer()
 
                     if !store.isNotificationsAvailable {
-                        Text("Requires running from MountWatch.app")
+                        Text(L10n.text("Requires running from MountWatch.app"))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -951,10 +984,10 @@ struct SettingsWindowView: View {
             HStack(spacing: 8) {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundStyle(.green)
-                Text("Notifications Allowed")
+                Text(L10n.text("Notifications Allowed"))
                     .font(.callout.weight(.medium))
                 Spacer()
-                Button("System Settings…") {
+                Button(L10n.text("System Settings…")) {
                     store.openSystemNotificationSettings()
                 }
                 .controlSize(.small)
@@ -965,14 +998,14 @@ struct SettingsWindowView: View {
                 Image(systemName: "bell.badge")
                     .foregroundStyle(Color.accentColor)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Permission Required")
+                    Text(L10n.text("Permission Required"))
                         .font(.callout.weight(.medium))
-                    Text("Allow MountWatch to alert you when background fsck checks or S.M.A.R.T. warnings occur.")
+                    Text(L10n.text("Allow MountWatch to alert you when background fsck checks or S.M.A.R.T. warnings occur."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("Allow Notifications") {
+                Button(L10n.text("Allow Notifications")) {
                     store.requestNotificationPermission()
                 }
                 .buttonStyle(.borderedProminent)
@@ -984,14 +1017,14 @@ struct SettingsWindowView: View {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Notifications Disabled in macOS")
+                    Text(L10n.text("Notifications Disabled in macOS"))
                         .font(.callout.weight(.medium))
-                    Text("Turn on Allow Notifications for MountWatch in System Settings.")
+                    Text(L10n.text("Turn on Allow Notifications for MountWatch in System Settings."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("Open Notification Settings…") {
+                Button(L10n.text("Open Notification Settings…")) {
                     store.openSystemNotificationSettings()
                 }
                 .buttonStyle(.borderedProminent)
@@ -999,7 +1032,7 @@ struct SettingsWindowView: View {
             }
 
         case .unavailable:
-            Label("Run MountWatch.app to enable macOS notifications.", systemImage: "info.circle")
+            Label(L10n.text("Run MountWatch.app to enable macOS notifications."), systemImage: "info.circle")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -1012,13 +1045,13 @@ struct SettingsWindowView: View {
             customNamesSection
 
             Section {
-                Toggle("Show mounted .dmg Disk Images", isOn: $store.settings.includeMountedDiskImages)
+                Toggle(L10n.text("Show mounted .dmg Disk Images"), isOn: $store.settings.includeMountedDiskImages)
 
                 HStack {
-                    TextField("Ignore volume name, UUID, or BSD name", text: $newIgnoredVolume)
+                    TextField(L10n.text("Ignore volume name, UUID, or BSD name"), text: $newIgnoredVolume)
                         .textFieldStyle(.roundedBorder)
                         .onSubmit(addIgnored)
-                    Button("Add", action: addIgnored)
+                    Button(L10n.text("Add"), action: addIgnored)
                         .disabled(newIgnoredVolume.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
 
@@ -1028,11 +1061,11 @@ struct SettingsWindowView: View {
                 if !quickIgnoreCandidates.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
-                            Text("Connected:")
+                            Text(L10n.text("Connected:"))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                             ForEach(quickIgnoreCandidates.prefix(4)) { volume in
-                                Button("+ Ignore \(volume.displayName)") {
+                                Button(L10n.text("+ Ignore \(volume.displayName)")) {
                                     store.addIgnoredVolume(volume.displayName)
                                 }
                                 .controlSize(.small)
@@ -1048,7 +1081,7 @@ struct SettingsWindowView: View {
                             Text(item)
                                 .font(.callout)
                             Spacer()
-                            Button("Remove") {
+                            Button(L10n.text("Remove")) {
                                 store.removeIgnoredVolume(item)
                             }
                             .buttonStyle(.borderless)
@@ -1057,28 +1090,28 @@ struct SettingsWindowView: View {
                     }
                 }
             } header: {
-                Text("Volume Filters")
+                Text(L10n.text("Volume Filters"))
             } footer: {
-                Text("macOS hidden system mounts and CoreSimulator runtime images are always excluded.")
+                Text(L10n.text("macOS hidden system mounts and CoreSimulator runtime images are always excluded."))
             }
 
-            Section("Command-Line Tool (mountwatch)") {
+            Section(L10n.text("Command-Line Tool (mountwatch)")) {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         if let path = store.installedCLIPath {
-                            Label("Installed at \(path)", systemImage: "checkmark.circle.fill")
+                            Label(L10n.text("Installed at \(path)"), systemImage: "checkmark.circle.fill")
                                 .font(.callout)
                                 .foregroundStyle(.green)
                         } else {
-                            Text("Not installed on PATH")
+                            Text(L10n.text("Not installed on PATH"))
                                 .font(.callout.weight(.medium))
-                            Text("Install symlink to /usr/local/bin/mountwatch for terminal scripting.")
+                            Text(L10n.text("Install symlink to /usr/local/bin/mountwatch for terminal scripting."))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
                     }
                     Spacer()
-                    Button(store.installedCLIPath == nil ? "Install to /usr/local/bin" : "Reinstall Symlink") {
+                    Button(store.installedCLIPath == nil ? L10n.text("Install to /usr/local/bin") : L10n.text("Reinstall Symlink")) {
                         store.installCLIToPath()
                     }
                 }
@@ -1089,13 +1122,13 @@ struct SettingsWindowView: View {
                 }
             }
 
-            Section("Check History (\(store.recentHistory.count))") {
+            Section(L10n.text("Check History (\(store.recentHistory.count))")) {
                 if store.recentHistory.isEmpty {
-                    Text("No completed filesystem checks recorded yet.")
+                    Text(L10n.text("No completed filesystem checks recorded yet."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else {
-                    TextField("Filter by volume name, filesystem, or device…", text: $historySearchQuery)
+                    TextField(L10n.text("Filter by volume name, filesystem, or device…"), text: $historySearchQuery)
                         .textFieldStyle(.roundedBorder)
 
                     let query = historySearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -1116,7 +1149,7 @@ struct SettingsWindowView: View {
                                         .font(.caption2.monospacedDigit())
                                         .foregroundStyle(.secondary)
                                 }
-                                Text("\(repairOutcomeLabel(record.outcome)) · \(MountWatchFormatters.formatElapsed(record.durationSeconds)) · \(MountWatchFormatters.formatBytes(record.totalBytesRead)) read · R:\(record.readErrors)/W:\(record.writeErrors) err")
+                                Text(L10n.text("\(repairOutcomeLabel(record.outcome)) · \(MountWatchFormatters.formatElapsed(record.durationSeconds)) · \(MountWatchFormatters.formatBytes(record.totalBytesRead)) read · R:\(record.readErrors)/W:\(record.writeErrors) err"))
                                     .font(.caption2.monospacedDigit())
                                     .foregroundStyle(.secondary)
                             }
@@ -1135,36 +1168,42 @@ struct SettingsWindowView: View {
 
                     HStack {
                         Spacer()
-                        Button("Clear History", role: .destructive) {
+                        Button(L10n.text("Clear History"), role: .destructive) {
                             store.clearHistory()
                         }
                     }
                 }
             }
 
-            Section("History & Diagnostics") {
-                Picker("History Retention", selection: $store.settings.historyRetentionLimit) {
-                    Text("25 checks").tag(25)
-                    Text("50 checks (Default)").tag(50)
-                    Text("100 checks").tag(100)
-                    Text("200 checks").tag(200)
+            Section(L10n.text("History & Diagnostics")) {
+                Picker(L10n.text("History Retention"), selection: $store.settings.historyRetentionLimit) {
+                    Text(L10n.text("25 checks")).tag(25)
+                    Text(L10n.text("50 checks (Default)")).tag(50)
+                    Text(L10n.text("100 checks")).tag(100)
+                    Text(L10n.text("200 checks")).tag(200)
                 }
 
-                HStack {
-                    Button("Reveal history.json") {
-                        store.revealHistoryFile()
-                    }
-                    Button("Export History JSON…") {
-                        store.exportHistoryJSON()
-                    }
-                    Button(store.copiedFeedbackID == "full-diagnostic-report" ? "Copied Report" : "Copy Full Diagnostic Report") {
-                        store.copyFullDiagnosticReport()
-                    }
-                    .help("Copies a Markdown summary for bug reports (includes volume names, hardware models, S.M.A.R.T. metrics, and recent disk logs)")
+                ViewThatFits(in: .horizontal) {
+                    HStack { exportButtons }
+                    VStack(alignment: .leading) { exportButtons }
                 }
             }
         }
         .formStyle(.grouped)
+    }
+
+    @ViewBuilder
+    private var exportButtons: some View {
+        Button(L10n.text("Reveal history.json")) {
+            store.revealHistoryFile()
+        }
+        Button(L10n.text("Export History JSON…")) {
+            store.exportHistoryJSON()
+        }
+        Button(store.copiedFeedbackID == "full-diagnostic-report" ? L10n.text("Copied Report") : L10n.text("Copy Full Diagnostic Report")) {
+            store.copyFullDiagnosticReport()
+        }
+        .help(L10n.text("Copies a Markdown summary for bug reports (includes volume names, hardware models, S.M.A.R.T. metrics, and recent disk logs)"))
     }
 
     private var customNamesSection: some View {
@@ -1183,7 +1222,7 @@ struct SettingsWindowView: View {
 
         return Section {
             if store.hubReports.isEmpty && connectedVolumes.isEmpty && !hasAnyAliases {
-                Text("Right-click any hub or drive in the popover to assign a local nickname, or connect a drive here.")
+                Text(L10n.text("Right-click any hub or drive in the popover to assign a local nickname, or connect a drive here."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -1194,18 +1233,20 @@ struct SettingsWindowView: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(report.displayName)
                             .font(.callout.weight(.medium))
-                        Text(report.macPortLabel ?? "USB Hub")
+                        Text(report.macPortLabel ?? L10n.text("USB Hub"))
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 8)
                     TextField(
-                        "Custom hub name",
+                        L10n.text("Custom hub name"),
                         text: Binding(
                             get: { store.customAlias(for: report) ?? "" },
                             set: { store.setCustomHubName($0, forHardwareKey: key) }
-                        )
+                        ),
+                        prompt: Text(L10n.text("Custom hub name"))
                     )
+                    .labelsHidden()
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 190)
 
@@ -1224,18 +1265,20 @@ struct SettingsWindowView: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(volume.displayName)
                             .font(.callout.weight(.medium))
-                        Text("/dev/\(volume.bsdName) · \((volume.filesystemKind ?? "disk").uppercased())")
+                        Text("/dev/\(volume.bsdName) · \((volume.filesystemKind ?? L10n.text("disk")).uppercased())")
                             .font(.caption2.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 8)
                     TextField(
-                        "Custom drive name",
+                        L10n.text("Custom drive name"),
                         text: Binding(
                             get: { store.customAlias(for: volume) ?? "" },
                             set: { store.setCustomDriveName($0, forVolumeKey: key) }
-                        )
+                        ),
+                        prompt: Text(L10n.text("Custom drive name"))
                     )
+                    .labelsHidden()
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 190)
 
@@ -1253,7 +1296,7 @@ struct SettingsWindowView: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(entry.value)
                             .font(.callout.weight(.medium))
-                        Text("Saved Hub · \(entry.key)")
+                        Text(L10n.text("Saved Hub · \(entry.key)"))
                             .font(.caption2.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
@@ -1270,7 +1313,7 @@ struct SettingsWindowView: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(entry.value)
                             .font(.callout.weight(.medium))
-                        Text("Saved Drive · \(entry.key)")
+                        Text(L10n.text("Saved Drive · \(entry.key)"))
                             .font(.caption2.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
@@ -1285,15 +1328,15 @@ struct SettingsWindowView: View {
             if hasAnyAliases {
                 HStack {
                     Spacer()
-                    Button("Clear All Custom Names", role: .destructive) {
+                    Button(L10n.text("Clear All Custom Names"), role: .destructive) {
                         store.clearAllCustomNames()
                     }
                 }
             }
         } header: {
-            Text("Custom Names")
+            Text(L10n.text("Custom Names"))
         } footer: {
-            Text("Local display nicknames only — MountWatch never modifies disk labels or firmware.")
+            Text(L10n.text("Local display nicknames only — MountWatch never modifies disk labels or firmware."))
         }
     }
 
@@ -1301,31 +1344,31 @@ struct SettingsWindowView: View {
     private func updateStatusBanner(for result: UpdateCheckResult) -> some View {
         switch result {
         case .upToDate(let current):
-            Label("MountWatch v\(current) is up to date.", systemImage: "checkmark.circle.fill")
+            Label(L10n.text("MountWatch v\(current) is up to date."), systemImage: "checkmark.circle.fill")
                 .font(.caption)
                 .foregroundStyle(.green)
 
         case .updateAvailable(let latest, let releaseURL, _, let assetDownloadURL):
             HStack(spacing: 8) {
-                Label("MountWatch v\(latest) is available", systemImage: "arrow.down.circle.fill")
+                Label(L10n.text("MountWatch v\(latest) is available"), systemImage: "arrow.down.circle.fill")
                     .font(.caption.weight(.medium))
                     .foregroundStyle(Color.accentColor)
                 Spacer()
                 if let assetDownloadURL {
-                    Link("Download", destination: assetDownloadURL)
+                    Link(L10n.text("Download"), destination: assetDownloadURL)
                         .controlSize(.small)
                 }
-                Link("Open Release", destination: releaseURL)
+                Link(L10n.text("Open Release"), destination: releaseURL)
                     .controlSize(.small)
                 let brewID = "update-brew-upgrade"
-                Button(store.copiedFeedbackID == brewID ? "Copied" : "Copy brew upgrade") {
+                Button(store.copiedFeedbackID == brewID ? L10n.text("Copied") : L10n.text("Copy brew upgrade")) {
                     store.copyToClipboard("brew upgrade --cask mountwatch", feedbackID: brewID)
                 }
                 .controlSize(.small)
             }
 
         case .failed(let message):
-            Label("Update check failed: \(message)", systemImage: "exclamationmark.triangle")
+            Label(L10n.text("Update check failed: \(message)"), systemImage: "exclamationmark.triangle")
                 .font(.caption)
                 .foregroundStyle(.orange)
         }
@@ -1375,13 +1418,13 @@ struct SettingsWindowView: View {
     private func repairOutcomeLabel(_ outcome: CheckOutcome) -> String {
         switch outcome {
         case .mounted:
-            return "Mounted"
+            return L10n.text("Mounted")
         case .failedToMount:
-            return "Mount Failed"
+            return L10n.text("Mount Failed")
         case .interrupted:
-            return "Interrupted"
+            return L10n.text("Interrupted")
         case .unexpectedDisconnect:
-            return "Disconnected"
+            return L10n.text("Disconnected")
         }
     }
 }

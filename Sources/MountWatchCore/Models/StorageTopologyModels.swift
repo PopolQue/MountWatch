@@ -133,7 +133,7 @@ public enum StorageTopologyTreeBuilder: Sendable {
                 if !hubDeviceNodes.isEmpty {
                     let bestSpeed = directDeviceNodes.compactMap(\.speedLabel).first { $0.contains("Gbps") }
                         ?? directDeviceNodes.compactMap(\.speedLabel).first
-                    let laneLabel = bestSpeed.map { ($0.contains("Gbps") ? "USB 3" : "USB 2.0") + " Root (\($0))" } ?? "USB Root"
+                    let laneLabel = bestSpeed.map { ($0.contains("Gbps") ? "USB 3" : "USB 2.0") + L10n.text(" Root (\($0))") } ?? L10n.text("USB Root")
                     let lanePipe = maxChildPipe(builtDirect, fallback: .highSpeed)
                     enclosureChildren.append(
                         StorageTreeNode(
@@ -150,7 +150,7 @@ public enum StorageTopologyTreeBuilder: Sendable {
             } else if report.idleSuperSpeedPortCount > 0 && !hubDeviceNodes.isEmpty {
                 let ssSpeed = report.superSpeedRootSpeedLabel ?? "5 Gbps"
                 let openCount = report.idleSuperSpeedPortCount
-                let laneLabel = "USB 3 Root (\(ssSpeed) · 0/\(openCount) ports)"
+                let laneLabel = L10n.text("USB 3 Root (\(ssSpeed) · 0/\(openCount) ports)")
                 enclosureChildren.append(
                     StorageTreeNode(
                         id: "\(report.id)-idle-ss-lane",
@@ -199,7 +199,7 @@ public enum StorageTopologyTreeBuilder: Sendable {
                 children: enclosureChildren
             )
 
-            let portTitle = report.macPortLabel.map { "\($0) (Mac)" } ?? "USB Port (Mac)"
+            let portTitle = report.macPortLabel.map { "\($0) (Mac)" } ?? L10n.text("USB Port (Mac)")
             rootNodes.append(
                 StorageTreeNode(
                     id: "mac-\(report.id)",
@@ -233,9 +233,9 @@ public enum StorageTopologyTreeBuilder: Sendable {
             if let macPort = link?.macPortLabel, !macPort.isEmpty {
                 groupLabel = "\(macPort) (Mac)"
             } else if firstVol?.isVirtualDiskImage == true {
-                groupLabel = "Disk Images"
+                groupLabel = L10n.text("Disk Images")
             } else {
-                groupLabel = "Direct to Mac"
+                groupLabel = L10n.text("Direct to Mac")
             }
             directGroups[groupLabel, default: []].append(whole)
         }

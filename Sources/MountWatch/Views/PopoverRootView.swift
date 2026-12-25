@@ -131,22 +131,22 @@ struct PopoverRootView: View {
             }
         }
         .alert(
-            "Mount \(pendingReadOnlyMountVolume?.displayName ?? "Volume") Read-Only?",
+            L10n.text("Mount \(pendingReadOnlyMountVolume?.displayName ?? L10n.text("Volume")) Read-Only?"),
             isPresented: Binding(
                 get: { pendingReadOnlyMountVolume != nil },
                 set: { if !$0 { pendingReadOnlyMountVolume = nil } }
             ),
             presenting: pendingReadOnlyMountVolume
         ) { volume in
-            Button("Mount Read-Only") {
+            Button(L10n.text("Mount Read-Only")) {
                 pendingReadOnlyMountVolume = nil
                 store.mountReadOnly(volume)
             }
-            Button("Cancel", role: .cancel) {
+            Button(L10n.text("Cancel"), role: .cancel) {
                 pendingReadOnlyMountVolume = nil
             }
         } message: { volume in
-            Text("MountWatch will run diskutil mount readOnly on /dev/\(volume.bsdName) and check for any active fsck pass on /dev/\(volume.wholeDiskBSDName) first. If macOS is still holding or repairing the volume, wait until the check finishes before forcing a mount.")
+            Text(L10n.text("MountWatch will run diskutil mount readOnly on /dev/\(volume.bsdName) and check for any active fsck pass on /dev/\(volume.wholeDiskBSDName) first. If macOS is still holding or repairing the volume, wait until the check finishes before forcing a mount."))
         }
     }
 
@@ -297,9 +297,9 @@ struct PopoverRootView: View {
                 }
                 .buttonStyle(HoverIconButtonStyle())
                 .keyboardShortcut(",", modifiers: .command)
-                .help("Advanced Settings (⌘,)")
-                .accessibilityLabel("Advanced Settings")
-                .accessibilityHint("Opens MountWatch preferences window")
+                .help(L10n.text("Advanced Settings (⌘,)"))
+                .accessibilityLabel(L10n.text("Advanced Settings"))
+                .accessibilityHint(L10n.text("Opens MountWatch preferences window"))
 
                 Button {
                     if !reduceMotion {
@@ -315,9 +315,9 @@ struct PopoverRootView: View {
                 }
                 .buttonStyle(HoverIconButtonStyle())
                 .keyboardShortcut("r", modifiers: .command)
-                .help("Refresh disk and fsck state (⌘R)")
+                .help(L10n.text("Refresh disk and fsck state (⌘R)"))
                 .accessibilityLabel(L10n.tr("app.refresh", default: "Refresh"))
-                .accessibilityHint("Rescans external drives and background checks")
+                .accessibilityHint(L10n.text("Rescans external drives and background checks"))
             }
         }
     }
@@ -370,7 +370,7 @@ struct PopoverRootView: View {
 
     private var unmountedVolumesSection: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Unmounted External Partitions")
+            Text(L10n.text("Unmounted External Partitions"))
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
 
@@ -389,7 +389,7 @@ struct PopoverRootView: View {
                             let alias = store.customAlias(for: volume)
                             Text(resolvedName)
                                 .font(.subheadline.weight(.medium))
-                                .help(alias != nil ? "Volume: \(volume.displayName) (/dev/\(volume.bsdName))" : resolvedName)
+                                .help(alias != nil ? L10n.text("Volume: \(volume.displayName) (/dev/\(volume.bsdName))") : resolvedName)
                             Text("\(volume.hardwareSubtitle) · \((volume.filesystemKind ?? "unknown").uppercased()) · /dev/\(volume.bsdName)")
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
@@ -402,7 +402,7 @@ struct PopoverRootView: View {
 
                     HStack(spacing: 8) {
                         if let stats {
-                            Text("IOKit: \(stats.totalErrors) errors · \(stats.totalRetries) retries")
+                            Text(L10n.text("IOKit: \(stats.totalErrors) errors · \(stats.totalRetries) retries"))
                                 .font(.caption2.monospacedDigit())
                                 .foregroundStyle(stats.totalErrors > 0 ? .red : .secondary)
                         }
@@ -417,7 +417,7 @@ struct PopoverRootView: View {
                     let blockingFsck = store.activeFsckBlocking(volume)
                     if let blockingFsck {
                         Label(
-                            "\(blockingFsck.executableName) (PID \(blockingFsck.pid)) is active on /dev/\(volume.wholeDiskBSDName) — wait before mounting.",
+                            L10n.text("\(blockingFsck.executableName) (PID \(blockingFsck.pid)) is active on /dev/\(volume.wholeDiskBSDName) — wait before mounting."),
                             systemImage: "exclamationmark.triangle.fill"
                         )
                         .font(.caption2)
@@ -460,7 +460,7 @@ struct PopoverRootView: View {
                                 .buttonStyle(.borderedProminent)
                                 .controlSize(.mini)
                                 .disabled(isAnyMounting || blockingFsck != nil)
-                                .help(blockingFsck != nil ? "Wait for active fsck to finish before mounting" : "Mount \(volume.displayName)")
+                                .help(blockingFsck != nil ? L10n.text("Wait for active fsck to finish before mounting") : L10n.text("Mount \(volume.displayName)"))
 
                                 Button {
                                     pendingReadOnlyMountVolume = volume
@@ -476,7 +476,7 @@ struct PopoverRootView: View {
                                 .disabled(isAnyMounting || blockingFsck != nil)
 
                                 let cmdID = "ro-\(volume.bsdName)"
-                                Button(store.copiedFeedbackID == cmdID ? "Copied" : "Copy Cmd") {
+                                Button(store.copiedFeedbackID == cmdID ? L10n.text("Copied") : L10n.text("Copy Cmd")) {
                                     store.copyToClipboard(
                                         "diskutil mount readOnly /dev/\(volume.bsdName)",
                                         feedbackID: cmdID
@@ -506,7 +506,7 @@ struct PopoverRootView: View {
                             .buttonStyle(.bordered)
                             .controlSize(.mini)
 
-                            Button("Disk Utility") {
+                            Button(L10n.text("Disk Utility")) {
                                 store.openDiskUtility()
                             }
                             .buttonStyle(.bordered)
@@ -553,17 +553,17 @@ struct PopoverRootView: View {
                             store.openDiskUtility()
                         }
                     } else {
-                        Button("Mount") {
+                        Button(L10n.text("Mount")) {
                             store.mount(volume)
                         }
                         .disabled(blockingFsck != nil)
-                        Button("Mount Read-Only…") {
+                        Button(L10n.text("Mount Read-Only…")) {
                             pendingReadOnlyMountVolume = volume
                         }
                         .disabled(blockingFsck != nil)
                     }
                     Divider()
-                    Button("Rename Drive…") {
+                    Button(L10n.text("Rename Drive…")) {
                         activeRenameTarget = RenameTarget(
                             id: "drive-\(volKey)",
                             kind: .drive(volumeKey: volKey),
@@ -572,12 +572,12 @@ struct PopoverRootView: View {
                         )
                     }
                     if alias != nil {
-                        Button("Reset Name") {
+                        Button(L10n.text("Reset Name")) {
                             store.removeCustomDriveName(forVolumeKey: volKey)
                         }
                     }
                     Divider()
-                    Button("Check S.M.A.R.T.") {
+                    Button(L10n.text("Check S.M.A.R.T.")) {
                         store.inspectSmart(forWholeDisk: volume.wholeDiskBSDName)
                     }
                 }
@@ -587,7 +587,7 @@ struct PopoverRootView: View {
 
     private var mountedVolumesSection: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Connected External Volumes")
+            Text(L10n.text("Connected External Volumes"))
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
 
@@ -613,7 +613,7 @@ struct PopoverRootView: View {
                             .font(.caption.weight(.semibold))
                             .lineLimit(1)
                             .truncationMode(.middle)
-                            .help(store.customAlias(for: volume) != nil ? "Volume: \(volume.displayName) (/dev/\(volume.bsdName))" : store.displayName(for: volume))
+                            .help(store.customAlias(for: volume) != nil ? L10n.text("Volume: \(volume.displayName) (/dev/\(volume.bsdName))") : store.displayName(for: volume))
                         if let activity, activity.isActivelyTransferring {
                             Text(activity.compactRateLabel)
                                 .font(.caption2.monospacedDigit().weight(.medium))
@@ -628,9 +628,9 @@ struct PopoverRootView: View {
                                 .padding(.horizontal, 5)
                                 .padding(.vertical, 1)
                                 .background(Capsule().fill(.orange.opacity(0.14)))
-                                .help("Usually connects at \(downgradedPeak) — check cable or port")
+                                .help(L10n.text("Usually connects at \(downgradedPeak) — check cable or port"))
                         } else if volume.isNonJournaled && store.settings.showNonJournaledReminder {
-                            Text("eject safely")
+                            Text(L10n.text("eject safely"))
                                 .font(.caption2)
                                 .foregroundStyle(.orange)
                                 .padding(.horizontal, 5)
@@ -664,7 +664,7 @@ struct PopoverRootView: View {
                                     .background(Capsule().fill(tempColor.opacity(0.13)))
                             }
                             .buttonStyle(.plain)
-                            .help(smartCached.summary)
+                            .help(smartCached.localizedSummary)
                         }
                         Spacer(minLength: 4)
                         Text(MountWatchFormatters.formatBytes(volume.mediaSizeBytes))
@@ -676,16 +676,16 @@ struct PopoverRootView: View {
                     HStack(alignment: .center, spacing: 6) {
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 4) {
-                                Text((volume.filesystemKind ?? "disk").uppercased())
+                                Text((volume.filesystemKind ?? L10n.text("disk")).uppercased())
                                 if let freeBytes = volume.volumeFreeBytes {
-                                    Text("· \(MountWatchFormatters.formatBytes(freeBytes)) free")
+                                    Text(L10n.text("· \(MountWatchFormatters.formatBytes(freeBytes)) free"))
                                         .foregroundStyle(volume.isLowFreeSpace ? .orange : .secondary)
                                 }
                                 if let stats, stats.totalErrors > 0 {
-                                    Text("· \(stats.totalErrors) I/O errors")
+                                    Text(L10n.text("· \(stats.totalErrors) I/O errors"))
                                         .foregroundStyle(.red)
                                 } else if stats != nil {
-                                    Text("· 0 errors")
+                                    Text(L10n.text("· 0 errors"))
                                         .foregroundStyle(.green)
                                 }
                             }
@@ -700,7 +700,7 @@ struct PopoverRootView: View {
                                             .help(link.hubTooltip ?? link.badgeText)
                                     }
                                     if let baseline {
-                                        Text("· \(baseline.checkCount) \(baseline.checkCount == 1 ? "check" : "checks")")
+                                        Text("· \(baseline.checkCount) \(baseline.checkCount == 1 ? L10n.text("check") : L10n.text("checks"))")
                                             .foregroundStyle(.tertiary)
                                     }
                                 }
@@ -737,7 +737,7 @@ struct PopoverRootView: View {
                                 .buttonStyle(.bordered)
                                 .controlSize(.mini)
                                 .disabled(isLoadingSmart)
-                                .help("Inspect S.M.A.R.T. health")
+                                .help(L10n.text("Inspect S.M.A.R.T. health"))
                             }
 
                             Button {
@@ -752,8 +752,8 @@ struct PopoverRootView: View {
                             .buttonStyle(.bordered)
                             .controlSize(.mini)
                             .disabled(isEjecting)
-                            .help("Safely eject \(volume.displayName)")
-                            .accessibilityLabel("Eject \(volume.displayName)")
+                            .help(L10n.text("Safely eject \(volume.displayName)"))
+                            .accessibilityLabel(L10n.text("Eject \(volume.displayName)"))
                         }
                     }
 
@@ -805,24 +805,24 @@ struct PopoverRootView: View {
                 )
                 .contextMenu {
                     let alias = store.customAlias(for: volume)
-                    Button("Unmount (Keep Connected)") {
+                    Button(L10n.text("Unmount (Keep Connected)")) {
                         store.unmount(volume)
                     }
-                    Button("Eject Safely") {
+                    Button(L10n.text("Eject Safely")) {
                         store.eject(volume)
                     }
-                    Button("Inspect Open Files…") {
+                    Button(L10n.text("Inspect Open Files…")) {
                         store.inspectOpenFiles(for: volume)
                     }
                     Divider()
-                    Button("Drive Health History") {
+                    Button(L10n.text("Drive Health History")) {
                         toggleLedgerDrawer(forVolumeKey: volKey)
                     }
-                    Button(store.isSleepGuardEnabled(forVolumeKey: volKey) ? "✓ Unmount on Sleep" : "Unmount on Sleep") {
+                    Button(store.isSleepGuardEnabled(forVolumeKey: volKey) ? L10n.text("✓ Unmount on Sleep") : L10n.text("Unmount on Sleep")) {
                         store.toggleSleepGuard(forVolumeKey: volKey)
                     }
                     Divider()
-                    Button("Rename Drive…") {
+                    Button(L10n.text("Rename Drive…")) {
                         activeRenameTarget = RenameTarget(
                             id: "drive-\(volKey)",
                             kind: .drive(volumeKey: volKey),
@@ -831,12 +831,12 @@ struct PopoverRootView: View {
                         )
                     }
                     if alias != nil {
-                        Button("Reset Name") {
+                        Button(L10n.text("Reset Name")) {
                             store.removeCustomDriveName(forVolumeKey: volKey)
                         }
                     }
                     Divider()
-                    Button("Check S.M.A.R.T.") {
+                    Button(L10n.text("Check S.M.A.R.T.")) {
                         store.inspectSmart(forWholeDisk: volume.wholeDiskBSDName)
                     }
                 }
@@ -942,19 +942,19 @@ struct PopoverRootView: View {
         if case .unexpectedDisconnect = record.outcome {
             return outcomeLabel(for: record.outcome)
         }
-        return "\(outcomeLabel(for: record.outcome)) · \(MountWatchFormatters.formatElapsed(record.durationSeconds)) · \(MountWatchFormatters.formatBytes(record.totalBytesRead)) read"
+        return L10n.text("\(outcomeLabel(for: record.outcome)) · \(MountWatchFormatters.formatElapsed(record.durationSeconds)) · \(MountWatchFormatters.formatBytes(record.totalBytesRead)) read")
     }
 
     private func outcomeLabel(for outcome: CheckOutcome) -> String {
         switch outcome {
         case .mounted:
-            return "Mounted cleanly"
+            return L10n.text("Mounted cleanly")
         case .interrupted:
-            return "Disconnected mid-check"
+            return L10n.text("Disconnected mid-check")
         case .failedToMount:
-            return "Finished without mounting"
+            return L10n.text("Finished without mounting")
         case .unexpectedDisconnect:
-            return "Disconnected unexpectedly"
+            return L10n.text("Disconnected unexpectedly")
         }
     }
 
@@ -981,12 +981,12 @@ struct PopoverRootView: View {
                     .buttonStyle(.bordered)
                     .controlSize(.mini)
                     .disabled(store.isEjectingAll)
-                    .help("Safely eject all connected external drives")
+                    .help(L10n.text("Safely eject all connected external drives"))
                 }
 
                 HStack(spacing: 2) {
-                    viewModeButton(mode: .tree, icon: "list.bullet.indent", help: "Hardware-to-Volume Tree")
-                    viewModeButton(mode: .list, icon: "list.bullet", help: "Flat Drive List")
+                    viewModeButton(mode: .tree, icon: "list.bullet.indent", help: L10n.text("Hardware-to-Volume Tree"))
+                    viewModeButton(mode: .list, icon: "list.bullet", help: L10n.text("Flat Drive List"))
                 }
                 .padding(2)
                 .background(

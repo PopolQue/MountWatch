@@ -6,20 +6,20 @@ struct SettingsSectionView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            toggleRow("Prevent sleep while checking", isOn: $store.preventSleepWhileChecking)
-            toggleRow("Notify when check finishes", isOn: $store.notificationsEnabled)
-            toggleRow("Show live speed in menu bar", isOn: $store.showSpeedInMenuBar)
+            toggleRow(L10n.text("Prevent sleep while checking"), isOn: $store.preventSleepWhileChecking)
+            toggleRow(L10n.text("Notify when check finishes"), isOn: $store.notificationsEnabled)
+            toggleRow(L10n.text("Show live speed in menu bar"), isOn: $store.showSpeedInMenuBar)
             toggleRow(
-                "Launch at Login",
+                L10n.text("Launch at Login"),
                 isOn: Binding(
                     get: { store.launchAtLogin },
                     set: { store.toggleLaunchAtLogin($0) }
                 )
             )
-            toggleRow("Show icon in Dock", isOn: $store.settings.showInDock)
+            toggleRow(L10n.text("Show icon in Dock"), isOn: $store.settings.showInDock)
 
             HStack {
-                Text("Sleep-Guard")
+                Text(L10n.text("Sleep-Guard"))
                     .font(.caption)
                     .lineLimit(1)
                 Spacer(minLength: 8)
@@ -31,7 +31,7 @@ struct SettingsSectionView: View {
                 .labelsHidden()
                 .pickerStyle(.menu)
                 .controlSize(.small)
-                .accessibilityLabel("Sleep-Guard mode")
+                .accessibilityLabel(L10n.text("Sleep-Guard mode"))
             }
 
             if let note = store.loginItemNote {

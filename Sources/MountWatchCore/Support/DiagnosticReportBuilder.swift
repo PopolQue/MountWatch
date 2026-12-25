@@ -20,6 +20,48 @@ public enum DiagnosticReportBuilder: Sendable {
         systemLogs: [SystemLogEntry],
         generatedAt: Date = Date()
     ) -> String {
+        L10n.inEnglish {
+            englishReport(
+                appVersion: appVersion,
+                appBuild: appBuild,
+                macOSVersion: macOSVersion,
+                activeSessions: activeSessions,
+                externalVolumes: externalVolumes,
+                diskStats: diskStats,
+                diskLinks: diskLinks,
+                diskContexts: diskContexts,
+                hubReports: hubReports,
+                driveLedgers: driveLedgers,
+                smartReports: smartReports,
+                assessments: assessments,
+                customHubAliases: customHubAliases,
+                customDriveAliases: customDriveAliases,
+                recentHistory: recentHistory,
+                systemLogs: systemLogs,
+                generatedAt: generatedAt
+            )
+        }
+    }
+
+    private static func englishReport(
+        appVersion: String,
+        appBuild: String,
+        macOSVersion: String,
+        activeSessions: [ActiveCheckSession],
+        externalVolumes: [DiskVolumeInfo],
+        diskStats: [String: IOBlockStorageStats],
+        diskLinks: [String: DiskLinkInfo],
+        diskContexts: [String: DiskBackgroundContext],
+        hubReports: [USBHubReport],
+        driveLedgers: [String: DriveReliabilityLedger],
+        smartReports: [String: SmartHealthReport],
+        assessments: [DriveAssessment],
+        customHubAliases: [String: String],
+        customDriveAliases: [String: String],
+        recentHistory: [CompletedCheckRecord],
+        systemLogs: [SystemLogEntry],
+        generatedAt: Date
+    ) -> String {
         let iso = ISO8601DateFormatter()
         iso.formatOptions = [.withInternetDateTime]
 
