@@ -29,7 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **`mountwatch wait` outcome:** Waits until a finished check's volume has mounted or failed to mount before exiting, instead of reporting success as soon as `fsck` exits. Checks on an APFS physical store now count as mounted when one of its volumes mounts.
 - **USB hub fault warnings:** Only faults that happen while MountWatch is watching cause a warning, until 24 hours pass without a new one. Older totals, which macOS keeps until the Mac restarts, are shown as a note. An overcurrent is reported once instead of twice.
-- **USB 2 label:** Drives connected at USB 2 speed are no longer labelled `USB 3 (480 Mbps)`.
+- **USB 2 label:** Drives connected at USB 2 speed are no longer labelled `USB 3 (480 Mbps)`, or listed under a `USB 3 Root` heading in the tree view.
 - **Temperature warnings:** The menu bar, badges, and CLI use your configured NVMe/HDD limits instead of a fixed 65 °C.
 
 ## [0.4.1] - 2026-12-17

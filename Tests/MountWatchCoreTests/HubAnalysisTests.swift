@@ -266,6 +266,29 @@ struct HubAnalysisTests {
         #expect(new.earlierFaultsNote == nil)
     }
 
+    @Test("Root lane heading names the USB generation of the drive next to a hub", arguments: [
+        ("480 Mbps", "USB 2.0 Root (480 Mbps)"),
+        ("5 Gbps", "USB 3 Root (5 Gbps)"),
+    ])
+    func rootLaneNamesUSBGeneration(speed: String, heading: String) {
+        let drive = USBHubDeviceNode(
+            id: "0x01", name: "Stick", speedLabel: speed, isDegradedUSB2: speed == "480 Mbps",
+            isStorageDrive: true, wholeDiskBSDName: "disk4"
+        )
+        let hub = USBHubDeviceNode(id: "0x02", name: "USB2.0 HUB", speedLabel: "480 Mbps", isDegradedUSB2: true, isHub: true)
+        let report = HubHealthEvaluator.evaluate(USBHubSnapshot(
+            id: "usbc-port-1", displayName: "Hub", powerMode: .busPoweredNoPD, rootNodes: [drive, hub]
+        ))
+        let tree = StorageTopologyTreeBuilder.buildTree(
+            hubReports: [report], externalVolumes: [], diskStats: [:], diskLinks: [:], activeSessions: []
+        )
+        let headings = tree.flatMap(\.children).flatMap(\.children).compactMap { node -> String? in
+            if case .usbRootLane(let label, _) = node.kind { return label }
+            return nil
+        }
+        #expect(headings == [heading])
+    }
+
     @Test("Link badge names the USB generation by its speed")
     func badgeNamesUSBGeneration() {
         func badge(_ speed: String) -> String {

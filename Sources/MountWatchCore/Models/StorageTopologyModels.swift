@@ -133,7 +133,7 @@ public enum StorageTopologyTreeBuilder: Sendable {
                 if !hubDeviceNodes.isEmpty {
                     let bestSpeed = directDeviceNodes.compactMap(\.speedLabel).first { $0.contains("Gbps") }
                         ?? directDeviceNodes.compactMap(\.speedLabel).first
-                    let laneLabel = bestSpeed.map { "USB 3 Root (\($0))" } ?? "USB Root"
+                    let laneLabel = bestSpeed.map { ($0.contains("Gbps") ? "USB 3" : "USB 2.0") + " Root (\($0))" } ?? "USB Root"
                     let lanePipe = maxChildPipe(builtDirect, fallback: .highSpeed)
                     enclosureChildren.append(
                         StorageTreeNode(
