@@ -12,10 +12,29 @@ enum NotificationPermissionStatus: Equatable, Sendable {
     case unavailable
 }
 
+enum NotificationAction: Sendable {
+    case openInFinder(URL)
+    case openPopover
+    case openSettings(pane: String)
+    case openLogs(partitionBSDName: String, wholeDiskBSDName: String)
+    case copyDiagnostics
+}
+
 @MainActor
 final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
     nonisolated private static let mountedCategoryID = "MOUNTWATCH_MOUNTED"
+    nonisolated private static let checkIssueCategoryID = "MOUNTWATCH_CHECK_ISSUE"
+    nonisolated private static let smartAlertCategoryID = "MOUNTWATCH_SMART_ALERT"
+    nonisolated private static let sleepGuardCategoryID = "MOUNTWATCH_SLEEPGUARD"
+
     nonisolated private static let openActionID = "OPEN_IN_FINDER"
+    nonisolated private static let openMountWatchActionID = "OPEN_MOUNTWATCH"
+    nonisolated private static let inspectLogsActionID = "INSPECT_LOGS"
+    nonisolated private static let copyDiagnosticsActionID = "COPY_DIAGNOSTICS"
+    nonisolated private static let openSmartSettingsActionID = "OPEN_SMART_SETTINGS"
+    nonisolated private static let openSleepGuardSettingsActionID = "OPEN_SLEEPGUARD_SETTINGS"
+
+    var onAction: (@MainActor (NotificationAction) -> Void)?
 
     private let isBundledApp: Bool
     private var center: UNUserNotificationCenter? {
@@ -40,7 +59,7 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
 
         let openAction = UNNotificationAction(
             identifier: Self.openActionID,
-            title: "Open in Finder",
+            title: L10n.tr("notification.action.open_finder", default: "Open in Finder"),
             options: [.foreground]
         )
         let mountedCategory = UNNotificationCategory(
@@ -49,7 +68,59 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
             intentIdentifiers: [],
             options: []
         )
-        center.setNotificationCategories([mountedCategory])
+
+        let openMountWatchAction = UNNotificationAction(
+            identifier: Self.openMountWatchActionID,
+            title: L10n.tr("notification.action.open_mountwatch", default: "Open MountWatch"),
+            options: [.foreground]
+        )
+        let inspectLogsAction = UNNotificationAction(
+            identifier: Self.inspectLogsActionID,
+            title: L10n.tr("notification.action.inspect_logs", default: "Inspect Logs"),
+            options: [.foreground]
+        )
+        let copyDiagnosticsAction = UNNotificationAction(
+            identifier: Self.copyDiagnosticsActionID,
+            title: L10n.tr("notification.action.copy_diagnostics", default: "Copy Diagnostics"),
+            options: []
+        )
+        let checkIssueCategory = UNNotificationCategory(
+            identifier: Self.checkIssueCategoryID,
+            actions: [openMountWatchAction, inspectLogsAction, copyDiagnosticsAction],
+            intentIdentifiers: [],
+            options: []
+        )
+
+        let openSmartAction = UNNotificationAction(
+            identifier: Self.openSmartSettingsActionID,
+            title: L10n.tr("notification.action.open_smart_settings", default: "S.M.A.R.T. Settings"),
+            options: [.foreground]
+        )
+        let smartAlertCategory = UNNotificationCategory(
+            identifier: Self.smartAlertCategoryID,
+            actions: [openSmartAction, copyDiagnosticsAction],
+            intentIdentifiers: [],
+            options: []
+        )
+
+        let openSleepGuardAction = UNNotificationAction(
+            identifier: Self.openSleepGuardSettingsActionID,
+            title: L10n.tr("notification.action.open_sleepguard_settings", default: "Sleep-Guard Settings"),
+            options: [.foreground]
+        )
+        let sleepGuardCategory = UNNotificationCategory(
+            identifier: Self.sleepGuardCategoryID,
+            actions: [openSleepGuardAction, openMountWatchAction],
+            intentIdentifiers: [],
+            options: []
+        )
+
+        center.setNotificationCategories([
+            mountedCategory,
+            checkIssueCategory,
+            smartAlertCategory,
+            sleepGuardCategory,
+        ])
     }
 
     func requestAuthorizationInContext() {
@@ -127,16 +198,27 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
             identifier = "mountwatch-check-\(session.partitionBSDName)"
             content.title = "Checking \(session.displayVolumeName)"
             content.body = "macOS is running \(session.process.executableName) (\(session.filesystemLabel)) on /dev/\(session.partitionBSDName). Do not unplug the drive."
+            content.categoryIdentifier = Self.checkIssueCategoryID
+            content.userInfo = [
+                "partitionBSDName": session.partitionBSDName,
+                "wholeDiskBSDName": session.wholeDiskBSDName,
+            ]
 
         case .healthDegraded(let session, _):
             guard preferences.onHealthWarning else { return }
             identifier = "mountwatch-check-\(session.partitionBSDName)"
             content.title = "Drive Attention: \(session.displayVolumeName)"
             content.body = "\(session.health.headline) — \(session.health.detail)"
+            content.categoryIdentifier = Self.checkIssueCategoryID
+            content.userInfo = [
+                "partitionBSDName": session.partitionBSDName,
+                "wholeDiskBSDName": session.wholeDiskBSDName,
+            ]
 
         case .completed(let record):
             let duration = MountWatchFormatters.formatElapsed(record.durationSeconds)
             let readStr = MountWatchFormatters.formatBytes(record.totalBytesRead)
+            let whole = MountWatchFormatters.extractWholeDiskBSDName(from: record.bsdName)
 
             switch record.outcome {
             case .mounted(let url):
@@ -152,18 +234,33 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
                 identifier = "mountwatch-check-\(record.bsdName)"
                 content.title = "\(record.volumeName) Disconnected"
                 content.body = "The drive was disconnected before \(record.filesystem) check completed."
+                content.categoryIdentifier = Self.checkIssueCategoryID
+                content.userInfo = [
+                    "partitionBSDName": record.bsdName,
+                    "wholeDiskBSDName": whole,
+                ]
 
             case .failedToMount:
                 guard preferences.onFailedToMount else { return }
                 identifier = "mountwatch-check-\(record.bsdName)"
                 content.title = "\(record.volumeName) Did Not Mount"
                 content.body = "Check finished after \(duration), but the volume has not mounted. Open MountWatch for safe read-only recovery options."
+                content.categoryIdentifier = Self.checkIssueCategoryID
+                content.userInfo = [
+                    "partitionBSDName": record.bsdName,
+                    "wholeDiskBSDName": whole,
+                ]
 
             case .unexpectedDisconnect:
                 guard preferences.onUnexpectedDisconnect else { return }
                 identifier = "mountwatch-disconnect-\(record.bsdName)"
                 content.title = "\(record.volumeName) Disconnected Unexpectedly"
                 content.body = "Reconnecting this \(record.filesystem) drive will likely trigger a background fsck check."
+                content.categoryIdentifier = Self.checkIssueCategoryID
+                content.userInfo = [
+                    "partitionBSDName": record.bsdName,
+                    "wholeDiskBSDName": whole,
+                ]
             }
 
         case .mountedDriveErrorsDetected(let event):
@@ -171,6 +268,11 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
             identifier = "mountwatch-ioerr-\(event.wholeDiskBSDName)"
             content.title = "Hardware I/O Errors: \(event.displayName)"
             content.body = "\(event.readErrors) read / \(event.writeErrors) write errors on /dev/\(event.wholeDiskBSDName). Back up data and check cable or enclosure."
+            content.categoryIdentifier = Self.checkIssueCategoryID
+            content.userInfo = [
+                "partitionBSDName": event.wholeDiskBSDName,
+                "wholeDiskBSDName": event.wholeDiskBSDName,
+            ]
         }
 
         let request = UNNotificationRequest(
@@ -196,6 +298,8 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         let list = failedNames.joined(separator: ", ")
         content.body = "Busy before sleep: \(list). Close open files or eject manually before unplugging."
         content.sound = preferences.playSound ? .default : nil
+        content.categoryIdentifier = Self.sleepGuardCategoryID
+        content.userInfo = ["settingsPane": "sleepGuard"]
 
         let request = UNNotificationRequest(
             identifier: "mountwatch-sleepguard-failed",
@@ -224,6 +328,11 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         content.title = "\(volumeName): \(alert.title)"
         content.body = alert.body
         content.sound = preferences.playSound ? .default : nil
+        content.categoryIdentifier = Self.smartAlertCategoryID
+        content.userInfo = [
+            "wholeDiskBSDName": wholeDiskBSDName,
+            "settingsPane": "smartHealth",
+        ]
 
         let identifier = "mountwatch-smart-\(wholeDiskBSDName)-\(alert.kind.rawValue)"
         let request = UNNotificationRequest(
@@ -279,11 +388,49 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
-        let path = response.notification.request.content.userInfo["volumePath"] as? String
-        if response.actionIdentifier == Self.openActionID || response.actionIdentifier == UNNotificationDefaultActionIdentifier,
-           let path {
-            Task { @MainActor in
-                NSWorkspace.shared.open(URL(fileURLWithPath: path))
+        let userInfo = response.notification.request.content.userInfo
+        let path = userInfo["volumePath"] as? String
+        let partitionBSD = userInfo["partitionBSDName"] as? String
+        let wholeDiskBSD = userInfo["wholeDiskBSDName"] as? String
+        let settingsPane = userInfo["settingsPane"] as? String
+        let categoryID = response.notification.request.content.categoryIdentifier
+        let actionID = response.actionIdentifier
+
+        Task { @MainActor in
+            switch actionID {
+            case Self.openActionID:
+                if let path {
+                    let url = URL(fileURLWithPath: path)
+                    NSWorkspace.shared.open(url)
+                    self.onAction?(.openInFinder(url))
+                }
+            case Self.inspectLogsActionID:
+                if let partitionBSD, let wholeDiskBSD {
+                    self.onAction?(.openLogs(partitionBSDName: partitionBSD, wholeDiskBSDName: wholeDiskBSD))
+                } else {
+                    self.onAction?(.openPopover)
+                }
+            case Self.copyDiagnosticsActionID:
+                self.onAction?(.copyDiagnostics)
+            case Self.openSmartSettingsActionID:
+                self.onAction?(.openSettings(pane: "smartHealth"))
+            case Self.openSleepGuardSettingsActionID:
+                self.onAction?(.openSettings(pane: "sleepGuard"))
+            case Self.openMountWatchActionID:
+                self.onAction?(.openPopover)
+            case UNNotificationDefaultActionIdentifier:
+                if let path {
+                    let url = URL(fileURLWithPath: path)
+                    NSWorkspace.shared.open(url)
+                    self.onAction?(.openInFinder(url))
+                } else if categoryID == Self.smartAlertCategoryID || categoryID == Self.sleepGuardCategoryID,
+                          let settingsPane {
+                    self.onAction?(.openSettings(pane: settingsPane))
+                } else {
+                    self.onAction?(.openPopover)
+                }
+            default:
+                break
             }
         }
         completionHandler()

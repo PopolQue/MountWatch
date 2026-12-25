@@ -177,7 +177,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         }
 
         menu.addItem(.separator())
-        let settingsItem = NSMenuItem(title: "Settings…", action: #selector(settingsMenuAction(_:)), keyEquivalent: ",")
+        let settingsItem = NSMenuItem(title: L10n.tr("app.settings", default: "Settings…"), action: #selector(settingsMenuAction(_:)), keyEquivalent: ",")
         settingsItem.target = self
         menu.addItem(settingsItem)
         return menu
@@ -220,7 +220,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         diagItem.target = self
         menu.addItem(diagItem)
 
-        let settingsItem = NSMenuItem(title: "Settings…", action: #selector(settingsMenuAction(_:)), keyEquivalent: ",")
+        let settingsItem = NSMenuItem(title: L10n.tr("app.settings", default: "Settings…"), action: #selector(settingsMenuAction(_:)), keyEquivalent: ",")
         settingsItem.target = self
         menu.addItem(settingsItem)
 
@@ -270,7 +270,10 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         store.quit()
     }
 
-    func openSettingsWindow() {
+    func openSettingsWindow(pane: String? = nil) {
+        if let pane {
+            store.requestedSettingsPane = pane
+        }
         if popover.isShown {
             popover.performClose(nil)
         }

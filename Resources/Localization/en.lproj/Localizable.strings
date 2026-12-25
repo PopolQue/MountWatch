@@ -1,0 +1,78 @@
+/* MountWatch English Localization */
+
+"app.name" = "MountWatch";
+"app.quit" = "Quit";
+"app.refresh" = "Refresh";
+"app.settings" = "Settings…";
+
+"popover.idle.no_fsck" = "No background fsck running";
+"popover.idle.watching" = "Watching external drives";
+"popover.status.watching" = "Watching for background fsck checks";
+"popover.status.unmounted" = "External volume unmounted";
+"popover.status.active_checks" = "%d active filesystem checks";
+"popover.status.active_check" = "1 active filesystem check";
+"popover.status.mounted_volumes" = "%d external volumes mounted";
+"popover.status.mounted_volume" = "1 external volume mounted";
+
+"popover.external_storage" = "External Storage";
+"popover.eject_all" = "Eject All";
+"popover.recent_checks" = "Recent Checks";
+"popover.recent_checks.clear" = "Clear";
+"popover.recent_checks.show_all" = "Show All (%d)";
+"popover.recent_checks.show_less" = "Show Less";
+"popover.recent_checks.view_all_settings" = "View All in Settings…";
+"popover.quick_settings" = "Quick Settings";
+
+"action.open" = "Open";
+"action.eject" = "Eject";
+"action.mount" = "Mount";
+"action.mount_ro" = "Mount Read-Only";
+"action.unlock" = "Unlock…";
+"action.smart" = "SMART";
+"action.disk_utility" = "Disk Utility";
+"action.log" = "Log";
+"action.hide_log" = "Hide Log";
+"action.cancel" = "Cancel";
+"action.dismiss" = "Dismiss";
+"action.save" = "Save";
+"action.reset" = "Reset";
+
+"unlock.title" = "Unlock Encrypted Volume";
+"unlock.placeholder" = "APFS Passphrase";
+"unlock.submit" = "Unlock";
+"unlock.unlocking" = "Unlocking…";
+
+"onboarding.title" = "Welcome to MountWatch";
+"onboarding.subtitle" = "Zero-sudo protection for external drives & pre-mount fsck checks.";
+"onboarding.notifications" = "Enable macOS Alerts";
+"onboarding.login" = "Launch at Login";
+"onboarding.sleep_guard" = "Sleep-Guard (All External)";
+"onboarding.auto_updates" = "Check GitHub Releases Automatically";
+"onboarding.done" = "Get Started";
+
+"update.available" = "MountWatch v%@ is available";
+"update.download" = "Download";
+"update.open_release" = "Release Notes";
+"update.copy_brew" = "Copy brew upgrade";
+
+"settings.pane.general" = "General";
+"settings.pane.monitoring" = "Monitoring";
+"settings.pane.sleep_guard" = "Sleep-Guard";
+"settings.pane.smart_health" = "S.M.A.R.T. & Health";
+"settings.pane.notifications" = "Notifications";
+"settings.pane.drives_data" = "Drives & Data";
+
+"settings.hotkey.record" = "Record Shortcut";
+"settings.hotkey.recording" = "Press shortcut (Esc to cancel)…";
+"settings.hotkey.clear" = "Clear";
+"settings.hotkey.presets" = "Presets";
+
+"notification.action.open_finder" = "Open in Finder";
+"notification.action.open_mountwatch" = "Open MountWatch";
+"notification.action.inspect_logs" = "Inspect Logs";
+"notification.action.copy_diagnostics" = "Copy Diagnostics";
+"notification.action.open_smart_settings" = "S.M.A.R.T. Settings";
+"notification.action.open_sleepguard_settings" = "Sleep-Guard Settings";
+
+"url.eject_all.title" = "Eject all external drives?";
+"url.eject_all.message" = "A link or another app asked MountWatch to eject every external drive.";

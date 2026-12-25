@@ -1,0 +1,78 @@
+/* MountWatch German Localization */
+
+"app.name" = "MountWatch";
+"app.quit" = "Beenden";
+"app.refresh" = "Aktualisieren";
+"app.settings" = "Einstellungen…";
+
+"popover.idle.no_fsck" = "Kein fsck-Prozess aktiv";
+"popover.idle.watching" = "Externe Laufwerke werden überwacht";
+"popover.status.watching" = "Überwacht Hintergrund-fsck-Prüfungen";
+"popover.status.unmounted" = "Externes Volume ausgeworfen/nicht aktiviert";
+"popover.status.active_checks" = "%d aktive Dateisystemprüfungen";
+"popover.status.active_check" = "1 aktive Dateisystemprüfung";
+"popover.status.mounted_volumes" = "%d externe Volumes aktiviert";
+"popover.status.mounted_volume" = "1 externes Volume aktiviert";
+
+"popover.external_storage" = "Externer Speicher";
+"popover.eject_all" = "Alle auswerfen";
+"popover.recent_checks" = "Letzte Prüfungen";
+"popover.recent_checks.clear" = "Löschen";
+"popover.recent_checks.show_all" = "Alle anzeigen (%d)";
+"popover.recent_checks.show_less" = "Weniger anzeigen";
+"popover.recent_checks.view_all_settings" = "Alle in Einstellungen…";
+"popover.quick_settings" = "Schnelleinstellungen";
+
+"action.open" = "Öffnen";
+"action.eject" = "Auswerfen";
+"action.mount" = "Aktivieren";
+"action.mount_ro" = "Schreibgeschützt aktivieren";
+"action.unlock" = "Entsperren…";
+"action.smart" = "SMART";
+"action.disk_utility" = "Festplattendienstprogramm";
+"action.log" = "Protokoll";
+"action.hide_log" = "Protokoll ausblenden";
+"action.cancel" = "Abbrechen";
+"action.dismiss" = "Ausblenden";
+"action.save" = "Sichern";
+"action.reset" = "Zurücksetzen";
+
+"unlock.title" = "Verschlüsseltes Volume entsperren";
+"unlock.placeholder" = "APFS-Passwort";
+"unlock.submit" = "Entsperren";
+"unlock.unlocking" = "Wird entsperrt…";
+
+"onboarding.title" = "Willkommen bei MountWatch";
+"onboarding.subtitle" = "Schutz ohne sudo für externe Laufwerke & Pre-Mount-fsck-Prüfungen.";
+"onboarding.notifications" = "macOS-Mitteilungen aktivieren";
+"onboarding.login" = "Bei Anmeldung starten";
+"onboarding.sleep_guard" = "Sleep-Guard (Alle externen)";
+"onboarding.auto_updates" = "Automatisch auf GitHub nach Updates suchen";
+"onboarding.done" = "Los geht’s";
+
+"update.available" = "MountWatch v%@ ist verfügbar";
+"update.download" = "Laden";
+"update.open_release" = "Versionshinweise";
+"update.copy_brew" = "brew upgrade kopieren";
+
+"settings.pane.general" = "Allgemein";
+"settings.pane.monitoring" = "Überwachung";
+"settings.pane.sleep_guard" = "Sleep-Guard";
+"settings.pane.smart_health" = "S.M.A.R.T. & Zustand";
+"settings.pane.notifications" = "Mitteilungen";
+"settings.pane.drives_data" = "Laufwerke & Daten";
+
+"settings.hotkey.record" = "Kurzbefehl aufnehmen";
+"settings.hotkey.recording" = "Tasten drücken (Esc zum Abbrechen)…";
+"settings.hotkey.clear" = "Löschen";
+"settings.hotkey.presets" = "Vorlagen";
+
+"notification.action.open_finder" = "Im Finder öffnen";
+"notification.action.open_mountwatch" = "MountWatch öffnen";
+"notification.action.inspect_logs" = "Protokolle prüfen";
+"notification.action.copy_diagnostics" = "Diagnose kopieren";
+"notification.action.open_smart_settings" = "S.M.A.R.T.-Einstellungen";
+"notification.action.open_sleepguard_settings" = "Sleep-Guard-Einstellungen";
+
+"url.eject_all.title" = "Alle externen Laufwerke auswerfen?";
+"url.eject_all.message" = "Ein Link oder eine andere App hat MountWatch aufgefordert, alle externen Laufwerke auszuwerfen.";

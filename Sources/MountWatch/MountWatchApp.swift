@@ -34,6 +34,13 @@ final class MountWatchAppDelegate: NSObject, NSApplicationDelegate {
         controller.start()
         statusBarController = controller
 
+        store.onOpenPopoverRequested = { [weak self] in
+            self?.statusBarController?.showPopover()
+        }
+        store.onOpenSettingsRequested = { [weak self] pane in
+            self?.statusBarController?.openSettingsWindow(pane: pane)
+        }
+
         observeDockVisibility()
         observeHotkeys()
 
@@ -41,9 +48,16 @@ final class MountWatchAppDelegate: NSObject, NSApplicationDelegate {
             forName: Self.reopenDistributedNotification,
             object: nil,
             queue: .main
-        ) { [weak self] _ in
+        ) { [weak self] notification in
+            let urlString = notification.userInfo?["url"] as? String
             Task { @MainActor [weak self] in
-                self?.statusBarController?.showPopover()
+                if let urlString,
+                   let url = URL(string: urlString),
+                   let command = MountWatchURLCommand.parse(url) {
+                    MountWatchStore.shared.handleURLCommand(command)
+                } else {
+                    self?.statusBarController?.showPopover()
+                }
             }
         }
 
@@ -52,6 +66,14 @@ final class MountWatchAppDelegate: NSObject, NSApplicationDelegate {
                 try? await Task.sleep(for: .milliseconds(250))
                 guard let self, !self.isTerminating else { return }
                 self.statusBarController?.showPopover()
+            }
+        }
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls {
+            if let command = MountWatchURLCommand.parse(url) {
+                MountWatchStore.shared.handleURLCommand(command)
             }
         }
     }
@@ -97,7 +119,7 @@ final class MountWatchAppDelegate: NSObject, NSApplicationDelegate {
                 self?.observeHotkeys()
             }
         }
-        hotkeyService.configure(
+        let regStatus = hotkeyService.configure(
             togglePopover: toggleHotkey,
             ejectAll: ejectAllHotkey,
             onTogglePopover: { [weak self] in
@@ -107,6 +129,8 @@ final class MountWatchAppDelegate: NSObject, NSApplicationDelegate {
                 MountWatchStore.shared.ejectAllExternalDrives()
             }
         )
+        MountWatchStore.shared.toggleHotkeyError = regStatus.toggleError
+        MountWatchStore.shared.ejectAllHotkeyError = regStatus.ejectAllError
     }
 
     private func applyActivationPolicy(showInDock: Bool) {
@@ -164,7 +188,7 @@ final class MountWatchAppDelegate: NSObject, NSApplicationDelegate {
         appMenu.addItem(withTitle: "About MountWatch", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
 
-        let settingsItem = NSMenuItem(title: "Settings…", action: #selector(openSettingsMenuAction(_:)), keyEquivalent: ",")
+        let settingsItem = NSMenuItem(title: L10n.tr("app.settings", default: "Settings…"), action: #selector(openSettingsMenuAction(_:)), keyEquivalent: ",")
         settingsItem.target = self
         appMenu.addItem(settingsItem)
 

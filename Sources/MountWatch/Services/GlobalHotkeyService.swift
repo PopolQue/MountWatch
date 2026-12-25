@@ -3,6 +3,11 @@ import Carbon.HIToolbox
 import Foundation
 import MountWatchCore
 
+struct HotkeyRegistrationStatus: Sendable, Equatable {
+    let toggleError: String?
+    let ejectAllError: String?
+}
+
 @MainActor
 final class GlobalHotkeyService {
     private static let hotKeySignature: OSType = 0x4D57_484B // 'MWHK'
@@ -17,17 +22,21 @@ final class GlobalHotkeyService {
 
     init() {}
 
+    @discardableResult
     func configure(
         togglePopover: GlobalHotkey?,
         ejectAll: GlobalHotkey?,
         onTogglePopover: @escaping @MainActor () -> Void,
         onEjectAll: @escaping @MainActor () -> Void
-    ) {
+    ) -> HotkeyRegistrationStatus {
         self.onTogglePopover = onTogglePopover
         self.onEjectAll = onEjectAll
 
         installHandlerIfNeeded()
         unregisterHotKeys()
+
+        var toggleError: String?
+        var ejectAllError: String?
 
         if let togglePopover {
             var ref: EventHotKeyRef?
@@ -43,6 +52,8 @@ final class GlobalHotkeyService {
             if status == noErr {
                 toggleHotKeyRef = ref
             } else {
+                let message = "Shortcut \(togglePopover.displayString) is already in use by macOS or another app (OSStatus \(status))."
+                toggleError = message
                 MountWatchLog.app.warning("Failed to register toggle-popover hotkey (\(togglePopover.displayString, privacy: .public)): OSStatus \(status)")
             }
         }
@@ -61,9 +72,13 @@ final class GlobalHotkeyService {
             if status == noErr {
                 ejectAllHotKeyRef = ref
             } else {
+                let message = "Shortcut \(ejectAll.displayString) is already in use by macOS or another app (OSStatus \(status))."
+                ejectAllError = message
                 MountWatchLog.app.warning("Failed to register eject-all hotkey (\(ejectAll.displayString, privacy: .public)): OSStatus \(status)")
             }
         }
+
+        return HotkeyRegistrationStatus(toggleError: toggleError, ejectAllError: ejectAllError)
     }
 
     func stop() {

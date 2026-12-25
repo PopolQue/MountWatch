@@ -6,6 +6,7 @@ struct StorageTopologyTreeView: View {
     let rootNodes: [StorageTreeNode]
     @Binding var expandedLogDisks: Set<String>
     let onRequestReadOnlyMount: (DiskVolumeInfo) -> Void
+    let onRequestUnlock: (DiskVolumeInfo) -> Void
     let onRequestRename: (RenameTarget) -> Void
 
     @State private var expandedSubHubIDs: Set<String> = []
@@ -107,16 +108,9 @@ struct StorageTopologyTreeView: View {
     ) -> AnyView {
         let expanded = isNodeExpanded(node)
         let visibleChildren = expanded ? node.children : []
-        let childAncestorPipes: [SignalPipeStyle?] = depth == 0
-            ? ancestorPipes
-            : ancestorPipes + [isLastChild ? nil : ancestorPipes.last ?? node.pipeStyle]
-
-        // When depth > 0, the vertical rail for the *current* column continues down to siblings below.
-        // Wait: children sit at depth + 1, so column `depth` should continue down iff `!isLastChild`!
         let nextAncestorPipes: [SignalPipeStyle?] = depth == 0
             ? []
             : ancestorPipes + [isLastChild ? nil : siblingRailStyle(ancestorLast: ancestorPipes.last ?? nil, current: node.pipeStyle)]
-        _ = childAncestorPipes
 
         return AnyView(
             VStack(alignment: .leading, spacing: 0) {
@@ -538,7 +532,8 @@ struct StorageTopologyTreeView: View {
                 }
                 if let smartCached = store.cachedSmartReport(forWholeDisk: wholeDiskBSDName),
                    let temp = smartCached.temperatureCelsius {
-                    let tempColor: Color = smartCached.overallHealth == .failing ? .red : (temp >= 65 || smartCached.overallHealth == .warning ? .orange : .secondary)
+                    let tempHealth = smartCached.health(temperatureWarningCelsius: store.smartTemperatureLimit(for: smartCached))
+                    let tempColor: Color = tempHealth == .failing ? .red : (tempHealth == .warning ? .orange : .secondary)
                     Button {
                         store.toggleSmartBanner(forWholeDisk: wholeDiskBSDName)
                     } label: {
@@ -600,7 +595,7 @@ struct StorageTopologyTreeView: View {
                             if isLoadingSmart {
                                 ProgressView().controlSize(.mini)
                             } else {
-                                Text("SMART")
+                                Text(L10n.tr("action.smart", default: "SMART"))
                             }
                         }
                         .buttonStyle(.bordered)
@@ -681,14 +676,24 @@ struct StorageTopologyTreeView: View {
                     }
                     Divider()
                 } else if vol.isExternalUnmountedPartition {
-                    Button("Mount") {
-                        store.mount(vol)
+                    if vol.isLocked {
+                        Button("Unlock…") {
+                            onRequestUnlock(vol)
+                        }
+                        .disabled(blockingFsck != nil)
+                        Button("Open Disk Utility") {
+                            store.openDiskUtility()
+                        }
+                    } else {
+                        Button("Mount") {
+                            store.mount(vol)
+                        }
+                        .disabled(blockingFsck != nil)
+                        Button("Mount Read-Only…") {
+                            onRequestReadOnlyMount(vol)
+                        }
+                        .disabled(blockingFsck != nil)
                     }
-                    .disabled(blockingFsck != nil)
-                    Button("Mount Read-Only…") {
-                        onRequestReadOnlyMount(vol)
-                    }
-                    .disabled(blockingFsck != nil)
                     Divider()
                 }
                 Button("Drive Health History") {
@@ -753,7 +758,7 @@ struct StorageTopologyTreeView: View {
                     if activeSession != nil {
                         Text("· checking")
                             .foregroundStyle(Color.accentColor)
-                    } else if volume.isEncrypted {
+                    } else if volume.isLocked {
                         Text("· locked")
                             .foregroundStyle(.orange)
                     } else {
@@ -785,7 +790,7 @@ struct StorageTopologyTreeView: View {
             if volume.isMounted {
                 HStack(spacing: 4) {
                     if let url = volume.volumePath {
-                        Button("Open") {
+                        Button(L10n.tr("action.open", default: "Open")) {
                             store.openInFinder(url)
                         }
                         .buttonStyle(.bordered)
@@ -803,7 +808,7 @@ struct StorageTopologyTreeView: View {
                             if isLoadingSmart {
                                 ProgressView().controlSize(.mini)
                             } else {
-                                Text("SMART")
+                                Text(L10n.tr("action.smart", default: "SMART"))
                             }
                         }
                         .buttonStyle(.bordered)
@@ -830,38 +835,60 @@ struct StorageTopologyTreeView: View {
             } else {
                 HStack(spacing: 4) {
                     if volume.isExternalUnmountedPartition {
-                        Button {
-                            store.mount(volume)
-                        } label: {
-                            if isMountingRW {
-                                ProgressView().controlSize(.mini)
-                            } else {
-                                Text("Mount")
+                        if volume.isLocked {
+                            Button {
+                                onRequestUnlock(volume)
+                            } label: {
+                                if store.unlockingVolumeIDs.contains(volume.bsdName) {
+                                    ProgressView().controlSize(.mini)
+                                } else {
+                                    Text("Unlock…")
+                                }
                             }
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.mini)
-                        .disabled(isAnyMounting || blockingFsck != nil)
-                        .help(blockingFsck != nil ? "Wait for active fsck to finish before mounting" : "Mount \(volume.displayName)")
-                        .accessibilityLabel("Mount \(volume.displayName)")
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.mini)
+                            .disabled(isAnyMounting || blockingFsck != nil)
+                            .help(blockingFsck != nil ? "Wait for active fsck to finish before unlocking" : "Unlock \(volume.displayName)")
 
-                        Button {
-                            onRequestReadOnlyMount(volume)
-                        } label: {
-                            if isMountingRO {
-                                ProgressView().controlSize(.mini)
-                            } else {
-                                Text("RO")
+                            Button("Disk Utility") {
+                                store.openDiskUtility()
                             }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                        } else {
+                            Button {
+                                store.mount(volume)
+                            } label: {
+                                if isMountingRW {
+                                    ProgressView().controlSize(.mini)
+                                } else {
+                                    Text("Mount")
+                                }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.mini)
+                            .disabled(isAnyMounting || blockingFsck != nil)
+                            .help(blockingFsck != nil ? "Wait for active fsck to finish before mounting" : "Mount \(volume.displayName)")
+                            .accessibilityLabel("Mount \(volume.displayName)")
+
+                            Button {
+                                onRequestReadOnlyMount(volume)
+                            } label: {
+                                if isMountingRO {
+                                    ProgressView().controlSize(.mini)
+                                } else {
+                                    Text("RO")
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                            .disabled(isAnyMounting || blockingFsck != nil)
+                            .help(blockingFsck != nil ? "Wait for active fsck to finish before mounting" : "Mount \(volume.displayName) read-only")
+                            .accessibilityLabel("Mount \(volume.displayName) read-only")
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.mini)
-                        .disabled(isAnyMounting || blockingFsck != nil)
-                        .help(blockingFsck != nil ? "Wait for active fsck to finish before mounting" : "Mount \(volume.displayName) read-only")
-                        .accessibilityLabel("Mount \(volume.displayName) read-only")
                     }
 
-                    Button(showLog ? "Hide Log" : "Log") {
+                    Button(showLog ? L10n.tr("action.hide_log", default: "Hide Log") : L10n.tr("action.log", default: "Log")) {
                         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
                             if showLog {
                                 expandedLogDisks.remove(volume.bsdName)
@@ -916,7 +943,7 @@ struct StorageTopologyTreeView: View {
                         Text("· fsck")
                             .font(.caption2)
                             .foregroundStyle(Color.accentColor)
-                    } else if volume.isEncrypted {
+                    } else if volume.isLocked {
                         Text("· locked")
                             .font(.caption2)
                             .foregroundStyle(.orange)
@@ -960,7 +987,7 @@ struct StorageTopologyTreeView: View {
                 if volume.isMounted {
                     HStack(spacing: 4) {
                         if let url = volume.volumePath {
-                            Button("Open") {
+                            Button(L10n.tr("action.open", default: "Open")) {
                                 store.openInFinder(url)
                             }
                             .buttonStyle(.bordered)
@@ -982,38 +1009,85 @@ struct StorageTopologyTreeView: View {
                         .accessibilityLabel("Eject \(volume.displayName)")
                     }
                 } else if volume.isExternalUnmountedPartition {
+                    let showLog = expandedLogDisks.contains(volume.bsdName)
                     HStack(spacing: 4) {
-                        Button {
-                            store.mount(volume)
-                        } label: {
-                            if isMountingRW {
-                                ProgressView().controlSize(.mini)
-                            } else {
-                                Text("Mount")
+                        if volume.isLocked {
+                            Button {
+                                onRequestUnlock(volume)
+                            } label: {
+                                if store.unlockingVolumeIDs.contains(volume.bsdName) {
+                                    ProgressView().controlSize(.mini)
+                                } else {
+                                    Text("Unlock…")
+                                }
                             }
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.mini)
-                        .disabled(isAnyMounting || blockingFsck != nil)
-                        .help(blockingFsck != nil ? "Wait for active fsck to finish before mounting" : "Mount \(volume.displayName)")
-                        .accessibilityLabel("Mount \(volume.displayName)")
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.mini)
+                            .disabled(isAnyMounting || blockingFsck != nil)
+                        } else {
+                            Button {
+                                store.mount(volume)
+                            } label: {
+                                if isMountingRW {
+                                    ProgressView().controlSize(.mini)
+                                } else {
+                                    Text("Mount")
+                                }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.mini)
+                            .disabled(isAnyMounting || blockingFsck != nil)
+                            .help(blockingFsck != nil ? "Wait for active fsck to finish before mounting" : "Mount \(volume.displayName)")
+                            .accessibilityLabel("Mount \(volume.displayName)")
 
-                        Button {
-                            onRequestReadOnlyMount(volume)
-                        } label: {
-                            if isMountingRO {
-                                ProgressView().controlSize(.mini)
-                            } else {
-                                Text("RO")
+                            Button {
+                                onRequestReadOnlyMount(volume)
+                            } label: {
+                                if isMountingRO {
+                                    ProgressView().controlSize(.mini)
+                                } else {
+                                    Text("RO")
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                            .disabled(isAnyMounting || blockingFsck != nil)
+                            .help(blockingFsck != nil ? "Wait for active fsck to finish before mounting" : "Mount \(volume.displayName) read-only")
+                            .accessibilityLabel("Mount \(volume.displayName) read-only")
+                        }
+
+                        Button(showLog ? L10n.tr("action.hide_log", default: "Hide Log") : L10n.tr("action.log", default: "Log")) {
+                            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+                                if showLog {
+                                    expandedLogDisks.remove(volume.bsdName)
+                                } else {
+                                    expandedLogDisks.insert(volume.bsdName)
+                                    store.loadSystemLogs(
+                                        partitionBSDName: volume.bsdName,
+                                        wholeDiskBSDName: volume.wholeDiskBSDName
+                                    )
+                                }
                             }
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.mini)
-                        .disabled(isAnyMounting || blockingFsck != nil)
-                        .help(blockingFsck != nil ? "Wait for active fsck to finish before mounting" : "Mount \(volume.displayName) read-only")
-                        .accessibilityLabel("Mount \(volume.displayName) read-only")
                     }
                 }
+            }
+
+            if !volume.isMounted && expandedLogDisks.contains(volume.bsdName) {
+                SystemLogDrawerView(
+                    entries: store.logsByDisk[volume.bsdName] ?? [],
+                    isLoading: store.loadingLogsForDisk.contains(volume.bsdName),
+                    copiedFeedback: store.copiedFeedbackID == "log-\(volume.bsdName)",
+                    onCopy: { store.copyLogs(for: volume.bsdName) },
+                    onRefresh: {
+                        store.loadSystemLogs(
+                            partitionBSDName: volume.bsdName,
+                            wholeDiskBSDName: volume.wholeDiskBSDName
+                        )
+                    }
+                )
             }
 
             if let roMessage = store.readOnlyMountMessageByVolume[volume.bsdName] {
@@ -1063,14 +1137,24 @@ struct StorageTopologyTreeView: View {
                 }
                 Divider()
             } else if volume.isExternalUnmountedPartition {
-                Button("Mount") {
-                    store.mount(volume)
+                if volume.isLocked {
+                    Button("Unlock…") {
+                        onRequestUnlock(volume)
+                    }
+                    .disabled(blockingFsck != nil)
+                    Button("Open Disk Utility") {
+                        store.openDiskUtility()
+                    }
+                } else {
+                    Button("Mount") {
+                        store.mount(volume)
+                    }
+                    .disabled(blockingFsck != nil)
+                    Button("Mount Read-Only…") {
+                        onRequestReadOnlyMount(volume)
+                    }
+                    .disabled(blockingFsck != nil)
                 }
-                .disabled(blockingFsck != nil)
-                Button("Mount Read-Only…") {
-                    onRequestReadOnlyMount(volume)
-                }
-                .disabled(blockingFsck != nil)
                 Divider()
             }
             Button("Drive Health History") {
@@ -1094,6 +1178,10 @@ struct StorageTopologyTreeView: View {
                 Button("Reset Name") {
                     store.removeCustomDriveName(forVolumeKey: volKey)
                 }
+            }
+            Divider()
+            Button("Check S.M.A.R.T.") {
+                store.inspectSmart(forWholeDisk: volume.wholeDiskBSDName)
             }
         }
     }

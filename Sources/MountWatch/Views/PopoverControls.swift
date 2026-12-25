@@ -178,7 +178,7 @@ struct SmartResultBannerView: View {
             HStack(spacing: 6) {
                 if case .report(let report) = result {
                     Circle()
-                        .fill(statusColor(for: report.overallHealth))
+                        .fill(statusColor(for: health(of: report)))
                         .frame(width: 6, height: 6)
                 }
                 Text("S.M.A.R.T. (\(wholeDiskBSDName))")
@@ -256,9 +256,13 @@ struct SmartResultBannerView: View {
         )
     }
 
+    private func health(of report: SmartHealthReport) -> SmartHealthStatus {
+        report.health(temperatureWarningCelsius: store.smartTemperatureLimit(for: report))
+    }
+
     @ViewBuilder
     private func reportBody(_ report: SmartHealthReport) -> some View {
-        let healthColor = statusColor(for: report.overallHealth)
+        let healthColor = statusColor(for: health(of: report))
 
         HStack(spacing: 6) {
             if let model = report.modelName, !model.isEmpty {
@@ -267,7 +271,7 @@ struct SmartResultBannerView: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 4)
-            Text(report.overallHealth.label)
+            Text(health(of: report).label)
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(healthColor)
                 .padding(.horizontal, 5)
@@ -280,7 +284,7 @@ struct SmartResultBannerView: View {
                 metricCell(
                     label: "Temperature",
                     value: "\(temp)°C",
-                    color: temp >= 65 ? .orange : .primary
+                    color: temp >= store.smartTemperatureLimit(for: report) ? .orange : .primary
                 )
             }
             if let life = report.lifeRemainingPercent {
@@ -335,7 +339,7 @@ struct SmartResultBannerView: View {
                 .controlSize(.mini)
         }
 
-        ForEach(report.healthAlerts, id: \.self) { alertText in
+        ForEach(report.healthAlerts(temperatureWarningCelsius: store.smartTemperatureLimit(for: report)), id: \.self) { alertText in
             HStack(alignment: .top, spacing: 4) {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.caption2)
@@ -457,14 +461,14 @@ struct InlineRenameBannerView: View {
                         onSave(draftName)
                     }
 
-                Button("Save") {
+                Button(L10n.tr("action.save", default: "Save")) {
                     onSave(draftName)
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
 
                 if target.currentAlias != nil {
-                    Button("Reset") {
+                    Button(L10n.tr("action.reset", default: "Reset")) {
                         onReset()
                     }
                     .buttonStyle(.bordered)
@@ -563,7 +567,7 @@ struct OpenFilesBannerView: View {
                     .controlSize(.mini)
                 }
                 if volume.isMounted {
-                    Button("Eject") {
+                    Button(L10n.tr("action.eject", default: "Eject")) {
                         store.eject(volume)
                     }
                     .buttonStyle(.bordered)
@@ -715,11 +719,254 @@ struct DriveReliabilityBannerView: View {
             }
             .font(.caption2.monospacedDigit())
             .foregroundStyle(.secondary)
+
+            if !ledger.smartSnapshots.isEmpty {
+                let recentSnaps = Array(ledger.smartSnapshots.suffix(8))
+                let temps = recentSnaps.compactMap(\.temperatureCelsius)
+                if !temps.isEmpty {
+                    let maxTemp = max(temps.max() ?? 60, 45)
+                    HStack(alignment: .bottom, spacing: 6) {
+                        HStack(alignment: .bottom, spacing: 2) {
+                            ForEach(recentSnaps) { snap in
+                                if let t = snap.temperatureCelsius {
+                                    let frac = max(0.2, min(1.0, Double(t) / Double(maxTemp)))
+                                    let barColor: Color = t >= 70 ? .red : (t >= 55 ? .orange : .teal)
+                                    RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                                        .fill(barColor.opacity(0.8))
+                                        .frame(width: 4, height: CGFloat(4.0 + frac * 9.0))
+                                }
+                            }
+                        }
+                        .frame(height: 13, alignment: .bottom)
+
+                        let tempSeries = temps.map { "\($0)°C" }.joined(separator: " → ")
+                        Text("Temps: \(tempSeries)")
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.head)
+                    }
+                }
+            }
         }
         .padding(6)
         .background(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .fill(tierColor.opacity(ledger.tier == .ok ? 0.06 : 0.09))
         )
+    }
+}
+
+struct UpdateAvailableBannerView: View {
+    let version: String
+    let releaseURL: URL
+    let downloadURL: URL?
+    let copiedFeedback: Bool
+    let onCopyBrew: () -> Void
+    let onDismiss: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.down.circle.fill")
+                    .font(.caption)
+                    .foregroundStyle(Color.accentColor)
+                Text(L10n.tr("update.available", default: "MountWatch v%@ is available", version))
+                    .font(.caption.weight(.semibold))
+                Spacer()
+                Button(L10n.tr("action.dismiss", default: "Dismiss"), action: onDismiss)
+                    .buttonStyle(.borderless)
+                    .font(.caption2)
+            }
+
+            HStack(spacing: 6) {
+                if let downloadURL {
+                    Link(L10n.tr("update.download", default: "Download"), destination: downloadURL)
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.mini)
+                }
+                Link(L10n.tr("update.open_release", default: "Release Notes"), destination: releaseURL)
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                Button(copiedFeedback ? "Copied" : L10n.tr("update.copy_brew", default: "Copy brew upgrade"), action: onCopyBrew)
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+            }
+        }
+        .padding(8)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color.accentColor.opacity(0.10))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(Color.accentColor.opacity(0.28), lineWidth: 0.5)
+        )
+    }
+}
+
+struct OnboardingWelcomeCardView: View {
+    @Bindable var store: MountWatchStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "externaldrive.badge.checkmark")
+                    .font(.subheadline)
+                    .foregroundStyle(Color.accentColor)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(L10n.tr("onboarding.title", default: "Welcome to MountWatch"))
+                        .font(.caption.weight(.semibold))
+                    Text(L10n.tr("onboarding.subtitle", default: "Zero-sudo protection for external drives & pre-mount fsck checks."))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                if store.isNotificationsAvailable && store.notificationPermissionStatus != .authorized {
+                    HStack {
+                        Text(L10n.tr("onboarding.notifications", default: "Enable macOS Alerts"))
+                            .font(.caption2)
+                        Spacer()
+                        Button("Allow") {
+                            store.requestNotificationPermission()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.mini)
+                    }
+                }
+
+                HStack {
+                    Text(L10n.tr("onboarding.login", default: "Launch at Login"))
+                        .font(.caption2)
+                    Spacer()
+                    Toggle("", isOn: Binding(
+                        get: { store.launchAtLogin },
+                        set: { store.toggleLaunchAtLogin($0) }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                }
+
+                HStack {
+                    Text(L10n.tr("onboarding.sleep_guard", default: "Sleep-Guard (All External)"))
+                        .font(.caption2)
+                    Spacer()
+                    Toggle("", isOn: Binding(
+                        get: { store.settings.sleepGuardMode != .off },
+                        set: { store.settings.sleepGuardMode = $0 ? .allExternal : .off }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                }
+
+                HStack {
+                    Text(L10n.tr("onboarding.auto_updates", default: "Check GitHub Releases Automatically"))
+                        .font(.caption2)
+                    Spacer()
+                    Toggle("", isOn: $store.settings.checkForUpdatesAutomatically)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+                }
+            }
+
+            HStack {
+                Spacer()
+                Button(L10n.tr("onboarding.done", default: "Get Started")) {
+                    store.completeOnboarding()
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.mini)
+            }
+        }
+        .padding(9)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color.accentColor.opacity(0.08))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(Color.accentColor.opacity(0.24), lineWidth: 0.5)
+        )
+    }
+}
+
+struct UnlockEncryptedVolumeBannerView: View {
+    let volume: DiskVolumeInfo
+    let isUnlocking: Bool
+    let onUnlock: (String) -> Void
+    let onOpenDiskUtility: () -> Void
+    let onCancel: () -> Void
+
+    @State private var passphrase = ""
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Label("\(L10n.tr("unlock.title", default: "Unlock Encrypted Volume")) (\(volume.displayName))", systemImage: "lock.fill")
+                    .font(.caption2.weight(.semibold))
+                Spacer()
+                Button(L10n.tr("action.disk_utility", default: "Disk Utility"), action: onOpenDiskUtility)
+                    .buttonStyle(.borderless)
+                    .font(.caption2)
+            }
+
+            HStack(spacing: 6) {
+                SecureField(L10n.tr("unlock.placeholder", default: "APFS Passphrase"), text: $passphrase)
+                    .textFieldStyle(.roundedBorder)
+                    .controlSize(.small)
+                    .focused($isFocused)
+                    .onSubmit {
+                        submit()
+                    }
+
+                Button {
+                    submit()
+                } label: {
+                    if isUnlocking {
+                        ProgressView().controlSize(.mini)
+                            .accessibilityLabel(L10n.tr("unlock.unlocking", default: "Unlocking…"))
+                    } else {
+                        Text(L10n.tr("unlock.submit", default: "Unlock"))
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .disabled(passphrase.isEmpty || isUnlocking)
+
+                Button(L10n.tr("action.cancel", default: "Cancel")) {
+                    passphrase = ""
+                    onCancel()
+                }
+                .buttonStyle(.borderless)
+                .font(.caption2)
+            }
+        }
+        .padding(7)
+        .background(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(.orange.opacity(0.10))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .strokeBorder(Color.orange.opacity(0.25), lineWidth: 0.5)
+        )
+        .onAppear {
+            isFocused = true
+        }
+    }
+
+    private func submit() {
+        guard !passphrase.isEmpty, !isUnlocking else { return }
+        let secret = passphrase
+        passphrase = ""
+        onUnlock(secret)
     }
 }

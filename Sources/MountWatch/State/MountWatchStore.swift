@@ -20,13 +20,15 @@ private final class SleepGuardRuntimeState: @unchecked Sendable {
     private let lock = NSLock()
     var externalVolumes: [DiskVolumeInfo] = []
     var settings: MountWatchSettings = .defaultValue
+    var physicalDiskMap: [String: String] = [:]
     var pendingWakeVolumeKeys: Set<String> = []
     var lastSleepFailedNames: [String] = []
 
-    func updateSnapshot(externalVolumes: [DiskVolumeInfo], settings: MountWatchSettings) {
+    func updateSnapshot(externalVolumes: [DiskVolumeInfo], settings: MountWatchSettings, physicalDiskMap: [String: String]) {
         lock.withLock {
             self.externalVolumes = externalVolumes
             self.settings = settings
+            self.physicalDiskMap = physicalDiskMap
         }
     }
 
@@ -36,9 +38,9 @@ private final class SleepGuardRuntimeState: @unchecked Sendable {
         }
     }
 
-    func snapshot() -> (externalVolumes: [DiskVolumeInfo], settings: MountWatchSettings) {
+    func snapshot() -> (externalVolumes: [DiskVolumeInfo], settings: MountWatchSettings, physicalDiskMap: [String: String]) {
         lock.withLock {
-            (externalVolumes, settings)
+            (externalVolumes, settings, physicalDiskMap)
         }
     }
 
@@ -97,6 +99,9 @@ final class MountWatchStore {
         static let preventSleep = "MountWatch.preventSleepWhileChecking"
         static let notifications = "MountWatch.notificationsEnabled"
         static let showSpeedInMenuBar = "MountWatch.showSpeedInMenuBar"
+        static let onboardingV1 = "MountWatch.hasCompletedOnboardingV1"
+        static let lastAutoUpdateCheckAt = "MountWatch.lastAutoUpdateCheckAt"
+        static let dismissedUpdateVersion = "MountWatch.dismissedUpdateVersion"
     }
 
     var activeSessions: [ActiveCheckSession] = []
@@ -109,6 +114,7 @@ final class MountWatchStore {
     var driveLedgers: [String: DriveReliabilityLedger] = [:]
     var hubReports: [USBHubReport] = []
     var recentHistory: [CompletedCheckRecord] = []
+    var physicalDiskBySynthesizedDisk: [String: String] = [:]
     var isSleepPrevented: Bool = false
 
     var logsByDisk: [String: [SystemLogEntry]] = [:]
@@ -122,6 +128,7 @@ final class MountWatchStore {
     var openFilesByVolume: [String: [EjectBlocker]] = [:]
     var mountingVolumeIDs: Set<String> = []
     var mountingReadOnlyIDs: Set<String> = []
+    var unlockingVolumeIDs: Set<String> = []
     var readOnlyMountMessageByVolume: [String: String] = [:]
     var smartResultsByDisk: [String: SmartCtlResult] = [:]
     var backgroundSmartReportsByDisk: [String: SmartHealthReport] = [:]
@@ -133,6 +140,18 @@ final class MountWatchStore {
     private var backgroundSmartTask: Task<Void, Never>?
     var updateCheckResult: UpdateCheckResult?
     var isCheckingForUpdates: Bool = false
+    var dismissedUpdateVersion: String?
+    var hasCompletedOnboarding: Bool = true
+    var toggleHotkeyError: String?
+    var ejectAllHotkeyError: String?
+    var cliInstallFeedback: String?
+    var requestedSettingsPane: String?
+    var requestedExpandedLogDisk: String?
+    var onOpenPopoverRequested: (() -> Void)?
+    var onOpenSettingsRequested: ((String?) -> Void)?
+    private var lastAutoUpdateCheckAt: Date?
+    private var autoUpdateTask: Task<Void, Never>?
+    private var isConfirmingURLEject = false
     var isPopoverOpen: Bool = false {
         didSet {
             if isPopoverOpen && !oldValue {
@@ -210,8 +229,20 @@ final class MountWatchStore {
     private var pendingRefresh = false
 
     init() {
+        let hadExistingSettings = UserDefaults.standard.data(forKey: DefaultsKey.settingsV1) != nil
         let initialSettings = Self.loadSettings()
         self.settings = initialSettings
+
+        if UserDefaults.standard.object(forKey: DefaultsKey.onboardingV1) == nil {
+            self.hasCompletedOnboarding = hadExistingSettings
+            if hadExistingSettings {
+                UserDefaults.standard.set(true, forKey: DefaultsKey.onboardingV1)
+            }
+        } else {
+            self.hasCompletedOnboarding = UserDefaults.standard.bool(forKey: DefaultsKey.onboardingV1)
+        }
+        self.dismissedUpdateVersion = UserDefaults.standard.string(forKey: DefaultsKey.dismissedUpdateVersion)
+        self.lastAutoUpdateCheckAt = UserDefaults.standard.object(forKey: DefaultsKey.lastAutoUpdateCheckAt) as? Date
 
         self.coordinator = CheckCoordinator(
             processScanner: SystemProcessScanner(),
@@ -222,7 +253,8 @@ final class MountWatchStore {
             hubReader: IOKitUSBHubReader(),
             historyStore: historyStore,
             capacityReader: SystemVolumeCapacityReader(),
-            backgroundWorkReader: SystemBackgroundDiskWorkReader()
+            backgroundWorkReader: SystemBackgroundDiskWorkReader(),
+            physicalStoreResolver: IOKitAPFSPhysicalStoreResolver()
         )
         self.coordinator.applySettings(initialSettings)
         self.historyStore.setMaxRecords(initialSettings.historyRetentionLimit)
@@ -249,21 +281,30 @@ final class MountWatchStore {
         externalVolumes.filter { !$0.isWholeDisk && $0.isMounted }
     }
 
+    var appHealthState: AppMenuBarState {
+        AppHealthSummary.evaluate(
+            activeSessions: activeSessions,
+            unmountedExternalVolumes: unmountedExternalVolumes,
+            externalDiskStats: externalDiskStats,
+            hubReports: hubReports,
+            smartReports: backgroundSmartReportsByDisk,
+            nvmeTempThresholdC: settings.smartTempWarningCelsiusNVMe,
+            hddTempThresholdC: settings.smartTempWarningCelsiusHDD
+        )
+    }
+
+    func smartTemperatureLimit(for report: SmartHealthReport) -> Int {
+        AppHealthSummary.temperatureLimit(
+            for: report,
+            disk: MountWatchFormatters.extractWholeDiskBSDName(from: report.wholeDiskBSDName),
+            hubReports: hubReports,
+            nvme: settings.smartTempWarningCelsiusNVMe,
+            hdd: settings.smartTempWarningCelsiusHDD
+        )
+    }
+
     var menuBarSymbolName: String {
-        if let primary = primarySession {
-            switch primary.health.severity {
-            case .critical:
-                return "externaldrive.badge.exclamationmark"
-            case .caution:
-                return "externaldrive.badge.timemachine"
-            case .ok:
-                return "externaldrive.badge.timemachine"
-            }
-        }
-        if !unmountedExternalVolumes.isEmpty {
-            return "externaldrive.badge.questionmark"
-        }
-        return "externaldrive.badge.checkmark"
+        appHealthState.symbolName
     }
 
     var menuBarText: String? {
@@ -304,11 +345,17 @@ final class MountWatchStore {
             return "MountWatch: \(unmountedCount) unmounted external \(unmountedCount == 1 ? "volume" : "volumes")"
         }
         let mountedCount = mountedExternalVolumes.count
+        if let headline = appHealthState.idleAlertHeadline {
+            return "MountWatch: \(headline)"
+        }
         return "MountWatch: idle, \(mountedCount) external \(mountedCount == 1 ? "volume" : "volumes") mounted"
     }
 
     func start() {
         guard loopTask == nil else { return }
+        notificationService.onAction = { [weak self] action in
+            self?.handleNotificationAction(action)
+        }
         notificationService.configure()
         refreshNotificationPermissionStatus()
 
@@ -353,7 +400,8 @@ final class MountWatchStore {
                 let plan = SleepGuardPlanner.planSleepUnmounts(
                     externalVolumes: snapshot.externalVolumes,
                     activeProcesses: activeProcesses,
-                    settings: snapshot.settings
+                    settings: snapshot.settings,
+                    physicalDiskMap: snapshot.physicalDiskMap
                 )
                 guard !plan.candidates.isEmpty else { return }
 
@@ -445,6 +493,8 @@ final class MountWatchStore {
         safeToUnplugClearTask = nil
         backgroundSmartTask?.cancel()
         backgroundSmartTask = nil
+        autoUpdateTask?.cancel()
+        autoUpdateTask = nil
         sleepGuardMonitor.stop()
         if let unmountObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(unmountObserver)
@@ -527,10 +577,28 @@ final class MountWatchStore {
         ejectingVolumeIDs.insert(volume.bsdName)
         ejectBlockersByVolume.removeValue(forKey: volume.bsdName)
         readOnlyMountMessageByVolume.removeValue(forKey: volume.bsdName)
-        coordinator.markExpectedUnmount(bsdName: volume.bsdName, volumePath: volumePath)
 
         Task { [weak self] in
             guard let self else { return }
+            let liveProcesses = await Task.detached(priority: .userInitiated) {
+                SystemProcessScanner().scanFsckProcesses()
+            }.value
+            if let blocking = MountSafetyGuard.blockingFsckProcess(
+                forPartitionBSDName: volume.bsdName,
+                wholeDiskBSDName: volume.wholeDiskBSDName,
+                activeProcesses: liveProcesses,
+                physicalDiskMap: self.physicalDiskBySynthesizedDisk
+            ) {
+                self.ejectingVolumeIDs.remove(volume.bsdName)
+                self.ejectBlockersByVolume[volume.bsdName] = (
+                    "Blocked: \(blocking.executableName) (PID \(blocking.pid)) is active on /dev/\(blocking.targetPartitionBSDName ?? volume.wholeDiskBSDName). Wait for it to finish before ejecting.",
+                    [],
+                    false
+                )
+                return
+            }
+
+            self.coordinator.markExpectedUnmount(bsdName: volume.bsdName, volumePath: volumePath)
             let result = await self.diskActions.ejectVolume(at: volumePath)
             self.ejectingVolumeIDs.remove(volume.bsdName)
             switch result {
@@ -552,7 +620,11 @@ final class MountWatchStore {
 
         Task { [weak self] in
             guard let self else { return }
-            let result = await self.diskActions.unmountVolume(bsdName: volume.bsdName, at: volume.volumePath)
+            let result = await self.diskActions.unmountVolume(
+                bsdName: volume.bsdName,
+                at: volume.volumePath,
+                physicalDiskMap: self.physicalDiskBySynthesizedDisk
+            )
             self.ejectingVolumeIDs.remove(volume.bsdName)
             switch result {
             case .ejected:
@@ -622,7 +694,8 @@ final class MountWatchStore {
                     MountSafetyGuard.blockingFsckProcess(
                         forPartitionBSDName: vol.bsdName,
                         wholeDiskBSDName: wholeDisk,
-                        activeProcesses: liveProcesses
+                        activeProcesses: liveProcesses,
+                        physicalDiskMap: self.physicalDiskBySynthesizedDisk
                     ) != nil
                 }
                 if blockedByFsck {
@@ -653,7 +726,11 @@ final class MountWatchStore {
                             return (item.wholeDisk, item.volumes, res)
                         } else {
                             let urls = item.volumes.compactMap(\.volumePath)
-                            let res = await diskActions.ejectWholeDisk(bsdName: item.wholeDisk, mountedVolumeURLs: urls)
+                            let res = await diskActions.ejectWholeDisk(
+                                bsdName: item.wholeDisk,
+                                mountedVolumeURLs: urls,
+                                physicalDiskMap: self.physicalDiskBySynthesizedDisk
+                            )
                             return (item.wholeDisk, item.volumes, res)
                         }
                     }
@@ -754,7 +831,8 @@ final class MountWatchStore {
         MountSafetyGuard.blockingFsckProcess(
             forPartitionBSDName: volume.bsdName,
             wholeDiskBSDName: volume.wholeDiskBSDName,
-            activeProcesses: activeSessions.map(\.process)
+            activeProcesses: activeSessions.map(\.process),
+            physicalDiskMap: physicalDiskBySynthesizedDisk
         )
     }
 
@@ -780,7 +858,8 @@ final class MountWatchStore {
             if let blocking = MountSafetyGuard.blockingFsckProcess(
                 forPartitionBSDName: volume.bsdName,
                 wholeDiskBSDName: volume.wholeDiskBSDName,
-                activeProcesses: liveProcesses
+                activeProcesses: liveProcesses,
+                physicalDiskMap: self.physicalDiskBySynthesizedDisk
             ) {
                 self.mountingVolumeIDs.remove(volume.bsdName)
                 self.readOnlyMountMessageByVolume[volume.bsdName] =
@@ -788,7 +867,11 @@ final class MountWatchStore {
                 return
             }
 
-            let result = await self.diskActions.mountVolume(bsdName: volume.bsdName, readOnly: false)
+            let result = await self.diskActions.mountVolume(
+                bsdName: volume.bsdName,
+                readOnly: false,
+                physicalDiskMap: self.physicalDiskBySynthesizedDisk
+            )
             self.mountingVolumeIDs.remove(volume.bsdName)
             switch result {
             case .mounted:
@@ -822,7 +905,8 @@ final class MountWatchStore {
             if let blocking = MountSafetyGuard.blockingFsckProcess(
                 forPartitionBSDName: volume.bsdName,
                 wholeDiskBSDName: volume.wholeDiskBSDName,
-                activeProcesses: liveProcesses
+                activeProcesses: liveProcesses,
+                physicalDiskMap: self.physicalDiskBySynthesizedDisk
             ) {
                 self.mountingReadOnlyIDs.remove(volume.bsdName)
                 self.readOnlyMountMessageByVolume[volume.bsdName] =
@@ -830,10 +914,45 @@ final class MountWatchStore {
                 return
             }
 
-            let result = await self.diskActions.mountReadOnly(bsdName: volume.bsdName)
+            let result = await self.diskActions.mountReadOnly(
+                bsdName: volume.bsdName,
+                physicalDiskMap: self.physicalDiskBySynthesizedDisk
+            )
             self.mountingReadOnlyIDs.remove(volume.bsdName)
             switch result {
             case .mounted(let message), .failed(let message):
+                self.readOnlyMountMessageByVolume[volume.bsdName] = message
+            }
+            self.refreshNow()
+        }
+    }
+
+    func unlockEncryptedVolume(_ volume: DiskVolumeInfo, passphrase: String) {
+        guard !passphrase.isEmpty,
+              !unlockingVolumeIDs.contains(volume.bsdName) else {
+            return
+        }
+        if let blocking = activeFsckBlocking(volume) {
+            readOnlyMountMessageByVolume[volume.bsdName] =
+                "Blocked: \(blocking.executableName) (PID \(blocking.pid)) is active on /dev/\(volume.wholeDiskBSDName). Wait for it to finish before unlocking."
+            return
+        }
+
+        unlockingVolumeIDs.insert(volume.bsdName)
+        readOnlyMountMessageByVolume.removeValue(forKey: volume.bsdName)
+
+        Task { [weak self] in
+            guard let self else { return }
+            let result = await self.diskActions.unlockEncryptedVolume(
+                bsdName: volume.bsdName,
+                passphrase: passphrase,
+                physicalDiskMap: self.physicalDiskBySynthesizedDisk
+            )
+            self.unlockingVolumeIDs.remove(volume.bsdName)
+            switch result {
+            case .mounted(let message):
+                self.readOnlyMountMessageByVolume[volume.bsdName] = message
+            case .failed(let message):
                 self.readOnlyMountMessageByVolume[volume.bsdName] = message
             }
             self.refreshNow()
@@ -918,9 +1037,8 @@ final class MountWatchStore {
         )
         driveLedgers = historyStore.loadDriveLedgers()
 
-        let isRotational = hubReports.contains { hubReport in
-            hubReport.rootNodes.contains { $0.wholeDiskBSDName == normalized && $0.isRotational }
-        } || (report.driveKind == .ata && report.percentageUsed == nil)
+        let isRotational = hubReports.contains { $0.containsRotationalDisk(normalized) }
+            || IOKitSmartReader.isRotational(forWholeDiskBSDName: normalized)
         let alerts = SmartAlertEvaluator.evaluate(
             report: report,
             previousLedger: previousLedger,
@@ -972,6 +1090,150 @@ final class MountWatchStore {
             let result = await ReleaseUpdateChecker.checkLatestRelease(currentVersion: currentVersion)
             self.isCheckingForUpdates = false
             self.updateCheckResult = result
+            self.lastAutoUpdateCheckAt = Date()
+            UserDefaults.standard.set(self.lastAutoUpdateCheckAt, forKey: DefaultsKey.lastAutoUpdateCheckAt)
+        }
+    }
+
+    var visibleUpdateBanner: (version: String, releaseURL: URL, downloadURL: URL?)? {
+        guard case .updateAvailable(let latest, let releaseURL, _, let assetURL) = updateCheckResult else {
+            return nil
+        }
+        if dismissedUpdateVersion == latest {
+            return nil
+        }
+        return (latest, releaseURL, assetURL)
+    }
+
+    func dismissUpdateBanner(version: String) {
+        dismissedUpdateVersion = version
+        UserDefaults.standard.set(version, forKey: DefaultsKey.dismissedUpdateVersion)
+    }
+
+    func completeOnboarding() {
+        hasCompletedOnboarding = true
+        UserDefaults.standard.set(true, forKey: DefaultsKey.onboardingV1)
+    }
+
+    var installedCLIPath: String? {
+        let candidates = ["/opt/homebrew/bin/mountwatch", "/usr/local/bin/mountwatch"]
+        return candidates.first { FileManager.default.isExecutableFile(atPath: $0) }
+    }
+
+    func installCLIToPath() {
+        let bundledCLI = Bundle.main.bundleURL
+            .appendingPathComponent("Contents/MacOS/mountwatch-cli")
+        guard FileManager.default.isExecutableFile(atPath: bundledCLI.path) else {
+            cliInstallFeedback = "Requires running from MountWatch.app bundle."
+            return
+        }
+
+        let targetDir = URL(fileURLWithPath: "/usr/local/bin", isDirectory: true)
+        let targetLink = targetDir.appendingPathComponent("mountwatch")
+        let fm = FileManager.default
+        if !fm.fileExists(atPath: targetDir.path) {
+            try? fm.createDirectory(at: targetDir, withIntermediateDirectories: true)
+        }
+
+        if fm.isWritableFile(atPath: targetDir.path) {
+            do {
+                if fm.fileExists(atPath: targetLink.path) {
+                    try fm.removeItem(at: targetLink)
+                }
+                try fm.createSymbolicLink(at: targetLink, withDestinationURL: bundledCLI)
+                cliInstallFeedback = "Installed symlink at /usr/local/bin/mountwatch."
+                return
+            } catch {
+                // Fall back to copying sudo command below.
+            }
+        }
+
+        let cmd = "sudo mkdir -p /usr/local/bin && sudo ln -sf \"\(bundledCLI.path)\" /usr/local/bin/mountwatch"
+        copyToClipboard(cmd, feedbackID: "cli-install-cmd")
+        cliInstallFeedback = "Administrator permission required — copied install command to clipboard."
+    }
+
+    func handleNotificationAction(_ action: NotificationAction) {
+        switch action {
+        case .openInFinder:
+            break
+        case .openPopover:
+            onOpenPopoverRequested?()
+        case .openSettings(let pane):
+            requestedSettingsPane = pane
+            onOpenSettingsRequested?(pane)
+        case .openLogs(let partitionBSDName, let wholeDiskBSDName):
+            requestedExpandedLogDisk = partitionBSDName
+            loadSystemLogs(partitionBSDName: partitionBSDName, wholeDiskBSDName: wholeDiskBSDName)
+            onOpenPopoverRequested?()
+        case .copyDiagnostics:
+            copyFullDiagnosticReport()
+        }
+    }
+
+    /// Any web page or app can open a `mountwatch://` link, so ejecting everything needs the user's OK.
+    private func confirmEjectAllFromURL() {
+        guard !isConfirmingURLEject, !isEjectingAll, !mountedExternalVolumes.isEmpty else { return }
+        isConfirmingURLEject = true
+
+        // Deferred so the modal does not block delivery of the URL event.
+        Task { [weak self] in
+            guard let self else { return }
+            defer { self.isConfirmingURLEject = false }
+
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = L10n.tr("url.eject_all.title", default: "Eject all external drives?")
+            alert.informativeText = L10n.tr(
+                "url.eject_all.message",
+                default: "A link or another app asked MountWatch to eject every external drive."
+            )
+            // Cancel is the default button, so a stray Return key cannot eject anything.
+            alert.addButton(withTitle: L10n.tr("action.cancel", default: "Cancel"))
+            alert.addButton(withTitle: L10n.tr("popover.eject_all", default: "Eject All"))
+            NSApp.activate(ignoringOtherApps: true)
+            if alert.runModal() == .alertSecondButtonReturn {
+                self.ejectAllExternalDrives()
+            }
+        }
+    }
+
+    func handleURLCommand(_ command: MountWatchURLCommand) {
+        switch command {
+        case .open:
+            onOpenPopoverRequested?()
+        case .settings(let pane):
+            requestedSettingsPane = pane
+            onOpenSettingsRequested?(pane)
+        case .refresh:
+            refreshNow()
+        case .ejectAll:
+            confirmEjectAllFromURL()
+        case .eject(let disk):
+            let clean = disk
+                .replacingOccurrences(of: "/dev/r", with: "")
+                .replacingOccurrences(of: "/dev/", with: "")
+            if let match = mountedExternalVolumes.first(where: {
+                $0.bsdName.localizedCaseInsensitiveCompare(clean) == .orderedSame
+                    || $0.wholeDiskBSDName.localizedCaseInsensitiveCompare(clean) == .orderedSame
+                    || $0.displayName.localizedCaseInsensitiveCompare(clean) == .orderedSame
+            }) {
+                eject(match)
+            }
+        case .smart(let disk):
+            if let disk, !disk.isEmpty {
+                inspectSmart(forWholeDisk: MountWatchFormatters.extractWholeDiskBSDName(from: disk))
+            } else {
+                var seen = Set<String>()
+                for vol in externalVolumes where !vol.isVirtualDiskImage {
+                    if seen.insert(vol.wholeDiskBSDName).inserted {
+                        inspectSmart(forWholeDisk: vol.wholeDiskBSDName)
+                    }
+                }
+            }
+            onOpenPopoverRequested?()
+        case .report:
+            copyFullDiagnosticReport()
         }
     }
 
@@ -1280,7 +1542,12 @@ final class MountWatchStore {
             volumeBaselines = realTick.volumeBaselines
             driveLedgers = realTick.driveLedgers
             hubReports = realTick.hubReports
-            sleepGuardState.updateSnapshot(externalVolumes: realTick.externalVolumes, settings: settings)
+            physicalDiskBySynthesizedDisk = realTick.physicalDiskBySynthesizedDisk
+            sleepGuardState.updateSnapshot(
+                externalVolumes: realTick.externalVolumes,
+                settings: settings,
+                physicalDiskMap: realTick.physicalDiskBySynthesizedDisk
+            )
 
             if !realTick.discoveredUSB3DriveKeys.isEmpty {
                 let existing = Set(settings.knownUSB3DriveKeys)
@@ -1316,12 +1583,36 @@ final class MountWatchStore {
         } while pendingRefresh && !Task.isCancelled
 
         maybeScheduleBackgroundSmartPolls()
+        maybeScheduleAutoUpdateCheck()
         return lastInterval
+    }
+
+    private func maybeScheduleAutoUpdateCheck() {
+        guard settings.checkForUpdatesAutomatically,
+              !isCheckingForUpdates,
+              autoUpdateTask == nil else {
+            return
+        }
+        let now = Date()
+        if let last = lastAutoUpdateCheckAt, now.timeIntervalSince(last) < 86_400 {
+            return
+        }
+        let currentVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? MountWatchVersion.fallback
+        autoUpdateTask = Task { [weak self] in
+            defer { self?.autoUpdateTask = nil }
+            let result = await ReleaseUpdateChecker.checkLatestRelease(currentVersion: currentVersion)
+            guard !Task.isCancelled, let self else { return }
+            self.lastAutoUpdateCheckAt = Date()
+            UserDefaults.standard.set(self.lastAutoUpdateCheckAt, forKey: DefaultsKey.lastAutoUpdateCheckAt)
+            if case .updateAvailable = result {
+                self.updateCheckResult = result
+            }
+        }
     }
 
     private func maybeScheduleBackgroundSmartPolls() {
         let activeWholeDisks = Set(externalVolumes.filter { !$0.isVirtualDiskImage }.map(\.wholeDiskBSDName))
-        lastSmartPollByDisk = lastSmartPollByDisk.filter { activeWholeDisks.contains($0.key) }
+        lastSmartPollByDisk = lastSmartPollByDisk.filter { activeWholeDisks.contains($0.key) || $0.key.hasPrefix("internal-") }
         backgroundSmartReportsByDisk = backgroundSmartReportsByDisk.filter { activeWholeDisks.contains($0.key) }
 
         guard settings.enableBackgroundSmartMonitoring,
@@ -1338,7 +1629,7 @@ final class MountWatchStore {
 
         var seenDisks = Set<String>()
         var dueDisks: [String] = []
-        for vol in externalVolumes where !vol.isWholeDisk && !vol.isVirtualDiskImage && vol.isMounted {
+        for vol in externalVolumes where !vol.isVirtualDiskImage {
             let whole = vol.wholeDiskBSDName
             guard seenDisks.insert(whole).inserted else { continue }
             guard !checkingWholeDisks.contains(whole) else { continue }
@@ -1348,7 +1639,7 @@ final class MountWatchStore {
 
             let link = externalDiskLinks[whole]
             let iokitCapable = IOKitSmartReader.capability(forWholeDiskBSDName: whole) != .none
-            let smartctlCapable = resolvedSmartCtlPath() != nil && SmartCtlReader.supportsNativeSmart(
+            let smartctlCapable = vol.isMounted && resolvedSmartCtlPath() != nil && SmartCtlReader.supportsNativeSmart(
                 protocolName: link?.protocolName ?? vol.protocolName,
                 isUSB4Tunnel: link?.isUSB4Tunnel ?? false
             )
@@ -1357,7 +1648,20 @@ final class MountWatchStore {
             }
         }
 
-        guard !dueDisks.isEmpty else { return }
+        let internalDiskToPoll: String?
+        if settings.monitorInternalSystemSSDInBackground,
+           let internalDisk = IOKitSmartReader.detectInternalSystemDiskBSDName() {
+            let internalKey = "internal-\(internalDisk)"
+            if let lastInternal = lastSmartPollByDisk[internalKey], now.timeIntervalSince(lastInternal) < pollInterval {
+                internalDiskToPoll = nil
+            } else {
+                internalDiskToPoll = internalDisk
+            }
+        } else {
+            internalDiskToPoll = nil
+        }
+
+        guard !dueDisks.isEmpty || internalDiskToPoll != nil else { return }
         let customPath = settings.customSmartCtlPath
         let reader = smartReader
 
@@ -1373,6 +1677,44 @@ final class MountWatchStore {
                     self.recordSmartReportAndEvaluateAlerts(report, forWholeDisk: disk)
                 } else {
                     self.lastSmartPollByDisk[disk] = Date()
+                }
+            }
+            if let internalDisk = internalDiskToPoll, !Task.isCancelled {
+                let result = await reader.readSmartHealth(forWholeDiskBSDName: internalDisk, customPath: customPath)
+                guard !Task.isCancelled, let self else { return }
+                self.lastSmartPollByDisk["internal-\(internalDisk)"] = Date()
+                self.internalSystemSmartResult = result
+                if case .report(let report) = result {
+                    let key = "internal-\(internalDisk)"
+                    let prevLedger = self.driveLedgers[key]
+                    self.historyStore.recordSmartReport(
+                        volumeKey: key,
+                        volumeName: report.modelName ?? "Internal Mac SSD",
+                        report: report,
+                        at: Date()
+                    )
+                    self.driveLedgers = self.historyStore.loadDriveLedgers()
+                    let alerts = SmartAlertEvaluator.evaluate(
+                        report: report,
+                        previousLedger: prevLedger,
+                        isRotational: false,
+                        nvmeTempThresholdC: self.settings.smartTempWarningCelsiusNVMe,
+                        hddTempThresholdC: self.settings.smartTempWarningCelsiusHDD
+                    )
+                    for alert in alerts {
+                        let cooldownKey = "\(key)-\(alert.kind.rawValue)"
+                        if let lastAlert = self.smartAlertCooldowns[cooldownKey],
+                           Date().timeIntervalSince(lastAlert) < 6 * 3600 {
+                            continue
+                        }
+                        self.smartAlertCooldowns[cooldownKey] = Date()
+                        self.notificationService.notifySmartAlert(
+                            volumeName: report.modelName ?? "Internal Mac SSD",
+                            wholeDiskBSDName: internalDisk,
+                            alert: alert,
+                            preferences: self.settings.notifications
+                        )
+                    }
                 }
             }
         }
@@ -1430,7 +1772,8 @@ final class MountWatchStore {
                 let toRemount = SleepGuardPlanner.planWakeRemounts(
                     previouslyUnmountedKeys: remaining,
                     currentExternalVolumes: self.externalVolumes,
-                    activeProcesses: liveProcesses
+                    activeProcesses: liveProcesses,
+                    physicalDiskMap: self.physicalDiskBySynthesizedDisk
                 )
                 for volume in toRemount {
                     MountWatchLog.actions.info("Sleep-Guard auto-remounting \(volume.displayName, privacy: .public) (/dev/\(volume.bsdName, privacy: .public))")

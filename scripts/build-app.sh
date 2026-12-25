@@ -95,6 +95,11 @@ cp "Resources/AppIcon.icns" "${RESOURCES_DIR}/AppIcon.icns"
 if [[ -f "Resources/PrivacyInfo.xcprivacy" ]]; then
     cp "Resources/PrivacyInfo.xcprivacy" "${RESOURCES_DIR}/PrivacyInfo.xcprivacy"
 fi
+for loc_dir in Resources/Localization/*.lproj; do
+    if [[ -d "$loc_dir" ]]; then
+        cp -R "$loc_dir" "${RESOURCES_DIR}/"
+    fi
+done
 
 cat > "${CONTENTS_DIR}/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -113,6 +118,24 @@ cat > "${CONTENTS_DIR}/Info.plist" <<PLIST
     <string>io.github.popolque.MountWatch</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
+    <key>CFBundleLocalizations</key>
+    <array>
+        <string>en</string>
+        <string>de</string>
+    </array>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>CFBundleURLName</key>
+            <string>io.github.popolque.MountWatch.url</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>mountwatch</string>
+            </array>
+        </dict>
+    </array>
     <key>CFBundleName</key>
     <string>MountWatch</string>
     <key>CFBundlePackageType</key>

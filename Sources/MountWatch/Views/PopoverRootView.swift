@@ -31,7 +31,9 @@ struct PopoverRootView: View {
     @State private var expandedLedgerVolumeKeys: Set<String> = []
     @State private var refreshRotation: Double = 0
     @State private var pendingReadOnlyMountVolume: DiskVolumeInfo?
+    @State private var unlockingVolume: DiskVolumeInfo?
     @State private var activeRenameTarget: RenameTarget?
+    @State private var showAllRecentHistory = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var storageViewMode: StorageViewMode {
@@ -82,6 +84,24 @@ struct PopoverRootView: View {
                 .padding(.horizontal, 14)
             }
 
+            if let unlocking = unlockingVolume {
+                UnlockEncryptedVolumeBannerView(
+                    volume: unlocking,
+                    isUnlocking: store.unlockingVolumeIDs.contains(unlocking.bsdName),
+                    onUnlock: { passphrase in
+                        store.unlockEncryptedVolume(unlocking, passphrase: passphrase)
+                        unlockingVolume = nil
+                    },
+                    onOpenDiskUtility: {
+                        store.openDiskUtility()
+                    },
+                    onCancel: {
+                        unlockingVolume = nil
+                    }
+                )
+                .padding(.horizontal, 14)
+            }
+
             CappedScrollHeightLayout(maxHeight: maxMiddleContentHeight) {
                 ScrollView(.vertical) {
                     middleSectionsView
@@ -98,6 +118,18 @@ struct PopoverRootView: View {
                 .padding(.bottom, 12)
         }
         .frame(width: 396)
+        .onAppear {
+            if let pendingLog = store.requestedExpandedLogDisk {
+                expandedLogDisks.insert(pendingLog)
+                store.requestedExpandedLogDisk = nil
+            }
+        }
+        .onChange(of: store.requestedExpandedLogDisk) { _, newValue in
+            if let newValue {
+                expandedLogDisks.insert(newValue)
+                store.requestedExpandedLogDisk = nil
+            }
+        }
         .alert(
             "Mount \(pendingReadOnlyMountVolume?.displayName ?? "Volume") Read-Only?",
             isPresented: Binding(
@@ -120,6 +152,25 @@ struct PopoverRootView: View {
 
     private var middleSectionsView: some View {
         VStack(alignment: .leading, spacing: 12) {
+            if !store.hasCompletedOnboarding {
+                OnboardingWelcomeCardView(store: store)
+            }
+
+            if let update = store.visibleUpdateBanner {
+                UpdateAvailableBannerView(
+                    version: update.version,
+                    releaseURL: update.releaseURL,
+                    downloadURL: update.downloadURL,
+                    copiedFeedback: store.copiedFeedbackID == "popover-brew-upgrade",
+                    onCopyBrew: {
+                        store.copyToClipboard("brew upgrade --cask mountwatch", feedbackID: "popover-brew-upgrade")
+                    },
+                    onDismiss: {
+                        store.dismissUpdateBanner(version: update.version)
+                    }
+                )
+            }
+
             if let notice = store.safeToUnplugBanner {
                 SafeToUnplugBannerView(notice: notice) {
                     store.dismissSafeToUnplugBanner()
@@ -186,7 +237,7 @@ struct PopoverRootView: View {
     private var settingsAccordionSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             AccordionRowButton(
-                title: "Quick Settings",
+                title: L10n.tr("popover.quick_settings", default: "Quick Settings"),
                 isExpanded: $showSettings,
                 onToggle: nil
             ) {}
@@ -198,8 +249,9 @@ struct PopoverRootView: View {
     }
 
     private var statusDotColor: Color {
-        if let primary = store.primarySession {
-            switch primary.health.severity {
+        let severity = store.appHealthState.severity
+        if !store.activeSessions.isEmpty {
+            switch severity {
             case .ok:
                 return .accentColor
             case .caution:
@@ -208,10 +260,14 @@ struct PopoverRootView: View {
                 return .red
             }
         }
-        if !store.unmountedExternalVolumes.isEmpty {
+        switch severity {
+        case .ok:
+            return .green
+        case .caution:
             return .orange
+        case .critical:
+            return .red
         }
-        return .green
     }
 
     private var headerView: some View {
@@ -222,7 +278,7 @@ struct PopoverRootView: View {
                     .foregroundStyle(store.activeSessions.isEmpty ? Color.secondary : Color.accentColor)
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 5) {
-                        Text("MountWatch")
+                        Text(L10n.tr("app.name", default: "MountWatch"))
                             .font(.headline)
                         Circle()
                             .fill(statusDotColor)
@@ -259,10 +315,9 @@ struct PopoverRootView: View {
                 }
                 .buttonStyle(HoverIconButtonStyle())
                 .keyboardShortcut("r", modifiers: .command)
-                .help("Refresh (⌘R)")
-                .accessibilityLabel("Refresh")
-                .accessibilityHint("Rescans external drives and background checks")
                 .help("Refresh disk and fsck state (⌘R)")
+                .accessibilityLabel(L10n.tr("app.refresh", default: "Refresh"))
+                .accessibilityHint("Rescans external drives and background checks")
             }
         }
     }
@@ -270,28 +325,38 @@ struct PopoverRootView: View {
     private var statusSubtitle: String {
         if !store.activeSessions.isEmpty {
             let count = store.activeSessions.count
-            return "\(count) active filesystem \(count == 1 ? "check" : "checks")"
+            return count == 1
+                ? L10n.tr("popover.status.active_check", default: "1 active filesystem check")
+                : L10n.tr("popover.status.active_checks", default: "%d active filesystem checks", count)
+        }
+        if let idleHeadline = store.appHealthState.idleAlertHeadline {
+            return idleHeadline
         }
         if !store.unmountedExternalVolumes.isEmpty {
-            return "External volume unmounted"
+            return L10n.tr("popover.status.unmounted", default: "External volume unmounted")
         }
         let mountedCount = store.mountedExternalVolumes.count
         if mountedCount > 0 {
-            return "\(mountedCount) external \(mountedCount == 1 ? "volume" : "volumes") mounted"
+            return mountedCount == 1
+                ? L10n.tr("popover.status.mounted_volume", default: "1 external volume mounted")
+                : L10n.tr("popover.status.mounted_volumes", default: "%d external volumes mounted", mountedCount)
         }
-        return "Watching for background fsck checks"
+        return L10n.tr("popover.status.watching", default: "Watching for background fsck checks")
     }
 
     private var compactIdleStatusBar: some View {
-        HStack(spacing: 6) {
+        let state = store.appHealthState
+        let dotColor: Color = state.severity == .critical ? .red : (state.severity == .caution ? .orange : .green)
+        return HStack(spacing: 6) {
             Circle()
-                .fill(.green)
+                .fill(dotColor)
                 .frame(width: 6, height: 6)
-            Text("No background fsck running")
+            Text(state.idleAlertHeadline ?? L10n.tr("popover.idle.no_fsck", default: "No background fsck running"))
                 .font(.caption2.weight(.medium))
                 .foregroundStyle(.primary)
+                .lineLimit(1)
             Spacer(minLength: 4)
-            Text("Watching external drives")
+            Text(L10n.tr("popover.idle.watching", default: "Watching external drives"))
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
         }
@@ -299,7 +364,7 @@ struct PopoverRootView: View {
         .padding(.vertical, 6)
         .background(
             RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(.quaternary.opacity(0.35))
+                .fill(state.severity == .ok ? AnyShapeStyle(.quaternary.opacity(0.35)) : AnyShapeStyle(dotColor.opacity(0.10)))
         )
     }
 
@@ -369,48 +434,63 @@ struct PopoverRootView: View {
 
                     VStack(alignment: .leading, spacing: 5) {
                         HStack(spacing: 6) {
-                            Button {
-                                store.mount(volume)
-                            } label: {
-                                if isMountingRW {
-                                    ProgressView().controlSize(.mini)
-                                } else {
-                                    Label("Mount", systemImage: "externaldrive.badge.plus")
+                            if volume.isLocked {
+                                Button {
+                                    unlockingVolume = volume
+                                } label: {
+                                    if store.unlockingVolumeIDs.contains(volume.bsdName) {
+                                        ProgressView().controlSize(.mini)
+                                    } else {
+                                        Label(L10n.tr("action.unlock", default: "Unlock…"), systemImage: "lock.open")
+                                    }
                                 }
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .controlSize(.mini)
-                            .disabled(isAnyMounting || blockingFsck != nil)
-                            .help(blockingFsck != nil ? "Wait for active fsck to finish before mounting" : "Mount \(volume.displayName)")
-
-                            Button {
-                                pendingReadOnlyMountVolume = volume
-                            } label: {
-                                if isMountingRO {
-                                    ProgressView().controlSize(.mini)
-                                } else {
-                                    Label("Mount Read-Only", systemImage: "lock.open")
+                                .buttonStyle(.borderedProminent)
+                                .controlSize(.mini)
+                                .disabled(isAnyMounting || blockingFsck != nil)
+                            } else {
+                                Button {
+                                    store.mount(volume)
+                                } label: {
+                                    if isMountingRW {
+                                        ProgressView().controlSize(.mini)
+                                    } else {
+                                        Label(L10n.tr("action.mount", default: "Mount"), systemImage: "externaldrive.badge.plus")
+                                    }
                                 }
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.mini)
-                            .disabled(isAnyMounting || blockingFsck != nil)
+                                .buttonStyle(.borderedProminent)
+                                .controlSize(.mini)
+                                .disabled(isAnyMounting || blockingFsck != nil)
+                                .help(blockingFsck != nil ? "Wait for active fsck to finish before mounting" : "Mount \(volume.displayName)")
 
-                            let cmdID = "ro-\(volume.bsdName)"
-                            Button(store.copiedFeedbackID == cmdID ? "Copied" : "Copy Cmd") {
-                                store.copyToClipboard(
-                                    "diskutil mount readOnly /dev/\(volume.bsdName)",
-                                    feedbackID: cmdID
-                                )
+                                Button {
+                                    pendingReadOnlyMountVolume = volume
+                                } label: {
+                                    if isMountingRO {
+                                        ProgressView().controlSize(.mini)
+                                    } else {
+                                        Label(L10n.tr("action.mount_ro", default: "Mount Read-Only"), systemImage: "lock.open")
+                                    }
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.mini)
+                                .disabled(isAnyMounting || blockingFsck != nil)
+
+                                let cmdID = "ro-\(volume.bsdName)"
+                                Button(store.copiedFeedbackID == cmdID ? "Copied" : "Copy Cmd") {
+                                    store.copyToClipboard(
+                                        "diskutil mount readOnly /dev/\(volume.bsdName)",
+                                        feedbackID: cmdID
+                                    )
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.mini)
                             }
-                            .buttonStyle(.bordered)
-                            .controlSize(.mini)
 
                             Spacer()
                         }
 
                         HStack(spacing: 6) {
-                            Button(showLog ? "Hide Log" : "System Log") {
+                            Button(showLog ? L10n.tr("action.hide_log", default: "Hide Log") : L10n.tr("action.log", default: "Log")) {
                                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
                                     if showLog {
                                         expandedLogDisks.remove(volume.bsdName)
@@ -573,7 +653,8 @@ struct PopoverRootView: View {
                         }
                         if let smartCached = store.cachedSmartReport(forWholeDisk: volume.wholeDiskBSDName),
                            let temp = smartCached.temperatureCelsius {
-                            let tempColor: Color = smartCached.overallHealth == .failing ? .red : (temp >= 65 || smartCached.overallHealth == .warning ? .orange : .secondary)
+                            let tempHealth = smartCached.health(temperatureWarningCelsius: store.smartTemperatureLimit(for: smartCached))
+                            let tempColor: Color = tempHealth == .failing ? .red : (tempHealth == .warning ? .orange : .secondary)
                             Button {
                                 store.toggleSmartBanner(forWholeDisk: volume.wholeDiskBSDName)
                             } label: {
@@ -634,7 +715,7 @@ struct PopoverRootView: View {
 
                         HStack(spacing: 4) {
                             if let url = volume.volumePath {
-                                Button("Open") {
+                                Button(L10n.tr("action.open", default: "Open")) {
                                     store.openInFinder(url)
                                 }
                                 .buttonStyle(.bordered)
@@ -652,7 +733,7 @@ struct PopoverRootView: View {
                                     if isLoadingSmart {
                                         ProgressView().controlSize(.mini)
                                     } else {
-                                        Text("SMART")
+                                        Text(L10n.tr("action.smart", default: "SMART"))
                                     }
                                 }
                                 .buttonStyle(.bordered)
@@ -764,20 +845,32 @@ struct PopoverRootView: View {
     }
 
     private var historySection: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        let visibleLimit = showAllRecentHistory ? 10 : 3
+        return VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Recent Checks")
+                Text(L10n.tr("popover.recent_checks", default: "Recent Checks"))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button("Clear") {
+                if store.recentHistory.count > 3 {
+                    Button(showAllRecentHistory
+                           ? L10n.tr("popover.recent_checks.show_less", default: "Show Less")
+                           : L10n.tr("popover.recent_checks.show_all", default: "Show All (%d)", store.recentHistory.count)) {
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+                            showAllRecentHistory.toggle()
+                        }
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.caption2)
+                }
+                Button(L10n.tr("popover.recent_checks.clear", default: "Clear")) {
                     store.clearHistory()
                 }
                 .buttonStyle(.borderless)
                 .font(.caption2)
             }
 
-            ForEach(store.recentHistory.prefix(3)) { record in
+            ForEach(store.recentHistory.prefix(visibleLimit)) { record in
                 HStack(spacing: 8) {
                     outcomeIcon(for: record.outcome)
                     VStack(alignment: .leading, spacing: 2) {
@@ -811,6 +904,18 @@ struct PopoverRootView: View {
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .fill(.quaternary.opacity(0.25))
                 )
+            }
+
+            if showAllRecentHistory && store.recentHistory.count > 10 {
+                HStack {
+                    Spacer()
+                    Button(L10n.tr("popover.recent_checks.view_all_settings", default: "View All in Settings…")) {
+                        store.requestedSettingsPane = "drivesData"
+                        onOpenSettings()
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.caption2)
+                }
             }
         }
     }
@@ -856,7 +961,7 @@ struct PopoverRootView: View {
     private var externalStorageSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                Text("External Storage")
+                Text(L10n.tr("popover.external_storage", default: "External Storage"))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
 
@@ -869,7 +974,7 @@ struct PopoverRootView: View {
                         if store.isEjectingAll {
                             ProgressView().controlSize(.mini)
                         } else {
-                            Label("Eject All", systemImage: "eject.fill")
+                            Label(L10n.tr("popover.eject_all", default: "Eject All"), systemImage: "eject.fill")
                                 .font(.caption2.weight(.medium))
                         }
                     }
@@ -903,6 +1008,7 @@ struct PopoverRootView: View {
                     rootNodes: treeNodes,
                     expandedLogDisks: $expandedLogDisks,
                     onRequestReadOnlyMount: { pendingReadOnlyMountVolume = $0 },
+                    onRequestUnlock: { unlockingVolume = $0 },
                     onRequestRename: { activeRenameTarget = $0 }
                 )
             } else {
@@ -965,7 +1071,7 @@ struct PopoverRootView: View {
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
             Spacer()
-            Button("Quit") {
+            Button(L10n.tr("app.quit", default: "Quit")) {
                 store.quit()
             }
             .buttonStyle(.borderless)

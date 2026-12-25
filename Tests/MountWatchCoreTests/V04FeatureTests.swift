@@ -289,7 +289,7 @@ struct V04FeatureTests {
         }
         """
         let updateRes = ReleaseUpdateChecker.parseGitHubReleaseJSON(Data(newerJSON.utf8), currentVersion: "0.3.0")
-        if case .updateAvailable(let latest, let url, _) = updateRes {
+        if case .updateAvailable(let latest, let url, _, _) = updateRes {
             #expect(latest == "0.4.0")
             #expect(url.absoluteString == "https://github.com/PopolQue/MountWatch/releases/tag/v0.4.0")
         } else {

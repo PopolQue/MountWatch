@@ -18,6 +18,22 @@ struct SettingsSectionView: View {
             )
             toggleRow("Show icon in Dock", isOn: $store.settings.showInDock)
 
+            HStack {
+                Text("Sleep-Guard")
+                    .font(.caption)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                Picker("", selection: $store.settings.sleepGuardMode) {
+                    ForEach(SleepGuardMode.allCases) { mode in
+                        Text(mode.displayLabel).tag(mode)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .controlSize(.small)
+                .accessibilityLabel("Sleep-Guard mode")
+            }
+
             if let note = store.loginItemNote {
                 Text(note)
                     .font(.caption2)

@@ -43,6 +43,7 @@ let package = Package(
             name: "MountWatch",
             dependencies: ["MountWatchCore"],
             linkerSettings: [
+                .linkedFramework("AppIntents"),
                 .linkedFramework("AppKit"),
                 .linkedFramework("Carbon"),
                 .linkedFramework("SwiftUI"),

@@ -15,17 +15,17 @@ private enum SettingsPane: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .general:
-            return "General"
+            return L10n.tr("settings.pane.general", default: "General")
         case .monitoring:
-            return "Monitoring"
+            return L10n.tr("settings.pane.monitoring", default: "Monitoring")
         case .sleepGuard:
-            return "Sleep-Guard"
+            return L10n.tr("settings.pane.sleep_guard", default: "Sleep-Guard")
         case .smartHealth:
-            return "S.M.A.R.T. & Health"
+            return L10n.tr("settings.pane.smart_health", default: "S.M.A.R.T. & Health")
         case .notifications:
-            return "Notifications"
+            return L10n.tr("settings.pane.notifications", default: "Notifications")
         case .drivesData:
-            return "Drives & Data"
+            return L10n.tr("settings.pane.drives_data", default: "Drives & Data")
         }
     }
 
@@ -84,28 +84,30 @@ private enum SettingsPane: String, CaseIterable, Identifiable {
 private struct SettingsSearchItem: Identifiable {
     let id: String
     let title: String
-    let subtitle: String
     let keywords: String
     let pane: SettingsPane
 
+    var subtitle: String { pane.title }
+
     static let catalog: [SettingsSearchItem] = [
-        SettingsSearchItem(id: "login", title: "Launch at Login", subtitle: "General", keywords: "startup autostart boot login", pane: .general),
-        SettingsSearchItem(id: "dock", title: "Dock Icon", subtitle: "General", keywords: "dock icon visibility", pane: .general),
-        SettingsSearchItem(id: "menubar", title: "Menu Bar Readout", subtitle: "General", keywords: "speed eta elapsed icon only", pane: .general),
-        SettingsSearchItem(id: "hotkeys", title: "Keyboard Shortcuts", subtitle: "General", keywords: "hotkey shortcut popover eject all", pane: .general),
-        SettingsSearchItem(id: "updates", title: "Check for Updates", subtitle: "General", keywords: "version release brew about", pane: .general),
-        SettingsSearchItem(id: "polling", title: "Polling Intervals", subtitle: "Monitoring", keywords: "active idle interval seconds", pane: .monitoring),
-        SettingsSearchItem(id: "stall", title: "Stall & Completion Grace", subtitle: "Monitoring", keywords: "stall timeout grace period", pane: .monitoring),
-        SettingsSearchItem(id: "logs", title: "System Log Lookback", subtitle: "Monitoring", keywords: "log diskarbitrationd minutes", pane: .monitoring),
-        SettingsSearchItem(id: "sleepguard", title: "Sleep-Guard Mode & Wake Remount", subtitle: "Sleep-Guard", keywords: "sleep wake unmount remount battery lid", pane: .sleepGuard),
-        SettingsSearchItem(id: "smartpoll", title: "Background S.M.A.R.T. Monitoring", subtitle: "S.M.A.R.T. & Health", keywords: "smart nvme ata temperature wear tbw iokit", pane: .smartHealth),
-        SettingsSearchItem(id: "smartctl", title: "Optional smartctl Path", subtitle: "S.M.A.R.T. & Health", keywords: "smartmontools usb bridge path", pane: .smartHealth),
-        SettingsSearchItem(id: "internalssd", title: "Internal Mac SSD", subtitle: "S.M.A.R.T. & Health", keywords: "disk0 internal apple ssd wear", pane: .smartHealth),
-        SettingsSearchItem(id: "ledger", title: "Drive Reliability & Repair History", subtitle: "S.M.A.R.T. & Health", keywords: "ledger fsck repair trend baseline", pane: .smartHealth),
-        SettingsSearchItem(id: "notifperm", title: "Notification Permissions & Alerts", subtitle: "Notifications", keywords: "permission alert sound temperature overheating", pane: .notifications),
-        SettingsSearchItem(id: "aliases", title: "Custom Hub & Drive Names", subtitle: "Drives & Data", keywords: "rename nickname alias hub", pane: .drivesData),
-        SettingsSearchItem(id: "filters", title: "Volume Filters & .dmg", subtitle: "Drives & Data", keywords: "ignore dmg virtual disk filter", pane: .drivesData),
-        SettingsSearchItem(id: "export", title: "History & Diagnostic Report", subtitle: "Drives & Data", keywords: "history json export diagnostic markdown", pane: .drivesData),
+        SettingsSearchItem(id: "login", title: "Launch at Login", keywords: "startup autostart boot login", pane: .general),
+        SettingsSearchItem(id: "dock", title: "Dock Icon", keywords: "dock icon visibility", pane: .general),
+        SettingsSearchItem(id: "menubar", title: "Menu Bar Readout", keywords: "speed eta elapsed icon only", pane: .general),
+        SettingsSearchItem(id: "hotkeys", title: "Keyboard Shortcuts", keywords: "hotkey shortcut popover eject all", pane: .general),
+        SettingsSearchItem(id: "updates", title: "Check for Updates", keywords: "version release brew about automatic", pane: .general),
+        SettingsSearchItem(id: "polling", title: "Polling Intervals", keywords: "active idle interval seconds", pane: .monitoring),
+        SettingsSearchItem(id: "stall", title: "Stall & Completion Grace", keywords: "stall timeout grace period", pane: .monitoring),
+        SettingsSearchItem(id: "logs", title: "System Log Lookback", keywords: "log diskarbitrationd minutes", pane: .monitoring),
+        SettingsSearchItem(id: "sleepguard", title: "Sleep-Guard Mode & Wake Remount", keywords: "sleep wake unmount remount battery lid", pane: .sleepGuard),
+        SettingsSearchItem(id: "smartpoll", title: "Background S.M.A.R.T. Monitoring", keywords: "smart nvme ata temperature wear tbw iokit", pane: .smartHealth),
+        SettingsSearchItem(id: "smartctl", title: "Optional smartctl Path", keywords: "smartmontools usb bridge path", pane: .smartHealth),
+        SettingsSearchItem(id: "internalssd", title: "Internal Mac SSD", keywords: "disk0 internal apple ssd wear background", pane: .smartHealth),
+        SettingsSearchItem(id: "ledger", title: "Drive Reliability & Repair History", keywords: "ledger fsck repair trend baseline smart history", pane: .smartHealth),
+        SettingsSearchItem(id: "notifperm", title: "Notification Permissions & Alerts", keywords: "permission alert sound temperature overheating", pane: .notifications),
+        SettingsSearchItem(id: "aliases", title: "Custom Hub & Drive Names", keywords: "rename nickname alias hub", pane: .drivesData),
+        SettingsSearchItem(id: "filters", title: "Volume Filters & .dmg", keywords: "ignore dmg virtual disk filter", pane: .drivesData),
+        SettingsSearchItem(id: "cli", title: "Command-Line Tool (mountwatch)", keywords: "cli path terminal symlink install", pane: .drivesData),
+        SettingsSearchItem(id: "export", title: "History & Diagnostic Report", keywords: "history json export diagnostic markdown check log", pane: .drivesData),
     ]
 }
 
@@ -140,6 +142,8 @@ struct SettingsWindowView: View {
     @State private var newIgnoredVolume = ""
     @State private var showResetConfirmation = false
     @State private var expandedRepairHistoryKeys: Set<String> = []
+    @State private var expandedSmartHistoryKeys: Set<String> = []
+    @State private var historySearchQuery = ""
 
     private var activePane: SettingsPane {
         selectedPane ?? .general
@@ -170,6 +174,10 @@ struct SettingsWindowView: View {
         .onAppear {
             store.refreshNotificationPermissionStatus()
             store.refreshLoginItemStatus()
+            applyRequestedPaneIfNeeded()
+        }
+        .onChange(of: store.requestedSettingsPane) { _, _ in
+            applyRequestedPaneIfNeeded()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             store.refreshNotificationPermissionStatus()
@@ -366,21 +374,31 @@ struct SettingsWindowView: View {
             }
 
             Section {
-                Picker("Toggle MountWatch Popover", selection: $store.settings.togglePopoverHotkey) {
-                    Text("Off").tag(GlobalHotkey?.none)
-                    Text(GlobalHotkey.togglePopoverDefault.displayString).tag(GlobalHotkey?.some(.togglePopoverDefault))
-                    Text(GlobalHotkey.togglePopoverAlt.displayString).tag(GlobalHotkey?.some(.togglePopoverAlt))
-                }
+                HotkeyRecorderView(
+                    title: "Toggle MountWatch Popover",
+                    hotkey: $store.settings.togglePopoverHotkey,
+                    presets: [.togglePopoverDefault, .togglePopoverAlt],
+                    errorMessage: store.toggleHotkeyError
+                )
 
-                Picker("Eject All External Drives", selection: $store.settings.ejectAllHotkey) {
-                    Text("Off").tag(GlobalHotkey?.none)
-                    Text(GlobalHotkey.ejectAllDefault.displayString).tag(GlobalHotkey?.some(.ejectAllDefault))
-                    Text(GlobalHotkey.ejectAllAlt.displayString).tag(GlobalHotkey?.some(.ejectAllAlt))
-                }
+                HotkeyRecorderView(
+                    title: "Eject All External Drives",
+                    hotkey: $store.settings.ejectAllHotkey,
+                    presets: [.ejectAllDefault, .ejectAllAlt],
+                    errorMessage: store.ejectAllHotkeyError
+                )
             } header: {
                 Text("Keyboard Shortcuts")
             } footer: {
                 Text("Global shortcuts work from any app without requiring macOS Accessibility permissions.")
+            }
+
+            Section {
+                Toggle("Automatically check for updates (GitHub Releases)", isOn: $store.settings.checkForUpdatesAutomatically)
+            } header: {
+                Text("Updates")
+            } footer: {
+                Text("Off by default. When enabled, MountWatch checks GitHub Releases at most once every 24 hours without sending telemetry.")
             }
 
             Section {
@@ -579,6 +597,8 @@ struct SettingsWindowView: View {
                 }
 
                 Toggle("Monitor native S.M.A.R.T. drives in background", isOn: $store.settings.enableBackgroundSmartMonitoring)
+                Toggle("Include internal Mac SSD in background checks", isOn: $store.settings.monitorInternalSystemSSDInBackground)
+                    .disabled(!store.settings.enableBackgroundSmartMonitoring)
 
                 Picker("Background Check Interval", selection: $store.settings.smartPollIntervalMinutes) {
                     Text("15 minutes").tag(15)
@@ -742,7 +762,7 @@ struct SettingsWindowView: View {
                                 }
                             }
                             Spacer()
-                            Button("Reset") {
+                            Button(L10n.tr("action.reset", default: "Reset")) {
                                 store.removeBaseline(forVolumeKey: key)
                                 store.removeDriveLedger(forVolumeKey: key)
                                 expandedRepairHistoryKeys.remove(key)
@@ -795,6 +815,58 @@ struct SettingsWindowView: View {
                                 .padding(.top, 4)
                             } label: {
                                 Text("Repair History (\(ledger.repairHistory.count))")
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+
+                        if let ledger, !ledger.smartSnapshots.isEmpty {
+                            DisclosureGroup(
+                                isExpanded: Binding(
+                                    get: { expandedSmartHistoryKeys.contains(key) },
+                                    set: { isExpanded in
+                                        if isExpanded {
+                                            expandedSmartHistoryKeys.insert(key)
+                                        } else {
+                                            expandedSmartHistoryKeys.remove(key)
+                                        }
+                                    }
+                                )
+                            ) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    ForEach(ledger.smartSnapshots.reversed()) { snap in
+                                        HStack(spacing: 8) {
+                                            Text(snap.recordedAt.formatted(date: .abbreviated, time: .shortened))
+                                                .foregroundStyle(.secondary)
+                                            if let temp = snap.temperatureCelsius {
+                                                Text("\(temp)°C")
+                                                    .fontWeight(.medium)
+                                                    .foregroundStyle(temp >= 70 ? .red : (temp >= 55 ? .orange : .primary))
+                                            }
+                                            if let wear = snap.percentageUsed {
+                                                Text("\(max(0, 100 - wear))% life")
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                            if snap.mediaOrSectorErrors > 0 {
+                                                Text("\(snap.mediaOrSectorErrors) err")
+                                                    .foregroundStyle(.red)
+                                            }
+                                            if let crc = snap.crcErrors, crc > 0 {
+                                                Text("\(crc) CRC")
+                                                    .foregroundStyle(.orange)
+                                            }
+                                            Spacer()
+                                            if let passed = snap.passed {
+                                                Text(passed ? "PASSED" : "FAILED")
+                                                    .foregroundStyle(passed ? Color.green : Color.red)
+                                            }
+                                        }
+                                        .font(.caption2.monospacedDigit())
+                                    }
+                                }
+                                .padding(.top, 4)
+                            } label: {
+                                Text("S.M.A.R.T. History (\(ledger.smartSnapshots.count))")
                                     .font(.caption2.weight(.medium))
                                     .foregroundStyle(.secondary)
                             }
@@ -981,6 +1053,86 @@ struct SettingsWindowView: View {
                 Text("macOS hidden system mounts and CoreSimulator runtime images are always excluded.")
             }
 
+            Section("Command-Line Tool (mountwatch)") {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        if let path = store.installedCLIPath {
+                            Label("Installed at \(path)", systemImage: "checkmark.circle.fill")
+                                .font(.callout)
+                                .foregroundStyle(.green)
+                        } else {
+                            Text("Not installed on PATH")
+                                .font(.callout.weight(.medium))
+                            Text("Install symlink to /usr/local/bin/mountwatch for terminal scripting.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer()
+                    Button(store.installedCLIPath == nil ? "Install to /usr/local/bin" : "Reinstall Symlink") {
+                        store.installCLIToPath()
+                    }
+                }
+                if let feedback = store.cliInstallFeedback {
+                    Text(feedback)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Section("Check History (\(store.recentHistory.count))") {
+                if store.recentHistory.isEmpty {
+                    Text("No completed filesystem checks recorded yet.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    TextField("Filter by volume name, filesystem, or device…", text: $historySearchQuery)
+                        .textFieldStyle(.roundedBorder)
+
+                    let query = historySearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                    let filtered = store.recentHistory.filter { record in
+                        guard !query.isEmpty else { return true }
+                        return record.volumeName.lowercased().contains(query)
+                            || record.filesystem.lowercased().contains(query)
+                            || record.bsdName.lowercased().contains(query)
+                    }
+
+                    ForEach(filtered.prefix(50)) { record in
+                        HStack(spacing: 8) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 6) {
+                                    Text(record.volumeName)
+                                        .font(.callout.weight(.medium))
+                                    Text("(\(record.filesystem) · /dev/\(record.bsdName))")
+                                        .font(.caption2.monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                }
+                                Text("\(repairOutcomeLabel(record.outcome)) · \(MountWatchFormatters.formatElapsed(record.durationSeconds)) · \(MountWatchFormatters.formatBytes(record.totalBytesRead)) read · R:\(record.readErrors)/W:\(record.writeErrors) err")
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Text(record.finishedAt.formatted(date: .abbreviated, time: .shortened))
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                            if case .mounted(let url) = record.outcome {
+                                Button(L10n.tr("action.open", default: "Open")) {
+                                    store.openInFinder(url)
+                                }
+                                .controlSize(.small)
+                            }
+                        }
+                    }
+
+                    HStack {
+                        Spacer()
+                        Button("Clear History", role: .destructive) {
+                            store.clearHistory()
+                        }
+                    }
+                }
+            }
+
             Section("History & Diagnostics") {
                 Picker("History Retention", selection: $store.settings.historyRetentionLimit) {
                     Text("25 checks").tag(25)
@@ -1049,7 +1201,7 @@ struct SettingsWindowView: View {
                     .frame(width: 190)
 
                     if store.customAlias(for: report) != nil {
-                        Button("Reset") {
+                        Button(L10n.tr("action.reset", default: "Reset")) {
                             store.removeCustomHubName(forHardwareKey: key)
                         }
                         .buttonStyle(.borderless)
@@ -1079,7 +1231,7 @@ struct SettingsWindowView: View {
                     .frame(width: 190)
 
                     if store.customAlias(for: volume) != nil {
-                        Button("Reset") {
+                        Button(L10n.tr("action.reset", default: "Reset")) {
                             store.removeCustomDriveName(forVolumeKey: key)
                         }
                         .buttonStyle(.borderless)
@@ -1097,7 +1249,7 @@ struct SettingsWindowView: View {
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button("Reset") {
+                    Button(L10n.tr("action.reset", default: "Reset")) {
                         store.removeCustomHubName(forHardwareKey: entry.key)
                     }
                     .buttonStyle(.borderless)
@@ -1114,7 +1266,7 @@ struct SettingsWindowView: View {
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button("Reset") {
+                    Button(L10n.tr("action.reset", default: "Reset")) {
                         store.removeCustomDriveName(forVolumeKey: entry.key)
                     }
                     .buttonStyle(.borderless)
@@ -1144,12 +1296,16 @@ struct SettingsWindowView: View {
                 .font(.caption)
                 .foregroundStyle(.green)
 
-        case .updateAvailable(let latest, let releaseURL, _):
+        case .updateAvailable(let latest, let releaseURL, _, let assetDownloadURL):
             HStack(spacing: 8) {
                 Label("MountWatch v\(latest) is available", systemImage: "arrow.down.circle.fill")
                     .font(.caption.weight(.medium))
                     .foregroundStyle(Color.accentColor)
                 Spacer()
+                if let assetDownloadURL {
+                    Link("Download", destination: assetDownloadURL)
+                        .controlSize(.small)
+                }
                 Link("Open Release", destination: releaseURL)
                     .controlSize(.small)
                 let brewID = "update-brew-upgrade"
@@ -1164,6 +1320,30 @@ struct SettingsWindowView: View {
                 .font(.caption)
                 .foregroundStyle(.orange)
         }
+    }
+
+    private func applyRequestedPaneIfNeeded() {
+        guard let raw = store.requestedSettingsPane?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+              !raw.isEmpty else {
+            return
+        }
+        switch raw {
+        case "general":
+            selectedPane = .general
+        case "monitoring":
+            selectedPane = .monitoring
+        case "sleepguard", "sleep-guard":
+            selectedPane = .sleepGuard
+        case "smarthealth", "smart":
+            selectedPane = .smartHealth
+        case "notifications":
+            selectedPane = .notifications
+        case "drivesdata", "drives":
+            selectedPane = .drivesData
+        default:
+            break
+        }
+        store.requestedSettingsPane = nil
     }
 
     private var appVersion: String {

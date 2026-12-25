@@ -2,7 +2,7 @@ import Foundation
 
 public enum UpdateCheckResult: Sendable, Equatable {
     case upToDate(currentVersion: String)
-    case updateAvailable(latestVersion: String, releaseURL: URL, releaseTitle: String?)
+    case updateAvailable(latestVersion: String, releaseURL: URL, releaseTitle: String?, assetDownloadURL: URL? = nil)
     case failed(String)
 }
 
@@ -33,9 +33,32 @@ public enum ReleaseUpdateChecker: Sendable {
         let htmlURLString = (json["html_url"] as? String) ?? "https://github.com/PopolQue/MountWatch/releases/latest"
         let releaseURL = URL(string: htmlURLString) ?? URL(fileURLWithPath: "/")
         let releaseName = json["name"] as? String
+        let assets = json["assets"] as? [[String: Any]] ?? []
+        let dmgURL = assets.compactMap { asset -> URL? in
+            guard let name = asset["name"] as? String,
+                  name.lowercased().hasSuffix("universal.dmg") || name.lowercased().hasSuffix(".dmg"),
+                  let urlStr = asset["browser_download_url"] as? String else {
+                return nil
+            }
+            return URL(string: urlStr)
+        }.first
+        let zipURL = assets.compactMap { asset -> URL? in
+            guard let name = asset["name"] as? String,
+                  name.lowercased().hasSuffix("universal.zip") || name.lowercased().hasSuffix(".zip"),
+                  let urlStr = asset["browser_download_url"] as? String else {
+                return nil
+            }
+            return URL(string: urlStr)
+        }.first
+        let assetDownloadURL = dmgURL ?? zipURL
 
         if compareVersions(normalizedCurrent, normalizedLatest) == .orderedAscending {
-            return .updateAvailable(latestVersion: normalizedLatest, releaseURL: releaseURL, releaseTitle: releaseName)
+            return .updateAvailable(
+                latestVersion: normalizedLatest,
+                releaseURL: releaseURL,
+                releaseTitle: releaseName,
+                assetDownloadURL: assetDownloadURL
+            )
         }
         return .upToDate(currentVersion: normalizedCurrent)
     }
