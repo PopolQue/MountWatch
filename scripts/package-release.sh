@@ -29,12 +29,34 @@ STAGING_DIR="dist/.dmg-staging"
 rm -f "$ZIP_PATH" "$DMG_PATH" "dist/SHA256SUMS.txt"
 rm -rf "$STAGING_DIR"
 
+submit_notary() {
+    local target_path="$1"
+    if [[ -n "${NOTARY_PROFILE:-}" ]]; then
+        xcrun notarytool submit "$target_path" --keychain-profile "$NOTARY_PROFILE" --wait
+    elif [[ -n "${APPLE_API_KEY_PATH:-}" && -n "${APPLE_API_KEY_ID:-}" && -n "${APPLE_API_ISSUER_ID:-}" ]]; then
+        xcrun notarytool submit "$target_path" --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER_ID" --wait
+    elif [[ -n "${APPLE_ID:-}" && -n "${APPLE_TEAM_ID:-}" && -n "${APPLE_APP_SPECIFIC_PASSWORD:-}" ]]; then
+        xcrun notarytool submit "$target_path" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD" --wait
+    else
+        return 1
+    fi
+}
+
+SHOULD_NOTARIZE=0
+if [[ "${CODESIGN_IDENTITY:-'-'}" != "-" ]]; then
+    if [[ -n "${NOTARY_PROFILE:-}" ]] \
+        || [[ -n "${APPLE_API_KEY_PATH:-}" && -n "${APPLE_API_KEY_ID:-}" && -n "${APPLE_API_ISSUER_ID:-}" ]] \
+        || [[ -n "${APPLE_ID:-}" && -n "${APPLE_TEAM_ID:-}" && -n "${APPLE_APP_SPECIFIC_PASSWORD:-}" ]]; then
+        SHOULD_NOTARIZE=1
+    fi
+fi
+
 echo "Creating ${ZIP_PATH}..."
 /usr/bin/ditto -c -k --sequesterRsrc --keepParent "$APP_BUNDLE" "$ZIP_PATH"
 
-if [[ -n "${NOTARY_PROFILE:-}" && "${CODESIGN_IDENTITY:-'-'}" != "-" ]]; then
-    echo "Notarizing ${APP_BUNDLE} with profile ${NOTARY_PROFILE}..."
-    xcrun notarytool submit "$ZIP_PATH" --keychain-profile "$NOTARY_PROFILE" --wait
+if [[ "$SHOULD_NOTARIZE" == "1" ]]; then
+    echo "Notarizing ${APP_BUNDLE}..."
+    submit_notary "$ZIP_PATH"
     xcrun stapler staple "$APP_BUNDLE"
     rm -f "$ZIP_PATH"
     /usr/bin/ditto -c -k --sequesterRsrc --keepParent "$APP_BUNDLE" "$ZIP_PATH"
@@ -52,9 +74,9 @@ ln -s /Applications "${STAGING_DIR}/Applications"
     "$DMG_PATH"
 rm -rf "$STAGING_DIR"
 
-if [[ -n "${NOTARY_PROFILE:-}" && "${CODESIGN_IDENTITY:-'-'}" != "-" ]]; then
+if [[ "$SHOULD_NOTARIZE" == "1" ]]; then
     echo "Notarizing ${DMG_PATH}..."
-    xcrun notarytool submit "$DMG_PATH" --keychain-profile "$NOTARY_PROFILE" --wait
+    submit_notary "$DMG_PATH"
     xcrun stapler staple "$DMG_PATH"
 fi
 

@@ -25,10 +25,20 @@ jobs:
       - name: Build Universal MountWatch.app
         run: UNIVERSAL=1 ./scripts/build-app.sh
 
-      - name: Verify Universal architectures and signature
+      - name: Verify Universal architectures, signature, and metadata
         run: |
           lipo -info dist/MountWatch.app/Contents/MacOS/MountWatch
           lipo dist/MountWatch.app/Contents/MacOS/MountWatch -verify_arch arm64 x86_64
           lipo -info dist/MountWatch.app/Contents/MacOS/mountwatch-cli
           lipo dist/MountWatch.app/Contents/MacOS/mountwatch-cli -verify_arch arm64 x86_64
-          codesign --verify --verbose dist/MountWatch.app
+          codesign --verify --strict --verbose dist/MountWatch.app
+          plutil -lint dist/MountWatch.app/Contents/Info.plist
+          plutil -lint Resources/PrivacyInfo.xcprivacy
+          plutil -lint dist/MountWatch.app/Contents/Resources/en.lproj/Localizable.strings
+          plutil -lint dist/MountWatch.app/Contents/Resources/de.lproj/Localizable.strings
+
+      - name: CLI smoke test
+        run: |
+          ./dist/MountWatch.app/Contents/MacOS/mountwatch-cli --version
+          ./dist/MountWatch.app/Contents/MacOS/mountwatch-cli --help
+          ./dist/MountWatch.app/Contents/MacOS/mountwatch-cli status --json | python3 -m json.tool > /dev/null
