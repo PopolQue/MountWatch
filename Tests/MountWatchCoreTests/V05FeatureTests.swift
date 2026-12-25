@@ -370,8 +370,6 @@ struct V05FeatureTests {
         )
         #expect(result?.exitCode == 0)
         #expect(result?.timedOut == false)
-        // The write happens on a background queue; give a stray SIGPIPE time to surface here.
-        Thread.sleep(forTimeInterval: 0.2)
     }
 
     @Test("MountWatchIOKitSmart C bridge handles invalid disk names safely")

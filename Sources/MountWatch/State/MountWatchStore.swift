@@ -1191,9 +1191,33 @@ final class MountWatchStore {
             // Cancel is the default button, so a stray Return key cannot eject anything.
             alert.addButton(withTitle: L10n.tr("action.cancel", default: "Cancel"))
             alert.addButton(withTitle: L10n.tr("popover.eject_all", default: "Eject All"))
-            NSApp.activate(ignoringOtherApps: true)
+            NSApp.activate()
             if alert.runModal() == .alertSecondButtonReturn {
                 self.ejectAllExternalDrives()
+            }
+        }
+    }
+
+    private func confirmEjectFromURL(_ volume: DiskVolumeInfo) {
+        guard !isConfirmingURLEject else { return }
+        isConfirmingURLEject = true
+
+        Task { [weak self] in
+            guard let self else { return }
+            defer { self.isConfirmingURLEject = false }
+
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = L10n.tr("url.eject_single.title", default: "Eject \"%@\"?", self.displayName(for: volume))
+            alert.informativeText = L10n.tr(
+                "url.eject_single.message",
+                default: "A link or another app asked MountWatch to eject this volume."
+            )
+            alert.addButton(withTitle: L10n.tr("action.cancel", default: "Cancel"))
+            alert.addButton(withTitle: L10n.tr("action.eject", default: "Eject"))
+            NSApp.activate()
+            if alert.runModal() == .alertSecondButtonReturn {
+                self.eject(volume)
             }
         }
     }
@@ -1218,7 +1242,7 @@ final class MountWatchStore {
                     || $0.wholeDiskBSDName.localizedCaseInsensitiveCompare(clean) == .orderedSame
                     || $0.displayName.localizedCaseInsensitiveCompare(clean) == .orderedSame
             }) {
-                eject(match)
+                confirmEjectFromURL(match)
             }
         case .smart(let disk):
             if let disk, !disk.isEmpty {

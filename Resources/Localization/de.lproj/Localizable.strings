@@ -76,3 +76,5 @@
 
 "url.eject_all.title" = "Alle externen Laufwerke auswerfen?";
 "url.eject_all.message" = "Ein Link oder eine andere App hat MountWatch aufgefordert, alle externen Laufwerke auszuwerfen.";
+"url.eject_single.title" = "„%@“ auswerfen?";
+"url.eject_single.message" = "Ein Link oder eine andere App hat MountWatch aufgefordert, dieses Volume auszuwerfen.";

@@ -76,3 +76,5 @@
 
 "url.eject_all.title" = "Eject all external drives?";
 "url.eject_all.message" = "A link or another app asked MountWatch to eject every external drive.";
+"url.eject_single.title" = "Eject \"%@\"?";
+"url.eject_single.message" = "A link or another app asked MountWatch to eject this volume.";

@@ -544,14 +544,24 @@ struct PopoverRootView: View {
                     let volKey = store.driveAliasKey(for: volume)
                     let alias = store.customAlias(for: volume)
                     let blockingFsck = store.activeFsckBlocking(volume)
-                    Button("Mount") {
-                        store.mount(volume)
+                    if volume.isLocked {
+                        Button(L10n.tr("action.unlock", default: "Unlock…")) {
+                            unlockingVolume = volume
+                        }
+                        .disabled(blockingFsck != nil)
+                        Button(L10n.tr("action.disk_utility", default: "Disk Utility")) {
+                            store.openDiskUtility()
+                        }
+                    } else {
+                        Button("Mount") {
+                            store.mount(volume)
+                        }
+                        .disabled(blockingFsck != nil)
+                        Button("Mount Read-Only…") {
+                            pendingReadOnlyMountVolume = volume
+                        }
+                        .disabled(blockingFsck != nil)
                     }
-                    .disabled(blockingFsck != nil)
-                    Button("Mount Read-Only…") {
-                        pendingReadOnlyMountVolume = volume
-                    }
-                    .disabled(blockingFsck != nil)
                     Divider()
                     Button("Rename Drive…") {
                         activeRenameTarget = RenameTarget(

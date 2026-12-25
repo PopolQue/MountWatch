@@ -129,12 +129,26 @@ public enum SubprocessRunner: Sendable {
         } catch {
             try? stdoutPipe.fileHandleForReading.close()
             try? stderrPipe.fileHandleForReading.close()
+            try? stdinPipe?.fileHandleForReading.close()
             try? stdinPipe?.fileHandleForWriting.close()
             return nil
         }
 
+        // Close the parent's copy of the stdin read end so the writer sees EPIPE immediately if the child exits early.
+        try? stdinPipe?.fileHandleForReading.close()
+
+        let outHandle = stdoutPipe.fileHandleForReading
+        let errHandle = stderrPipe.fileHandleForReading
+        let stdoutBox = Box(Data())
+        let stderrBox = Box(Data())
+
+        let group = DispatchGroup()
+        let readQueue = DispatchQueue.global(qos: .utility)
+
         if let standardInputData, let writeHandle = stdinPipe?.fileHandleForWriting {
-            DispatchQueue.global(qos: .utility).async {
+            group.enter()
+            readQueue.async {
+                defer { group.leave() }
                 writeHandle.writeabilityHandler = nil
                 do {
                     try writeHandle.write(contentsOf: standardInputData)
@@ -144,14 +158,6 @@ public enum SubprocessRunner: Sendable {
                 try? writeHandle.close()
             }
         }
-
-        let outHandle = stdoutPipe.fileHandleForReading
-        let errHandle = stderrPipe.fileHandleForReading
-        let stdoutBox = Box(Data())
-        let stderrBox = Box(Data())
-
-        let group = DispatchGroup()
-        let readQueue = DispatchQueue.global(qos: .utility)
 
         group.enter()
         readQueue.async {
