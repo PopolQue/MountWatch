@@ -32,14 +32,14 @@ On a multi-terabyte spinning drive, that silent repair can take **15–60+ minut
 ### USB Hub & Drive Diagnostics
 - **Unified Hub, Thunderbolt & PCIe Tree:** Pairs logical USB 3 and companion USB 2.0 controllers into one physical hub view, inspects Thunderbolt/USB4/PCIe lane speeds, and flags `480 Mbps` bottlenecks, port-swap opportunities, and drives running below their own historical peak speed.
 - **Tiered Bus-Power Tracking:** Evaluates allocated current (`mA`) against the host port budget and flags multi-HDD spin-up / high-draw surge risk (`< 70%` healthy, `70–89%` or `>= 2` rotational / `>= 800 mA` drives caution, `>= 90%` or overcurrent overload) alongside live bus fault counters.
-- **Native IOKit S.M.A.R.T., IOKit Errors & Background Context:** Reads NVMe & ATA S.M.A.R.T. metrics (temperature, SSD life %, TBW, unsafe shutdowns, media/sector & UDMA CRC errors) directly via IOKit with zero `smartmontools` dependency, polls native-capable drives in the background with overheat/wear alerts, tracks live IOKit read/write errors, and surfaces **Time Machine**, **Spotlight**, **Low Space**, and **Locked APFS** badges.
-- **Drive Reliability Ledger:** Accumulates per-UUID behavioral history (dirty mounts, unexpected disconnects, lifetime IOKit errors/retries, peak link speed, repair duration trends, and up to 20 S.M.A.R.T. snapshots) in `history.json` — giving meaningful drive health even on S.M.A.R.T.-blocked USB enclosures.
+- **Native IOKit S.M.A.R.T., IOKit Errors & Background Context:** Reads NVMe & ATA S.M.A.R.T. metrics (temperature, SSD life %, TBW, unsafe shutdowns, media/sector & UDMA CRC errors) directly via IOKit with zero `smartmontools` dependency, polls external drives and the internal Mac SSD in the background with overheat/wear alerts, tracks live IOKit read/write errors, and surfaces **Time Machine**, **Spotlight**, **Low Space**, and **Locked APFS** badges.
+- **Drive Reliability Ledger:** Accumulates per-UUID behavioral history (dirty mounts, unexpected disconnects, lifetime IOKit errors/retries, peak link speed, repair duration trends, and up to 20 S.M.A.R.T. snapshots with temperature history) in `history.json` — giving meaningful drive health even on S.M.A.R.T.-blocked USB enclosures.
 
 ### Recovery & Customization
 - **Eject Hub, `Eject All` & Open Files Lookup:** Safely eject an entire hub or all connected drives at once with a **Safe to unplug** confirmation, inspect open files proactively via `lsof`, or surface locking processes (`Reveal` / `Retry`) when an eject is blocked.
-- **Zero-Sudo Sleep-Guard:** Optional pre-sleep `diskutil unmountDisk` (`All External Drives` or `Selected Drives Only`, skipping active `fsck` checks) with UUID-matched auto-remount on wake so unplugging while asleep never corrupts exFAT/HFS+ drives.
-- **Guarded Mount & Read-Only Recovery:** One-click `Mount` and `Mount Read-Only` (`diskutil mount readOnly`) for unmounted-but-connected volumes, blocked from running while an active `fsck` pass holds the device.
-- **Global Shortcuts, Diagnostics & System Settings UI:** Carbon global hotkeys (toggle popover / eject all without Accessibility permissions), one-click Markdown diagnostic reports, manual GitHub Release update checks, and a 6-pane macOS Sequoia System Settings window (`General`, `Monitoring`, `Sleep-Guard`, `S.M.A.R.T. & Health`, `Notifications`, `Drives & Data`) with live search.
+- **Zero-Sudo Sleep-Guard:** Optional pre-sleep `diskutil unmountDisk` (`All External Drives` or `Selected Drives Only`, skipping active `fsck` checks across both physical and APFS synthesized disks) with UUID-matched auto-remount on wake so unplugging while asleep never corrupts exFAT/HFS+ drives.
+- **Guarded Mount, Read-Only & Encrypted APFS Unlock:** One-click `Mount`, `Mount Read-Only` (`diskutil mount readOnly`), and inline passphrase unlock (`diskutil apfs unlockVolume -stdinpassphrase`) for unmounted or encrypted volumes, blocked from running while an active `fsck` pass holds the device.
+- **URL Scheme, Hotkey Recorder & Localization:** `mountwatch://` URL automation (`eject-all` asks for confirmation), custom Carbon global shortcut recorder, actionable macOS notifications, one-click Markdown diagnostic reports, optional background GitHub Release update checks, English UI with partial German localization, and a 6-pane macOS Sequoia System Settings window (`General`, `Monitoring`, `Sleep-Guard`, `S.M.A.R.T. & Health`, `Notifications`, `Drives & Data`) with live search and full check history.
 
 ---
 
@@ -51,9 +51,19 @@ On a multi-terabyte spinning drive, that silent repair can take **15–60+ minut
 mountwatch status [--json]                          # Active fsck checks and external volumes
 mountwatch hubs [--json]                            # USB hub topology, power budgets, and hints
 mountwatch ledger [--json]                          # Per-drive reliability & repair history
-mountwatch smart [<disk>] [--json]                  # Native IOKit (+ smartctl) S.M.A.R.T. health
-mountwatch wait [--disk <name|bsd>] [--timeout <s>] # Wait for active fsck checks to finish
+mountwatch smart [<disk>] [--smartctl <path>] [--json]
+                                                    # Native IOKit (+ smartctl) S.M.A.R.T. health
+mountwatch wait [--disk <name|bsd>] [--timeout <s>] [--interval <s>] [--wait-for-start] [--json]
+                                                    # Wait for active fsck checks to finish
+mountwatch eject <disk|name> [--json]               # Safely eject drive (fsck-guarded)
+mountwatch eject-all [--json]                       # Safely eject all mounted external drives
+mountwatch unmount <disk|name> [--json]             # Unmount volume (keep drive connected)
+mountwatch mount <disk|name> [--read-only] [--json] # Mount volume (fsck-guarded)
+mountwatch logs [<disk>] [--last <min>] [--json]    # Recent diskarbitrationd & kernel logs
+mountwatch report [--output <path>]                 # Full Markdown diagnostic report
 ```
+
+For source/DMG installs, run `make install-cli` or click **Install to /usr/local/bin** in **Settings → Drives & Data**.
 
 ---
 

@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Idle Health Escalation & APFS Physical-Store Safety:** Menu bar icon and popover status dot now reflect idle critical/caution hardware I/O errors, S.M.A.R.T. warnings/failures, and USB hub faults (`AppHealthSummary`), and `IOKitAPFSPhysicalStoreResolver` maps synthesized APFS containers (`disk6`) back to their physical backing store (`disk5`) for `MountSafetyGuard` and `SleepGuardPlanner`.
+- **Encrypted APFS Unlock & Tree/List Parity:** Added inline passphrase unlock (`diskutil apfs unlockVolume -stdinpassphrase`) for locked APFS volumes, `Log` / `Disk Utility` / `Check S.M.A.R.T.` parity in the topology tree, and a Sleep-Guard quick selector in **Quick Settings**.
+- **S.M.A.R.T. Snapshot History & Internal SSD Polling:** Added S.M.A.R.T. temperature/wear history drawers in both the popover and **Settings → S.M.A.R.T. & Health**, background polling for unmounted external drives and the internal Mac SSD, and recursive rotational HDD detection for drives nested under USB hubs.
+- **Full Check History, Custom Hotkey Recorder & Onboarding:** Added expandable/searchable check history in **Settings → Drives & Data** and the popover, a custom Carbon shortcut recorder with collision feedback, and a first-launch welcome card.
+- **Actionable Notifications & `mountwatch://` URLs:** Added interactive notification actions (`Inspect Logs`, `Copy Diagnostics`, `S.M.A.R.T. Settings`, `Sleep-Guard Settings`) and `mountwatch://` deep links (`mountwatch://eject-all` asks for confirmation).
+- **Optional Background Update Checks & Localization:** Added opt-in (off by default) 24h GitHub Release update checks with direct DMG/ZIP download links, plus English (`en.lproj`) and partial German (`de.lproj`) localizations; many settings and alerts are still English only.
+- **Expanded `mountwatch-cli` & PATH Installer:** Added guarded `eject`, `eject-all`, `unmount`, `mount [--read-only]`, `logs`, and `report` subcommands, `--smartctl` / `--wait-for-start` / `--interval` / `--json` options, `make install-cli`, and a one-click PATH installer in Settings.
+- **CI & Release Automation:** Added `plutil -lint` and CLI smoke tests in `ci.yml`, plus optional secret-gated Developer ID notarization and `PopolQue/homebrew-tap` cask bump jobs in `release.yml`.
+
+### Fixed
+- **`mountwatch wait` outcome:** Waits until a finished check's volume has mounted or failed to mount before exiting, instead of reporting success as soon as `fsck` exits. Checks on an APFS physical store now count as mounted when one of its volumes mounts.
+- **Temperature warnings:** The menu bar, badges, and CLI use your configured NVMe/HDD limits instead of a fixed 65 °C.
+
 ## [0.4.1] - 2026-12-17
 
 ### Changed

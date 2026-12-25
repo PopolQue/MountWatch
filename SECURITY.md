@@ -5,10 +5,10 @@
 MountWatch is intentionally designed to run as a standard unprivileged user without `sudo` or root helper daemons:
 
 - **Process Discovery:** Uses `sysctl(CTL_KERN, KERN_PROC, KERN_PROC_ALL)` in memory when idle, and invokes macOS's built-in `/bin/ps` only when an `fsck*` PID is active.
-- **Disk & Hardware Telemetry:** Reads read-only `DiskArbitration` metadata and `IOKit` driver statistics (`IOBlockStorageDriver`, `IOUSBHostDevice`).
-- **Disk Actions:** User-initiated actions are strictly limited to safe eject (`NSWorkspace.unmountAndEjectDevice`), read-only mounting (`diskutil mount readOnly`), and inspecting open file handles (`lsof`). MountWatch never invokes destructive write or repair tools.
-- **Network & Telemetry:** MountWatch makes **zero network requests** and collects **zero telemetry**. Check history is stored locally in `~/Library/Application Support/MountWatch/history.json`.
-- **App Sandbox:** MountWatch is distributed unsandboxed so it can query `/bin/ps`, `/usr/bin/log`, `/usr/sbin/lsof`, `/usr/sbin/diskutil`, and optional Homebrew `smartctl`.
+- **Disk & Hardware Telemetry:** Reads read-only `DiskArbitration` metadata, `IOKit` driver/USB/PCIe/Thunderbolt statistics (`IOBlockStorageDriver`, `IOUSBHostDevice`, `IONVMeSMARTInterface`, `IOATASMARTInterface`), and optional `tmutil`/`mdutil`/Homebrew `smartctl` status.
+- **Guarded Disk Actions:** User-initiated and CLI/URL actions are limited to safe eject (`NSWorkspace.unmountAndEjectDevice` / `diskutil eject`), unmount (`diskutil unmount` / Sleep-Guard `diskutil unmountDisk`), mount / read-only mount (`diskutil mount [readOnly]`), unlocking encrypted APFS volumes via stdin pipe (`diskutil apfs unlockVolume -stdinpassphrase` — passphrases are never passed as CLI arguments or logged), and inspecting open file handles (`lsof`). All mutating disk actions verify via `MountSafetyGuard` (including APFS physical-store mapping) that no active `fsck_*` process holds the device. MountWatch never terminates `fsck_*` processes or runs `diskutil repairDisk`.
+- **Network & Telemetry:** MountWatch collects **zero telemetry** and makes **zero background network requests by default**. Only an explicit click on **Check for Updates…** or opt-in automatic update checking (at most once per 24 hours) queries the GitHub Releases API (`api.github.com/repos/PopolQue/MountWatch/releases/latest`). Check history and drive ledgers are stored locally in `~/Library/Application Support/MountWatch/history.json`.
+- **App Sandbox:** MountWatch is distributed unsandboxed so it can query `/bin/ps`, `/usr/bin/log`, `/usr/sbin/lsof`, `/usr/sbin/diskutil`, `/usr/bin/tmutil`, `/usr/bin/mdutil`, and optional Homebrew `smartctl`.
 
 ## Supported Versions
 
