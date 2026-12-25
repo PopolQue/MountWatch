@@ -39,7 +39,8 @@ public enum SleepGuardPlanner: Sendable {
     public static func planSleepUnmounts(
         externalVolumes: [DiskVolumeInfo],
         activeProcesses: [FsckProcessInfo],
-        settings: MountWatchSettings
+        settings: MountWatchSettings,
+        physicalDiskMap: [String: String] = [:]
     ) -> SleepUnmountPlan {
         guard settings.sleepGuardMode != .off else {
             return SleepUnmountPlan(candidates: [], skippedForFsckNames: [])
@@ -93,7 +94,8 @@ public enum SleepGuardPlanner: Sendable {
                 MountSafetyGuard.blockingFsckProcess(
                     forPartitionBSDName: vol.bsdName,
                     wholeDiskBSDName: wholeDisk,
-                    activeProcesses: activeProcesses
+                    activeProcesses: activeProcesses,
+                    physicalDiskMap: physicalDiskMap
                 ) != nil
             }
             if isBlockedByFsck {
@@ -124,7 +126,8 @@ public enum SleepGuardPlanner: Sendable {
     public static func planWakeRemounts(
         previouslyUnmountedKeys: Set<String>,
         currentExternalVolumes: [DiskVolumeInfo],
-        activeProcesses: [FsckProcessInfo]
+        activeProcesses: [FsckProcessInfo],
+        physicalDiskMap: [String: String] = [:]
     ) -> [DiskVolumeInfo] {
         guard !previouslyUnmountedKeys.isEmpty else { return [] }
 
@@ -139,7 +142,8 @@ public enum SleepGuardPlanner: Sendable {
             return MountSafetyGuard.blockingFsckProcess(
                 forPartitionBSDName: volume.bsdName,
                 wholeDiskBSDName: volume.wholeDiskBSDName,
-                activeProcesses: activeProcesses
+                activeProcesses: activeProcesses,
+                physicalDiskMap: physicalDiskMap
             ) == nil
         }
     }

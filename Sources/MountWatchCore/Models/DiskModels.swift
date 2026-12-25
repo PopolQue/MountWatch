@@ -81,6 +81,8 @@ public struct DiskVolumeInfo: Identifiable, Sendable, Equatable {
     public let mediaContent: String?
     public let isLeaf: Bool
     public let isEncrypted: Bool
+    /// Live lock state of an encrypted volume; nil when macOS does not report one.
+    public let reportedLockState: Bool?
     public let volumeTotalBytes: UInt64?
     public let volumeFreeBytes: UInt64?
 
@@ -103,6 +105,7 @@ public struct DiskVolumeInfo: Identifiable, Sendable, Equatable {
         mediaContent: String? = nil,
         isLeaf: Bool = true,
         isEncrypted: Bool = false,
+        reportedLockState: Bool? = nil,
         volumeTotalBytes: UInt64? = nil,
         volumeFreeBytes: UInt64? = nil
     ) {
@@ -124,11 +127,25 @@ public struct DiskVolumeInfo: Identifiable, Sendable, Equatable {
         self.mediaContent = mediaContent
         self.isLeaf = isLeaf
         self.isEncrypted = isEncrypted
+        self.reportedLockState = reportedLockState
         self.volumeTotalBytes = volumeTotalBytes
         self.volumeFreeBytes = volumeFreeBytes
     }
 
     public func withCapacity(totalBytes: UInt64?, freeBytes: UInt64?) -> DiskVolumeInfo {
+        copy(reportedLockState: reportedLockState, totalBytes: totalBytes, freeBytes: freeBytes)
+    }
+
+    public func withLockState(_ lockState: Bool?) -> DiskVolumeInfo {
+        copy(reportedLockState: lockState, totalBytes: volumeTotalBytes, freeBytes: volumeFreeBytes)
+    }
+
+    /// Needs a passphrase before it can mount. Encrypted volumes with an unknown state count as locked.
+    public var isLocked: Bool {
+        isEncrypted && !isMounted && (reportedLockState ?? true)
+    }
+
+    private func copy(reportedLockState: Bool?, totalBytes: UInt64?, freeBytes: UInt64?) -> DiskVolumeInfo {
         DiskVolumeInfo(
             bsdName: bsdName,
             wholeDiskBSDName: wholeDiskBSDName,
@@ -148,6 +165,7 @@ public struct DiskVolumeInfo: Identifiable, Sendable, Equatable {
             mediaContent: mediaContent,
             isLeaf: isLeaf,
             isEncrypted: isEncrypted,
+            reportedLockState: reportedLockState,
             volumeTotalBytes: totalBytes,
             volumeFreeBytes: freeBytes
         )
@@ -745,7 +763,7 @@ public struct SystemLogEntry: Identifiable, Sendable, Equatable {
     }
 }
 
-public struct EjectBlocker: Identifiable, Sendable, Equatable {
+public struct EjectBlocker: Identifiable, Codable, Sendable, Equatable {
     public var id: Int32 { pid }
     public let pid: Int32
     public let processName: String
@@ -940,7 +958,14 @@ public struct SmartHealthReport: Codable, Sendable, Equatable {
         return spare <= thresh
     }
 
+    /// Used when no user-configured limit is available.
+    public static let defaultTemperatureWarningCelsius = 65
+
     public var overallHealth: SmartHealthStatus {
+        health(temperatureWarningCelsius: Self.defaultTemperatureWarningCelsius)
+    }
+
+    public func health(temperatureWarningCelsius limit: Int) -> SmartHealthStatus {
         if passed == false
             || (criticalWarningFlags ?? 0) != 0
             || (percentageUsed ?? 0) >= 98
@@ -953,13 +978,17 @@ public struct SmartHealthReport: Codable, Sendable, Equatable {
         if (reallocatedSectors ?? 0) > 0
             || (percentageUsed ?? 0) >= 85
             || (crcErrorCount ?? 0) >= 5
-            || (temperatureCelsius ?? 0) >= 65 {
+            || (temperatureCelsius ?? 0) >= limit {
             return .warning
         }
         return .healthy
     }
 
     public var healthAlerts: [String] {
+        healthAlerts(temperatureWarningCelsius: Self.defaultTemperatureWarningCelsius)
+    }
+
+    public func healthAlerts(temperatureWarningCelsius limit: Int) -> [String] {
         var alerts = criticalWarningDescriptions
         if passed == false && alerts.isEmpty {
             alerts.append("Drive reported S.M.A.R.T. health failure")
@@ -982,7 +1011,7 @@ public struct SmartHealthReport: Codable, Sendable, Equatable {
         if let crc = crcErrorCount, crc >= 5 {
             alerts.append("\(crc) UDMA CRC errors — inspect cable or enclosure")
         }
-        if let temp = temperatureCelsius, temp >= 65 {
+        if let temp = temperatureCelsius, temp >= limit {
             alerts.append("Elevated drive temperature (\(temp)°C)")
         }
         return alerts

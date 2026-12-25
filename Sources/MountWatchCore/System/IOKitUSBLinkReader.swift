@@ -238,10 +238,6 @@ public final class IOKitUSBLinkReader: USBLinkReading {
         )
     }
 
-    private func readNonUSBLinkInfo(wholeDiskBSDName: String, protocolHint: String?) -> DiskLinkInfo? {
-        readNonUSBLinkInfo(forWholeDiskBSDName: wholeDiskBSDName, protocolHint: protocolHint)
-    }
-
     private func readNonUSBLinkInfo(forWholeDiskBSDName wholeDiskBSDName: String, protocolHint: String?) -> DiskLinkInfo? {
         guard let matching = IOBSDNameMatching(kIOMainPortDefault, 0, wholeDiskBSDName) else {
             return nil

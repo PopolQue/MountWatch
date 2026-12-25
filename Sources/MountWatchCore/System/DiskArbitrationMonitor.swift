@@ -1,6 +1,7 @@
 import Darwin
 import DiskArbitration
 import Foundation
+import IOKit
 
 public protocol DiskCatalogProviding: Sendable {
     func currentVolumes() -> [DiskVolumeInfo]
@@ -23,9 +24,23 @@ public final class DiskArbitrationMonitor: DiskCatalogProviding, @unchecked Send
     }
 
     public func currentVolumes() -> [DiskVolumeInfo] {
-        lock.withLock {
+        let volumes = lock.withLock {
             volumesByBSDName.values.sorted { $0.bsdName < $1.bsdName }
         }
+        // DiskArbitration has no lock state and sends no event for an unlock without a mount, so ask IOKit.
+        return volumes.map { volume in
+            guard volume.isEncrypted, !volume.isMounted else { return volume }
+            return volume.withLockState(Self.readLockState(bsdName: volume.bsdName))
+        }
+    }
+
+    private static func readLockState(bsdName: String) -> Bool? {
+        guard let matching = IOBSDNameMatching(kIOMainPortDefault, 0, bsdName) else { return nil }
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, matching)
+        guard service != IO_OBJECT_NULL else { return nil }
+        defer { IOObjectRelease(service) }
+        return IORegistryEntryCreateCFProperty(service, "Locked" as CFString, kCFAllocatorDefault, 0)?
+            .takeRetainedValue() as? Bool
     }
 
     public func volume(forBSDName bsdName: String) -> DiskVolumeInfo? {

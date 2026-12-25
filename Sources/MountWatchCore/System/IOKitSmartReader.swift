@@ -440,6 +440,42 @@ public enum IOKitSmartReader {
         return nil
     }
 
+    public static func isRotational(forWholeDiskBSDName wholeDiskBSDName: String) -> Bool {
+        let normalized = MountWatchFormatters.extractWholeDiskBSDName(from: wholeDiskBSDName)
+        guard !normalized.isEmpty,
+              let matching = IOBSDNameMatching(kIOMainPortDefault, 0, normalized) else {
+            return false
+        }
+        let mediaService = IOServiceGetMatchingService(kIOMainPortDefault, matching)
+        guard mediaService != IO_OBJECT_NULL else {
+            return false
+        }
+
+        var current: io_object_t = mediaService
+        for _ in 0..<16 {
+            if let characteristics = IORegistryEntryCreateCFProperty(
+                current,
+                "Device Characteristics" as CFString,
+                kCFAllocatorDefault,
+                0
+            )?.takeRetainedValue() as? [String: Any],
+               (characteristics["Medium Type"] as? String) == "Rotational" {
+                IOObjectRelease(current)
+                return true
+            }
+
+            var parent: io_registry_entry_t = IO_OBJECT_NULL
+            let status = IORegistryEntryGetParentEntry(current, kIOServicePlane, &parent)
+            IOObjectRelease(current)
+            guard status == KERN_SUCCESS, parent != IO_OBJECT_NULL else {
+                return false
+            }
+            current = parent
+        }
+        IOObjectRelease(current)
+        return false
+    }
+
     private static func readNVMe(bsdName: String) -> SmartHealthReport? {
         var rawBuffer = [UInt8](repeating: 0, count: 512)
         var modelBuffer = [CChar](repeating: 0, count: 128)

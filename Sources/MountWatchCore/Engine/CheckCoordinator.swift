@@ -15,6 +15,9 @@ public struct TickResult: Sendable {
     public let events: [CheckEvent]
     public let isSleepPrevented: Bool
     public let recommendedPollInterval: TimeInterval
+    public let physicalDiskBySynthesizedDisk: [String: String]
+    /// Checks whose process has exited but whose outcome (mounted, failed, disconnected) is not known yet.
+    public let settlingSessions: [ActiveCheckSession]
 
     public init(
         activeSessions: [ActiveCheckSession],
@@ -30,7 +33,9 @@ public struct TickResult: Sendable {
         recentHistory: [CompletedCheckRecord],
         events: [CheckEvent],
         isSleepPrevented: Bool,
-        recommendedPollInterval: TimeInterval
+        recommendedPollInterval: TimeInterval,
+        physicalDiskBySynthesizedDisk: [String: String] = [:],
+        settlingSessions: [ActiveCheckSession] = []
     ) {
         self.activeSessions = activeSessions
         self.externalVolumes = externalVolumes
@@ -46,6 +51,8 @@ public struct TickResult: Sendable {
         self.events = events
         self.isSleepPrevented = isSleepPrevented
         self.recommendedPollInterval = recommendedPollInterval
+        self.physicalDiskBySynthesizedDisk = physicalDiskBySynthesizedDisk
+        self.settlingSessions = settlingSessions
     }
 }
 
@@ -61,6 +68,7 @@ public final class CheckCoordinator: @unchecked Sendable {
     private let historyStore: (any CheckHistoryStoring)?
     private let capacityReader: (any VolumeCapacityReading)?
     private let backgroundWorkReader: (any BackgroundDiskWorkReading)?
+    private let physicalStoreResolver: (any APFSPhysicalStoreResolving)?
     private var completionGracePeriod: TimeInterval
     private var stallThresholdSeconds: TimeInterval
     private var activePollInterval: TimeInterval = 1.0
@@ -98,6 +106,7 @@ public final class CheckCoordinator: @unchecked Sendable {
         historyStore: (any CheckHistoryStoring)? = nil,
         capacityReader: (any VolumeCapacityReading)? = nil,
         backgroundWorkReader: (any BackgroundDiskWorkReading)? = nil,
+        physicalStoreResolver: (any APFSPhysicalStoreResolving)? = nil,
         completionGracePeriod: TimeInterval = 5.0,
         stallThresholdSeconds: TimeInterval = 45.0,
         maxHistorySamples: Int = 60,
@@ -112,6 +121,7 @@ public final class CheckCoordinator: @unchecked Sendable {
         self.historyStore = historyStore
         self.capacityReader = capacityReader
         self.backgroundWorkReader = backgroundWorkReader
+        self.physicalStoreResolver = physicalStoreResolver
         self.completionGracePeriod = completionGracePeriod
         self.stallThresholdSeconds = stallThresholdSeconds
         self.maxHistorySamples = maxHistorySamples
@@ -249,13 +259,15 @@ public final class CheckCoordinator: @unchecked Sendable {
             events: &events
         )
 
+        let physicalDiskMap = physicalStoreResolver?.physicalDiskMap(forVolumes: externalVolumes) ?? [:]
+
         for process in processes {
             let key = sessionKey(for: process)
-            let matchedVolume = resolveVolume(for: process, in: volumes)
+            let matchedVolume = resolveVolume(for: process, in: volumes, physicalDiskMap: physicalDiskMap)
             let wholeDisk = process.wholeDiskBSDName
                 ?? matchedVolume?.wholeDiskBSDName
                 ?? process.targetPartitionBSDName.map { MountWatchFormatters.extractWholeDiskBSDName(from: $0) }
-            guard shouldTrackFsck(for: matchedVolume, wholeDisk: wholeDisk, in: volumes) else {
+            guard shouldTrackFsck(for: matchedVolume, wholeDisk: wholeDisk, in: volumes, physicalDiskMap: physicalDiskMap) else {
                 continue
             }
             let currentStats = wholeDisk.flatMap { cachedStats(forWholeDisk: $0) }
@@ -332,9 +344,9 @@ public final class CheckCoordinator: @unchecked Sendable {
                 continue
             }
 
-            if let outcome = resolveOutcome(for: pending, volumes: volumes, now: now) {
-                let resolvedVolume = resolveVolume(for: pending.session.process, in: volumes) ?? pending.session.volume
-                guard shouldTrackFsck(for: resolvedVolume, wholeDisk: pending.session.wholeDiskBSDName, in: volumes) else {
+            if let outcome = resolveOutcome(for: pending, volumes: volumes, physicalDiskMap: physicalDiskMap, now: now) {
+                let resolvedVolume = resolveVolume(for: pending.session.process, in: volumes, physicalDiskMap: physicalDiskMap) ?? pending.session.volume
+                guard shouldTrackFsck(for: resolvedVolume, wholeDisk: pending.session.wholeDiskBSDName, in: volumes, physicalDiskMap: physicalDiskMap) else {
                     continue
                 }
                 if case .mounted(let url) = outcome {
@@ -467,7 +479,7 @@ public final class CheckCoordinator: @unchecked Sendable {
             diskActivity: diskActivity,
             now: now
         ) ?? [:]
-        for volume in externalVolumes where !volume.isWholeDisk && !volume.isMounted && volume.isEncrypted {
+        for volume in externalVolumes where !volume.isWholeDisk && volume.isLocked {
             let whole = MountWatchFormatters.extractWholeDiskBSDName(from: volume.wholeDiskBSDName)
             if !activeFsckWholeDisks.contains(whole), diskContexts[volume.bsdName] == nil {
                 diskContexts[volume.bsdName] = DiskBackgroundContext(kind: .encryptedLocked, detail: nil)
@@ -488,7 +500,9 @@ public final class CheckCoordinator: @unchecked Sendable {
             recentHistory: recentHistory,
             events: events,
             isSleepPrevented: sleepPreventer.isAssertionActive,
-            recommendedPollInterval: recommendedInterval
+            recommendedPollInterval: recommendedInterval,
+            physicalDiskBySynthesizedDisk: physicalDiskMap,
+            settlingSessions: pendingCompletions.values.map(\.session)
         )
     }
 
@@ -747,7 +761,8 @@ public final class CheckCoordinator: @unchecked Sendable {
     private func shouldTrackFsck(
         for matchedVolume: DiskVolumeInfo?,
         wholeDisk: String?,
-        in volumes: [DiskVolumeInfo]
+        in volumes: [DiskVolumeInfo],
+        physicalDiskMap: [String: String] = [:]
     ) -> Bool {
         if let matchedVolume {
             if matchedVolume.isInternal || matchedVolume.isSystemHiddenMount || isIgnored(matchedVolume) {
@@ -760,8 +775,15 @@ public final class CheckCoordinator: @unchecked Sendable {
 
         if let wholeDisk {
             let normalizedWhole = MountWatchFormatters.extractWholeDiskBSDName(from: wholeDisk)
+            var relatedWholeDisks: Set<String> = [normalizedWhole]
+            if let physical = physicalDiskMap[normalizedWhole] {
+                relatedWholeDisks.insert(physical)
+            }
+            for (synth, phys) in physicalDiskMap where phys == normalizedWhole {
+                relatedWholeDisks.insert(synth)
+            }
             let related = volumes.filter {
-                $0.wholeDiskBSDName == normalizedWhole || $0.bsdName == normalizedWhole
+                relatedWholeDisks.contains($0.wholeDiskBSDName) || relatedWholeDisks.contains($0.bsdName)
             }
             if related.contains(where: \.isInternal) {
                 return false
@@ -804,14 +826,29 @@ public final class CheckCoordinator: @unchecked Sendable {
         "\(process.pid)-\(process.targetPartitionBSDName ?? "unknown")"
     }
 
-    private func resolveVolume(for process: FsckProcessInfo, in volumes: [DiskVolumeInfo]) -> DiskVolumeInfo? {
+    private func resolveVolume(
+        for process: FsckProcessInfo,
+        in volumes: [DiskVolumeInfo],
+        physicalDiskMap: [String: String] = [:]
+    ) -> DiskVolumeInfo? {
         if let partition = process.targetPartitionBSDName,
            let exact = volumes.first(where: { $0.bsdName == partition }) {
             return exact
         }
-        if let wholeDisk = process.wholeDiskBSDName,
-           let whole = volumes.first(where: { $0.bsdName == wholeDisk }) {
-            return whole
+        if let wholeDisk = process.wholeDiskBSDName {
+            let normalized = MountWatchFormatters.extractWholeDiskBSDName(from: wholeDisk)
+            if let whole = volumes.first(where: { $0.wholeDiskBSDName == normalized || $0.bsdName == normalized }) {
+                return whole
+            }
+            let matchingSynthesized = Set(physicalDiskMap.filter { $0.value == normalized }.keys)
+            if !matchingSynthesized.isEmpty {
+                if let leaf = volumes.first(where: { !$0.isWholeDisk && !$0.isNonMountableContainerOrScheme && matchingSynthesized.contains($0.wholeDiskBSDName) }) {
+                    return leaf
+                }
+                if let whole = volumes.first(where: { matchingSynthesized.contains($0.wholeDiskBSDName) }) {
+                    return whole
+                }
+            }
         }
         return nil
     }
@@ -935,6 +972,7 @@ public final class CheckCoordinator: @unchecked Sendable {
     private func resolveOutcome(
         for pending: PendingCompletion,
         volumes: [DiskVolumeInfo],
+        physicalDiskMap: [String: String],
         now: Date
     ) -> CheckOutcome? {
         let partitionName = pending.session.partitionBSDName
@@ -942,6 +980,13 @@ public final class CheckCoordinator: @unchecked Sendable {
 
         if let partition = volumes.first(where: { $0.bsdName == partitionName }),
            let volumePath = partition.volumePath {
+            return .mounted(volumePath)
+        }
+
+        // fsck_apfs targets the physical store, which never mounts itself; its synthesized volumes do.
+        if let volumePath = volumes.first(where: {
+            physicalDiskMap[$0.wholeDiskBSDName] == wholeDiskName && $0.isMounted && !$0.isSystemHiddenMount
+        })?.volumePath {
             return .mounted(volumePath)
         }
 
@@ -964,11 +1009,27 @@ public enum MountSafetyGuard: Sendable {
     public static func blockingFsckProcess(
         forPartitionBSDName partitionBSDName: String,
         wholeDiskBSDName: String,
-        activeProcesses: [FsckProcessInfo]
+        activeProcesses: [FsckProcessInfo],
+        physicalDiskMap: [String: String] = [:]
     ) -> FsckProcessInfo? {
-        activeProcesses.first { process in
-            process.targetPartitionBSDName == partitionBSDName ||
-            process.wholeDiskBSDName == wholeDiskBSDName
+        let normalizedWhole = MountWatchFormatters.extractWholeDiskBSDName(from: wholeDiskBSDName)
+        var equivalentWholeDisks: Set<String> = [normalizedWhole]
+        if let physical = physicalDiskMap[normalizedWhole] {
+            equivalentWholeDisks.insert(physical)
+        }
+        for (synthesized, physical) in physicalDiskMap where physical == normalizedWhole || physical == physicalDiskMap[normalizedWhole] {
+            equivalentWholeDisks.insert(synthesized)
+        }
+
+        return activeProcesses.first { process in
+            if process.targetPartitionBSDName == partitionBSDName {
+                return true
+            }
+            if let procWhole = process.wholeDiskBSDName {
+                let normalizedProcWhole = MountWatchFormatters.extractWholeDiskBSDName(from: procWhole)
+                return equivalentWholeDisks.contains(normalizedProcWhole)
+            }
+            return false
         }
     }
 }

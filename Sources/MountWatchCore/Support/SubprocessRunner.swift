@@ -87,6 +87,7 @@ public enum SubprocessRunner: Sendable {
         executableURL: URL,
         arguments: [String],
         environment: [String: String]? = nil,
+        standardInputData: Data? = nil,
         timeoutSeconds: TimeInterval
     ) -> SubprocessResult? {
         let process = Process()
@@ -98,9 +99,22 @@ public enum SubprocessRunner: Sendable {
 
         let stdoutPipe = Pipe()
         let stderrPipe = Pipe()
-        let nullInput = FileHandle(forReadingAtPath: "/dev/null")
-        if let nullInput {
-            process.standardInput = nullInput
+        let stdinPipe: Pipe?
+        let nullInput: FileHandle?
+        if standardInputData != nil {
+            let pipe = Pipe()
+            // Without this, a child that exits before reading stdin raises SIGPIPE and kills this process.
+            _ = fcntl(pipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+            process.standardInput = pipe
+            stdinPipe = pipe
+            nullInput = nil
+        } else {
+            let devNull = FileHandle(forReadingAtPath: "/dev/null")
+            if let devNull {
+                process.standardInput = devNull
+            }
+            nullInput = devNull
+            stdinPipe = nil
         }
         defer {
             try? nullInput?.close()
@@ -115,7 +129,20 @@ public enum SubprocessRunner: Sendable {
         } catch {
             try? stdoutPipe.fileHandleForReading.close()
             try? stderrPipe.fileHandleForReading.close()
+            try? stdinPipe?.fileHandleForWriting.close()
             return nil
+        }
+
+        if let standardInputData, let writeHandle = stdinPipe?.fileHandleForWriting {
+            DispatchQueue.global(qos: .utility).async {
+                writeHandle.writeabilityHandler = nil
+                do {
+                    try writeHandle.write(contentsOf: standardInputData)
+                } catch {
+                    // Ignore broken pipe if child exited before reading stdin.
+                }
+                try? writeHandle.close()
+            }
         }
 
         let outHandle = stdoutPipe.fileHandleForReading

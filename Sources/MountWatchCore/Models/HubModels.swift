@@ -197,6 +197,21 @@ public struct USBHubDeviceNode: Identifiable, Sendable, Equatable {
         return false
     }
 
+    public func containsRotationalDisk(_ wholeDiskBSDName: String) -> Bool {
+        let normalized = MountWatchFormatters.extractWholeDiskBSDName(from: wholeDiskBSDName)
+        if isStorageDrive && isRotational {
+            if let bsd = wholeDiskBSDNamePropertyMatches(normalized), bsd {
+                return true
+            }
+        }
+        return children.contains { $0.containsRotationalDisk(normalized) }
+    }
+
+    private func wholeDiskBSDNamePropertyMatches(_ normalizedTarget: String) -> Bool? {
+        guard let bsd = wholeDiskBSDName else { return nil }
+        return MountWatchFormatters.extractWholeDiskBSDName(from: bsd) == normalizedTarget
+    }
+
     public func withSuperSpeedSlot(_ inSlot: Bool, children updatedChildren: [USBHubDeviceNode]) -> USBHubDeviceNode {
         USBHubDeviceNode(
             id: id,
@@ -321,6 +336,11 @@ public struct USBHubReport: Identifiable, Sendable, Equatable {
 
     public var hasOptimizationHint: Bool {
         findings.contains(where: \.isOptimization)
+    }
+
+    public func containsRotationalDisk(_ wholeDiskBSDName: String) -> Bool {
+        let normalized = MountWatchFormatters.extractWholeDiskBSDName(from: wholeDiskBSDName)
+        return rootNodes.contains { $0.containsRotationalDisk(normalized) }
     }
 
     public var effectiveHardwareKey: String {
