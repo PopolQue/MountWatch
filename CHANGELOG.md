@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-25
+
 ### Added
 - **Drive Verdicts:** One verdict per drive (`Healthy`, `Watch`, `Replace soon`) with reasons, in the popover, the menu bar icon, the new **Settings → Drive Health** pane, and `mountwatch health`.
 - **Long-Term History & Forecasts:** Keeps daily temperature, wear, used space, and response times for up to five years, warns when a drive becomes much slower than its own past, and estimates SSD end of life and disk-full dates.
@@ -14,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Drive Test:** Speed and data test with an optional full-capacity mode that exposes fake drives (`mountwatch test`).
 - **Backup Awareness:** Problems are shown together with Time Machine's last run and whether it covers the drive.
 - **Remote Alerts & Prometheus:** Optional alerts through ntfy, Slack, Discord, or a webhook, and `mountwatch metrics`.
-- **German & Language Setting:** The whole app is available in German, and **Settings → General → Language** switches between the system language, English, and German after a restart. The command-line tool, copied diagnostic reports, and Shortcuts actions stay in English.
+- **German & Language Setting:** The whole app is available in German. English is the default, and **Settings → General → Language** switches to German or the system language after a restart. The command-line tool, copied diagnostic reports, and Shortcuts actions stay in English.
 - **Idle Health Escalation & APFS Physical-Store Safety:** Menu bar icon and popover status dot now reflect idle critical/caution hardware I/O errors, S.M.A.R.T. warnings/failures, and USB hub faults (`AppHealthSummary`), and `IOKitAPFSPhysicalStoreResolver` maps synthesized APFS containers (`disk6`) back to their physical backing store (`disk5`) for `MountSafetyGuard` and `SleepGuardPlanner`.
 - **Encrypted APFS Unlock & Tree/List Parity:** Added inline passphrase unlock (`diskutil apfs unlockVolume -stdinpassphrase`) for locked APFS volumes, `Log` / `Disk Utility` / `Check S.M.A.R.T.` parity in the topology tree, and a Sleep-Guard quick selector in **Quick Settings**.
 - **S.M.A.R.T. Snapshot History & Internal SSD Polling:** Added S.M.A.R.T. temperature/wear history drawers in both the popover and **Settings → S.M.A.R.T. & Health**, background polling for unmounted external drives and the internal Mac SSD, and recursive rotational HDD detection for drives nested under USB hubs.
@@ -33,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **USB 2 label:** Drives connected at USB 2 speed are no longer labelled `USB 3 (480 Mbps)`, or listed under a `USB 3 Root` heading in the tree view.
 - **Settings layout:** The sidebar no longer cuts off pane names, and the custom name fields show their hint inside the field.
 - **Quitting during a drive test:** The test files are deleted before the app quits.
+- **Hanging system commands:** Calls to tools such as `diskutil` and `smartctl` could hang forever, ignoring their timeout, when many ran at once on a Mac with few cores.
 - **Temperature warnings:** The menu bar, badges, and CLI use your configured NVMe/HDD limits instead of a fixed 65 °C.
 
 ## [0.4.1] - 2026-12-17

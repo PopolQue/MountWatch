@@ -1,5 +1,5 @@
 import Foundation
 
 public enum MountWatchVersion: Sendable {
-    public static let fallback = "0.4.1"
+    public static let fallback = "0.5.0"
 }

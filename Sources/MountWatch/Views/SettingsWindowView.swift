@@ -132,9 +132,9 @@ private struct LanguageSection: View {
     var body: some View {
         Section {
             Picker(L10n.text("Language"), selection: $language) {
-                Text(L10n.text("System")).tag(AppLanguage.system)
                 Text(verbatim: "English").tag(AppLanguage.english)
                 Text(verbatim: "Deutsch").tag(AppLanguage.german)
+                Text(L10n.text("System")).tag(AppLanguage.system)
             }
             .onChange(of: language) { AppLanguage.selected = language }
 

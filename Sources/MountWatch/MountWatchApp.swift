@@ -13,6 +13,7 @@ final class MountWatchAppDelegate: NSObject, NSApplicationDelegate {
     private var isTerminating = false
 
     static func main() {
+        AppLanguage.applyDefault()
         let app = NSApplication.shared
         let delegate = MountWatchAppDelegate()
         app.delegate = delegate
