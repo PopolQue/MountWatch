@@ -39,50 +39,29 @@ public enum SubprocessRunner: Sendable {
 
     private final class TimeoutState: @unchecked Sendable {
         private let lock = NSLock()
-        private var terminated = false
+        private var exited = false
         private var timedOut = false
-        private var killTimer: DispatchSourceTimer?
 
-        func markTerminated() {
-            lock.withLock {
-                terminated = true
-                killTimer?.cancel()
-                killTimer = nil
-            }
+        func markExited() {
+            lock.withLock { exited = true }
         }
 
-        func handleTimeout(pid: pid_t, timerQueue: DispatchQueue) {
+        /// Checks and signals under the lock, so a finished child's reused PID is never signalled.
+        func expire(pid: pid_t, signal: Int32) {
             lock.withLock {
-                guard !terminated else { return }
+                guard !exited, pid > 0 else { return }
                 timedOut = true
-                guard pid > 0 else { return }
-
-                _ = Darwin.kill(pid, SIGTERM)
-
-                let timer = DispatchSource.makeTimerSource(queue: timerQueue)
-                timer.schedule(deadline: .now() + .seconds(1))
-                timer.setEventHandler { [weak self] in
-                    self?.handleForceKill(pid: pid)
-                }
-                killTimer = timer
-                timer.resume()
-            }
-        }
-
-        private func handleForceKill(pid: pid_t) {
-            lock.withLock {
-                guard !terminated, pid > 0 else { return }
-                _ = Darwin.kill(pid, SIGKILL)
+                _ = Darwin.kill(pid, signal)
             }
         }
 
         var didTimeOut: Bool {
-            lock.withLock {
-                timedOut
-            }
+            lock.withLock { timedOut }
         }
     }
 
+    /// Blocks the caller until the child exits. Pipes and the timeout get their own threads: callers often block
+    /// every Swift concurrency thread, and then the shared dispatch queues may never run anything.
     public static func run(
         executableURL: URL,
         arguments: [String],
@@ -143,11 +122,10 @@ public enum SubprocessRunner: Sendable {
         let stderrBox = Box(Data())
 
         let group = DispatchGroup()
-        let readQueue = DispatchQueue.global(qos: .utility)
 
         if let standardInputData, let writeHandle = stdinPipe?.fileHandleForWriting {
             group.enter()
-            readQueue.async {
+            Thread.detachNewThread {
                 defer { group.leave() }
                 writeHandle.writeabilityHandler = nil
                 do {
@@ -160,30 +138,29 @@ public enum SubprocessRunner: Sendable {
         }
 
         group.enter()
-        readQueue.async {
+        Thread.detachNewThread {
             stdoutBox.set(outHandle.readDataToEndOfFile())
             group.leave()
         }
 
         group.enter()
-        readQueue.async {
+        Thread.detachNewThread {
             stderrBox.set(errHandle.readDataToEndOfFile())
             group.leave()
         }
 
         let pid = process.processIdentifier
-        let timerQueue = DispatchQueue.global(qos: .utility)
-        let timeoutTimer = DispatchSource.makeTimerSource(queue: timerQueue)
-
-        timeoutTimer.schedule(deadline: .now() + .milliseconds(max(50, Int(timeoutSeconds * 1000))))
-        timeoutTimer.setEventHandler {
-            timeoutState.handleTimeout(pid: pid, timerQueue: timerQueue)
+        let exited = DispatchSemaphore(value: 0)
+        Thread.detachNewThread {
+            guard exited.wait(timeout: .now() + max(0.05, timeoutSeconds)) == .timedOut else { return }
+            timeoutState.expire(pid: pid, signal: SIGTERM)
+            guard exited.wait(timeout: .now() + 1) == .timedOut else { return }
+            timeoutState.expire(pid: pid, signal: SIGKILL)
         }
-        timeoutTimer.resume()
 
         process.waitUntilExit()
-        timeoutTimer.cancel()
-        timeoutState.markTerminated()
+        timeoutState.markExited()
+        exited.signal()
         group.wait()
 
         try? outHandle.close()

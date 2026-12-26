@@ -406,6 +406,38 @@ struct SubprocessRunnerTests {
         #expect(elapsed < 3.0)
     }
 
+    @Test("SubprocessRunner works while the shared dispatch queue has no free thread")
+    func subprocessRunnerIgnoresBusySharedQueue() {
+        // On a machine with few cores, parallel callers caused this and every call hung, timeout included.
+        let release = DispatchSemaphore(value: 0)
+        let blockers = 200
+        for _ in 0..<blockers {
+            DispatchQueue.global(qos: .utility).async { release.wait() }
+        }
+        defer {
+            for _ in 0..<blockers { release.signal() }
+        }
+
+        let finished = DispatchSemaphore(value: 0)
+        Thread.detachNewThread {
+            let echoed = SubprocessRunner.run(
+                executableURL: URL(fileURLWithPath: "/bin/cat"),
+                arguments: [],
+                standardInputData: Data("ok".utf8),
+                timeoutSeconds: 5
+            )
+            let hung = SubprocessRunner.run(
+                executableURL: URL(fileURLWithPath: "/bin/sleep"),
+                arguments: ["30"],
+                timeoutSeconds: 0.2
+            )
+            #expect(echoed?.stdout == Data("ok".utf8))
+            #expect(hung?.timedOut == true)
+            finished.signal()
+        }
+        #expect(finished.wait(timeout: .now() + 10) == .success)
+    }
+
     @Test("SubprocessRunner detaches stdin so reading tools do not hang")
     func subprocessRunnerDetachesStandardInput() {
         let result = SubprocessRunner.run(
